@@ -1,0 +1,147 @@
+// Render the generated art to a PNG contact sheet so you can LOOK at it. Pixel art is judged with eyes, not tests.
+//
+//   pnpm --filter web art:preview <sheet> <out.png> [zoom]
+//
+// sheets: tiles | icons | trees | character | hats
+// Open the PNG (or read it with an image-capable tool) after every change to the art code.
+
+import { writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+import * as T from '../src/engine/art/tiles';
+import * as P from '../src/engine/art/props';
+import * as I from '../src/engine/art/icons';
+import { renderCanopy, renderTrunk, SHAPES_PER_VARIANT, SWAY_FRAMES, TREE_VARIANTS, canopyMetrics } from '../src/engine/trees/treeArt';
+import { renderPose } from '../src/engine/character/rig';
+import { CLIPS, RIG_VIEWS, mirrorOf, poseFor, viewOf } from '../src/engine/character/poses';
+import { lookFor } from '../src/engine/character/look';
+import { FEET_X, FEET_Y, FRAME_H, FRAME_W, RIG_SCALE } from '../src/engine/character/characterTextures';
+import type { Facing, PlayerAction } from '@lofi/shared';
+
+interface Img { w: number; h: number; data: Uint8Array }
+
+class Sheet {
+  readonly buf: Uint8Array;
+  constructor(readonly W: number, readonly H: number) {
+    this.buf = new Uint8Array(W * H * 4);
+    // a quiet green checker so transparency and edges are visible
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const o = (y * W + x) * 4, g = ((x >> 3) + (y >> 3)) % 2 ? 4 : 0;
+      this.buf[o] = 0x3c + g; this.buf[o + 1] = 0x5a + g; this.buf[o + 2] = 0x3a + g; this.buf[o + 3] = 255;
+    }
+  }
+  blit(p: Img, ox: number, oy: number, mirror = false) {
+    for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) {
+      const i = (y * p.w + (mirror ? p.w - 1 - x : x)) * 4, a = p.data[i + 3];
+      const X = ox + x, Y = oy + y;
+      if (!a || X < 0 || Y < 0 || X >= this.W || Y >= this.H) continue;
+      const o = (Y * this.W + X) * 4, k = a / 255;
+      for (let c = 0; c < 3; c++) this.buf[o + c] = this.buf[o + c] * (1 - k) + p.data[i + c] * k;
+    }
+  }
+  save(path: string, zoom: number) {
+    const w = this.W * zoom, h = this.H * zoom, raw = Buffer.alloc((w * 4 + 1) * h);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const s = (((y / zoom) | 0) * this.W + ((x / zoom) | 0)) * 4;
+      for (let k = 0; k < 4; k++) raw[y * (w * 4 + 1) + 1 + x * 4 + k] = this.buf[s + k];
+    }
+    const table: number[] = [];
+    for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; table[n] = c >>> 0; }
+    const crc = (b: Buffer) => { let c = 0xffffffff; for (const x of b) c = table[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+    const chunk = (type: string, d: Buffer) => {
+      const len = Buffer.alloc(4); len.writeUInt32BE(d.length);
+      const body = Buffer.concat([Buffer.from(type), d]), sum = Buffer.alloc(4); sum.writeUInt32BE(crc(body));
+      return Buffer.concat([len, body, sum]);
+    };
+    const head = Buffer.alloc(13); head.writeUInt32BE(w, 0); head.writeUInt32BE(h, 4); head[8] = 8; head[9] = 6;
+    writeFileSync(path, Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]));
+  }
+}
+
+function tiles(): Sheet {
+  const s = new Sheet(16 * 12, 16 * 13);
+  let y = 0;
+  [...[0, 1, 2, 3].map(T.grass), ...[0, 1].map(T.grassFlowers), ...[0, 1, 2, 3].map(T.dirt), T.woodenFloor(0), T.woodenFloor(1)].forEach((p, i) => s.blit(p, i * 16, y));
+  y += 16;
+  [T.wall(0), T.wall(1), T.door(), T.pier(0), T.pier(T.SIDE.N), T.pier(T.SIDE.S), T.pier(T.SIDE.N | T.SIDE.W), P.logSeat(), P.stool(), P.bench()].forEach((p, i) => s.blit(p, i * 16, y));
+  y += 16;
+  for (let cy = 0; cy < 3; cy++) for (let cx = 0; cx < 3; cx++) {
+    s.blit(T.rug((cy === 0 ? T.SIDE.N : 0) | (cx === 2 ? T.SIDE.E : 0) | (cy === 2 ? T.SIDE.S : 0) | (cx === 0 ? T.SIDE.W : 0)), cx * 16, y + cy * 16);
+  }
+  for (let cx = 0; cx < 6; cx++) { // a path with meadow either side
+    s.blit(T.grass(cx), 64 + cx * 16, y); s.blit(T.dirt(cx), 64 + cx * 16, y + 16); s.blit(T.dirtFringe(T.SIDE.N), 64 + cx * 16, y + 16);
+    s.blit(T.dirt(cx + 1), 64 + cx * 16, y + 32); s.blit(T.dirtFringe(T.SIDE.S), 64 + cx * 16, y + 32); s.blit(T.grass(cx + 1), 64 + cx * 16, y + 48);
+  }
+  y += 64;
+  for (let v = 0; v < 2; v++) for (let f = 0; f < T.WATER_FRAMES; f++) s.blit(T.water(v, f), f * 16, y + v * 16);
+  y += 32;
+  for (let f = 0; f < T.WATER_FRAMES; f++) { s.blit(T.water(0, f), f * 16, y); s.blit(T.shore(T.SIDE.S | T.SIDE.W, f), f * 16, y); s.blit(T.grass(f), f * 16, y + 16); }
+  y += 32;
+  for (let k = 0; k < P.FLOWER_KINDS; k++) for (let f = 0; f < 2; f++) s.blit(P.flower(k, f * 2), (k * 2 + f) * 16, y);
+  y += 16;
+  for (let f = 0; f < P.CAMPFIRE_FRAMES; f++) s.blit(P.campfire(f), f * 16, y);
+  for (let f = 0; f < P.SWAY_FRAMES_SMALL; f++) s.blit(P.tuft(0, f), 112 + f * 16, y);
+  return s;
+}
+
+function icons(): Sheet {
+  const sets = [...Object.values(I.EMOTE_ICONS), ...Object.values(I.STATUS_ICONS)].map((make) => make());
+  const s = new Sheet(16 * 6, 16 * (sets.length + 1));
+  sets.forEach((set, r) => set.frames.slice(0, 6).forEach((f, i) => s.blit(f, i * 16, r * 16)));
+  [I.hatBeanie(), I.hatCap(), I.hatFlower()].forEach((h, i) => s.blit(h, i * 16, sets.length * 16));
+  return s;
+}
+
+function trees(): Sheet {
+  const CW = 56, CH = 84, rows: [string, number, 0 | 1][] = [];
+  for (const v of TREE_VARIANTS) for (let sh = 0; sh < SHAPES_PER_VARIANT; sh++) for (const w of [0, 1] as const) rows.push([v, sh, w]);
+  const s = new Sheet(CW * SWAY_FRAMES, CH * rows.length);
+  rows.forEach(([v, sh, w], r) => {
+    for (let f = 0; f < SWAY_FRAMES; f++) {
+      const variant = v as (typeof TREE_VARIANTS)[number], trunk = renderTrunk(variant, sh), can = renderCanopy(variant, sh, f, w), m = canopyMetrics(variant, sh);
+      const ground = r * CH + CH - 4, x = f * CW + CW / 2;
+      s.blit({ w: trunk.w, h: trunk.h, data: trunk.rgba }, x - 8, ground - trunk.h + 2);
+      s.blit({ w: can.w, h: can.h, data: can.rgba }, x - can.baseX, ground - 16 + 4 - m.bottom + 2);
+    }
+  });
+  return s;
+}
+
+function rigImage(pose: ReturnType<typeof poseFor>, look: ReturnType<typeof lookFor>, mirror: boolean): Img {
+  const p = renderPose(pose, look, RIG_SCALE), data = new Uint8Array(FRAME_W * FRAME_H * 4);
+  for (let j = 0; j < p.n; j++) {
+    const x = FEET_X + p.xs[j], y = FEET_Y + p.ys[j];
+    if (x < 0 || y < 0 || x >= FRAME_W || y >= FRAME_H) continue;
+    const o = (y * FRAME_W + x) * 4, c = p.color[j];
+    data[o] = (c >>> 16) & 255; data[o + 1] = (c >>> 8) & 255; data[o + 2] = c & 255; data[o + 3] = 255;
+  }
+  void mirror;
+  return { w: FRAME_W, h: FRAME_H, data };
+}
+
+function character(): Sheet {
+  const look = lookFor('#23232b'), actions = Object.keys(CLIPS) as PlayerAction[];
+  const s = new Sheet(FRAME_W * 8, FRAME_H * actions.length * RIG_VIEWS.length);
+  let row = 0;
+  for (const a of actions) for (const v of RIG_VIEWS) {
+    for (let i = 0; i < CLIPS[a].frames; i++) s.blit(rigImage(poseFor(a, v, i), look, false), i * FRAME_W, row * FRAME_H);
+    row++;
+  }
+  return s;
+}
+
+function hats(): Sheet {
+  const facings: Facing[] = ['up-left', 'up', 'up-right', 'left', 'right', 'down-left', 'down', 'down-right'];
+  const names = ['none', 'beanie', 'cap', 'flower'];
+  const s = new Sheet(FRAME_W * facings.length, FRAME_H * names.length);
+  names.forEach((hat, r) => facings.forEach((f, c) => s.blit(rigImage(poseFor('idle', viewOf(f), 0), lookFor('#23232b', hat), false), c * FRAME_W, r * FRAME_H, mirrorOf(f))));
+  return s;
+}
+
+const sheets: Record<string, () => Sheet> = { tiles, icons, trees, character, hats };
+const [name, out, zoom = '6'] = process.argv.slice(2);
+if (!name || !out || !sheets[name]) {
+  console.error(`usage: art:preview <${Object.keys(sheets).join('|')}> <out.png> [zoom]`);
+  process.exit(1);
+}
+sheets[name]().save(out, Number(zoom));
+console.log(`wrote ${out}`);

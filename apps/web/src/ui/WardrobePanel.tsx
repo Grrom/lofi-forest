@@ -6,7 +6,7 @@ import { parseRoomParam } from '../net/createTransport';
 import { gameEngine } from '../engine/game';
 
 export const PALETTE_PRESETS = [
-  '#ffffff', // Classic White
+  '#23232b', // Classic Black
   '#4a7c59', // Forest Pine
   '#c2410c', // Cozy Amber
   '#3b82f6', // Lake Blue

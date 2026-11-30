@@ -1,4 +1,5 @@
 import type { PlayerAction } from '@lofi/shared';
+import { PLAYER_JUMP_HEIGHT_PX, PLAYER_JUMP_MS } from '@lofi/shared';
 
 export interface AnimationSample {
   offsetY: number;
@@ -14,6 +15,8 @@ export interface AnimationSample {
  * Behaviors:
  * - idle: scaleY 0.98–1.02 over samples
  * - walk: hop
+ * - run: a quicker, higher hop
+ * - jump, runjump: one arc of PLAYER_JUMP_HEIGHT_PX over PLAYER_JUMP_MS (tMs is time since the jump began), squashed on takeoff and landing (tMs is time since the jump began), squashed on takeoff and landing
  * - vibe: squash and stretch plus ±0.06 rad tilt
  * - sit: gentle breathing
  * - sleep: squish
@@ -45,6 +48,31 @@ export function sample(action: PlayerAction, tMs: number): AnimationSample {
         scaleX: 1 - squash,
         scaleY: 1 + squash,
         rotation: 0,
+      };
+    }
+
+    case 'runjump':
+    case 'jump': {
+      const p = Math.min(1, Math.max(0, tMs / PLAYER_JUMP_MS));
+      const squash = p < 0.12 || p > 0.88 ? 0.08 : 0;
+      return {
+        offsetY: -Math.sin(p * Math.PI) * PLAYER_JUMP_HEIGHT_PX,
+        scaleX: 1 + squash,
+        scaleY: 1 - squash,
+        rotation: 0,
+      };
+    }
+
+    case 'run': {
+      // Run: a quicker, higher hop (period 220 ms) leaning into it
+      const phase = (tMs % 220) / 220;
+      const hop = Math.sin(phase * Math.PI) * 4;
+      const squash = Math.sin(phase * Math.PI) * 0.06;
+      return {
+        offsetY: -hop,
+        scaleX: 1 - squash,
+        scaleY: 1 + squash,
+        rotation: 0.05,
       };
     }
 

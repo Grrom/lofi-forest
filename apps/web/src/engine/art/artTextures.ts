@@ -1,0 +1,83 @@
+import { BufferImageSource, Texture } from 'pixi.js';
+import type { Pix } from './pix';
+import * as tiles from './tiles';
+import * as props from './props';
+import * as icons from './icons';
+
+const cache = new Map<string, Texture>();
+
+/** Turn painted pixels into a texture, once per key. Pixel art: no smoothing. */
+export function textureOf(key: string, make: () => Pix): Texture {
+  let t = cache.get(key);
+  if (!t) {
+    const p = make();
+    const source = new BufferImageSource({
+      resource: p.data,
+      width: p.w,
+      height: p.h,
+      alphaMode: 'premultiply-alpha-on-upload',
+    });
+    source.scaleMode = 'nearest';
+    t = new Texture({ source });
+    cache.set(key, t);
+  }
+  return t;
+}
+
+export function clearArtTextures(): void {
+  for (const t of cache.values()) t.destroy(true);
+  cache.clear();
+}
+
+/** Every generated texture the world draws, by what it is. Each is made on first use and kept. */
+export const art = {
+  grass: (v: number) => textureOf(`grass:${v}`, () => tiles.grass(v)),
+  grassFlowers: (v: number) => textureOf(`grassFlowers:${v}`, () => tiles.grassFlowers(v)),
+  dirt: (v: number) => textureOf(`dirt:${v}`, () => tiles.dirt(v)),
+  dirtFringe: (mask: number, v = 0) => textureOf(`dirtFringe:${mask}:${v}`, () => tiles.dirtFringe(mask, v)),
+  water: (v: number, f: number) => textureOf(`water:${v}:${f}`, () => tiles.water(v, f)),
+  shore: (mask: number, f: number) => textureOf(`shore:${mask}:${f}`, () => tiles.shore(mask, f)),
+  floor: (v = 0) => textureOf(`floor:${v}`, () => tiles.woodenFloor(v)),
+  wall: (v = 0) => textureOf(`wall:${v}`, () => tiles.wall(v)),
+  door: () => textureOf('door', () => tiles.door()),
+  pier: (mask: number) => textureOf(`pier:${mask}`, () => tiles.pier(mask)),
+  rug: (mask: number) => textureOf(`rug:${mask}`, () => tiles.rug(mask)),
+  logSeat: () => textureOf('logSeat', () => props.logSeat()),
+  stool: () => textureOf('stool', () => props.stool()),
+  bench: () => textureOf('bench', () => props.bench()),
+  campfire: (f: number) => textureOf(`campfire:${f}`, () => props.campfire(f)),
+  /** The campfire's base alone, 16 x 16, for places that need a plain tile. */
+  campfireTile: () => textureOf('campfire:tile', () => props.campfire(0).crop(0, props.CAMPFIRE_H - 16, 16, 16)),
+  flower: (kind: number, f: number) => textureOf(`flower:${kind}:${f}`, () => props.flower(kind, f)),
+  tuft: (v: number, f: number) => textureOf(`tuft:${v}:${f}`, () => props.tuft(v, f)),
+};
+
+/** An icon's frames as textures, with the order and pace to show them in. */
+export interface IconAnim {
+  textures: Texture[];
+  seq: number[];
+  frameMs: number;
+}
+
+const anims = new Map<string, IconAnim>();
+
+function animOf(key: string, make: () => icons.IconSet): IconAnim {
+  let a = anims.get(key);
+  if (!a) {
+    const set = make();
+    a = { textures: set.frames.map((f, i) => textureOf(`${key}:${i}`, () => f)), seq: set.seq, frameMs: set.frameMs };
+    anims.set(key, a);
+  }
+  return a;
+}
+
+export const emoteAnim = (id: keyof typeof icons.EMOTE_ICONS) => animOf(`emote:${id}`, icons.EMOTE_ICONS[id]);
+export const statusAnim = (id: keyof typeof icons.STATUS_ICONS) => animOf(`status:${id}`, icons.STATUS_ICONS[id]);
+
+/** The frame of an icon animation to show at a moment. */
+export function animFrameAt(a: IconAnim, nowMs: number, phase = 0): Texture {
+  const step = Math.floor(nowMs / a.frameMs) + phase;
+  return a.textures[a.seq[((step % a.seq.length) + a.seq.length) % a.seq.length]];
+}
+
+export const hatOverlay = (id: keyof typeof icons.HAT_OVERLAYS) => textureOf(`hat:${id}`, icons.HAT_OVERLAYS[id]);

@@ -1,6 +1,7 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
 import { EMOTE_HOLD_MS, type EmoteId } from '@lofi/shared';
 import { assetLoader } from '../engine/assets/AssetLoader';
+import { animFrameAt, type IconAnim } from '../engine/art/artTextures';
 
 export type ClockFn = () => number;
 
@@ -38,6 +39,7 @@ export class EmoteBubble extends Container {
 
   public readonly bg: Graphics;
   public readonly icon: Sprite;
+  private readonly anim: IconAnim | null;
 
   private intervalId: any = null;
 
@@ -62,16 +64,16 @@ export class EmoteBubble extends Container {
     this.bg = new Graphics();
     this.bg.label = 'emoteBubbleBg';
 
-    // Rounded rectangle centered around (0, -1) so bounding box fits 16x16
-    this.bg.roundRect(-8, -8, 16, 14, 3);
+    // Rounded rectangle with room for a 16 x 16 icon drawn at its own size (no resampling)
+    this.bg.roundRect(-10, -10, 20, 18, 3);
     this.bg.fill({ color: 0xfffaeb });
     this.bg.stroke({ color: 0x211509, width: 1 });
 
     // Downward pointer tail
     this.bg.poly([
-      { x: -2, y: 5 },
-      { x: 2, y: 5 },
-      { x: 0, y: 8 },
+      { x: -2, y: 8 },
+      { x: 2, y: 8 },
+      { x: 0, y: 11 },
     ]);
     this.bg.fill({ color: 0xfffaeb });
     this.bg.stroke({ color: 0x211509, width: 1 });
@@ -84,8 +86,7 @@ export class EmoteBubble extends Container {
     this.icon.label = 'emoteBubbleIcon';
     this.icon.anchor.set(0.5, 0.5);
     this.icon.position.set(0, -1);
-    this.icon.width = 12;
-    this.icon.height = 12;
+    this.anim = assetLoader.getEmoteAnimationSync(emoteId);
     this.addChild(this.icon);
 
     // Add to targetLayer
@@ -109,6 +110,9 @@ export class EmoteBubble extends Container {
     }
 
     const elapsed = now - this.startTime;
+
+    // The icon moves on the bubble's own clock
+    if (this.anim) this.icon.texture = animFrameAt(this.anim, elapsed);
 
     // After 4000 ms: removed!
     if (elapsed >= 4000) {

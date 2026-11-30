@@ -1,8 +1,8 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { LocalPlayer } from './LocalPlayer';
 import { gameEvents } from '../engine/events';
 import { Camera } from '../engine/camera';
-import { PLAYER_SPEED_PX_S, TILE_SIZE, type ZoneId } from '@lofi/shared';
+import { PLAYER_JUMP_MS, PLAYER_SPEED_PX_S, TILE_SIZE, type ZoneId } from '@lofi/shared';
 import type { ParsedTiledMap } from '../engine/tiled';
 import { parseTiledMap } from '../engine/tiled';
 import { generateStarterMap } from '../engine/starterMapData';
@@ -707,7 +707,9 @@ describe('LocalPlayer', () => {
 
     expect(player.avatar!.playerName).toBe('Robin');
     expect(player.avatar!.nameplate.text).toBe('Robin');
-    expect(player.avatar!.hatLayer.visible).toBe(true);
+    // the default body wears its hat in its drawing, so the overlay sprite stays hidden
+    expect(player.avatar!.outfit.hatId).toBe('beanie');
+    expect(player.avatar!.hatLayer.visible).toBe(false);
     expect(player.avatar!.outfit.colorHex).toBe('#4a7c59');
 
     player.destroy();
@@ -855,5 +857,71 @@ describe('LocalPlayer', () => {
 
     player.destroy();
     vi.useRealTimers();
+  });
+
+  describe('jumping', () => {
+    const makePlayer = () =>
+      new LocalPlayer(createMockMap(), new Camera(), undefined, { initialX: 50, initialY: 50, skipPixi: true });
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      vi.setSystemTime(10_000);
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it('Space while standing is a plain jump, and lands back on idle', () => {
+      const player = makePlayer();
+      player.handleKeyDown('Space', ' ', Date.now());
+      expect(player.action).toBe('jump');
+      player.handleKeyUp('Space');
+      vi.setSystemTime(10_000 + PLAYER_JUMP_MS + 20);
+      player.update(0.016);
+      expect(player.action).toBe('idle');
+    });
+
+    it('Space with Shift and a direction held is a run jump, even when Space went down first', () => {
+      const player = makePlayer();
+      player.handleKeyDown('ShiftLeft', 'Shift', Date.now());
+      player.handleKeyDown('KeyD', 'd', Date.now());
+      player.handleKeyDown('Space', ' ', Date.now());
+      expect(player.action).toBe('runjump');
+
+      // Space before the run keys: the action hasn't caught up with the keys, but the leap still keeps its stride
+      const early = makePlayer();
+      early.handleKeyDown('ShiftLeft', 'Shift', Date.now());
+      early.handleKeyDown('KeyD', 'd', Date.now());
+      expect(early.action).toBe('idle'); // no update has run yet
+      early.handleKeyDown('Space', ' ', Date.now());
+      expect(early.action).toBe('runjump');
+    });
+
+    it('a Space tap just before landing jumps again on landing', () => {
+      const player = makePlayer();
+      player.handleKeyDown('Space', ' ', 10_000);
+      player.handleKeyUp('Space');
+      // tapped 100 ms before the jump ends, released at once
+      vi.setSystemTime(10_000 + PLAYER_JUMP_MS - 100);
+      player.handleKeyDown('Space', ' ', Date.now());
+      player.handleKeyUp('Space');
+      vi.setSystemTime(10_000 + PLAYER_JUMP_MS + 5);
+      player.update(0.016);
+      expect(player.action).toBe('jump');
+    });
+
+    it('holding Space keeps jumping after landing, even once another key went down', () => {
+      const player = makePlayer();
+      player.handleKeyDown('Space', ' ', Date.now());
+      player.handleKeyDown('KeyA', 'a', Date.now()); // the browser stops repeating Space from here
+      vi.setSystemTime(10_000 + PLAYER_JUMP_MS + 5);
+      player.update(0.016);
+      expect(player.action).toBe('jump');
+      vi.setSystemTime(10_000 + 2 * PLAYER_JUMP_MS + 20);
+      player.update(0.016);
+      expect(player.action).toBe('jump');
+      player.handleKeyUp('Space');
+      vi.setSystemTime(10_000 + 3 * PLAYER_JUMP_MS + 40);
+      player.update(0.016);
+      expect(player.action).not.toBe('jump');
+    });
   });
 });

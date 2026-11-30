@@ -3,6 +3,8 @@ import { Container } from 'pixi.js';
 import { createWorldLayers, updateEntityZIndexes } from './layers';
 import { renderTiledMap, parseTiledMap } from './tiled';
 import { generateStarterMap } from './starterMapData';
+import { SWAY_FRAME_MS, swayFrameAt } from './trees/treeArt';
+import { WATER_FRAMES, WATER_FRAME_MS } from './art/tiles';
 
 describe('World Layers & Tiled Rendering', () => {
   it('creates layers in exact order: groundLayer, groundDecorLayer, entityLayer, canopyLayer, atmosphereLayer, worldUiLayer', () => {
@@ -37,7 +39,7 @@ describe('World Layers & Tiled Rendering', () => {
     expect(entity2.zIndex).toBe(15);
   });
 
-  it('swaps water frames every 500 ms based on wall-clock time', () => {
+  it('steps the water through its frame loop on wall-clock time', () => {
     const stage = new Container();
     const layers = createWorldLayers(stage);
     const rawMap = generateStarterMap();
@@ -46,16 +48,64 @@ describe('World Layers & Tiled Rendering', () => {
     const renderer = renderTiledMap(parsed, layers);
     expect(renderer.waterSprites.length).toBeGreaterThan(0);
 
-    // Frame 0 at t = 0..499 ms
-    renderer.update(200);
+    renderer.update(WATER_FRAME_MS - 20);
     expect(renderer.currentWaterFrame).toBe(0);
 
-    // Frame 1 at t = 500..999 ms
-    renderer.update(600);
+    renderer.update(WATER_FRAME_MS + 20);
     expect(renderer.currentWaterFrame).toBe(1);
 
-    // Frame 0 at t = 1000..1499 ms
-    renderer.update(1100);
+    renderer.update(WATER_FRAME_MS * 5 + 20);
+    expect(renderer.currentWaterFrame).toBe(5);
+
+    // the loop closes
+    renderer.update(WATER_FRAME_MS * WATER_FRAMES + 20);
     expect(renderer.currentWaterFrame).toBe(0);
+  });
+
+  it('turns every trunk and canopy tile of the starter map into a tree, sorted by its feet', () => {
+    const stage = new Container();
+    const layers = createWorldLayers(stage);
+    const parsed = parseTiledMap(generateStarterMap());
+    const renderer = renderTiledMap(parsed, layers);
+
+    expect(renderer.trees.length).toBe(16);
+    for (const tree of renderer.trees) {
+      expect(layers.entityLayer.children).toContain(tree.trunk);
+      expect(tree.canopy).not.toBeNull();
+      expect(layers.canopyLayer.children).toContain(tree.canopy!);
+      const footY = (tree.tileY + 1) * parsed.tileHeight;
+      expect((tree.trunk as any).footY).toBe(footY);
+      expect(tree.trunk.zIndex).toBe(footY);
+      // the crown is centred over the trunk and sits above it
+      expect(tree.canopy!.x).toBe(tree.tileX * parsed.tileWidth + parsed.tileWidth / 2);
+      expect(tree.canopy!.y).toBeLessThan(footY);
+    }
+  });
+
+  it('sways the canopies on wall-clock time without touching the trunks', () => {
+    const stage = new Container();
+    const layers = createWorldLayers(stage);
+    const renderer = renderTiledMap(parseTiledMap(generateStarterMap()), layers);
+    const tree = renderer.trees[0];
+    const trunkTexture = tree.trunk.texture;
+
+    renderer.update(0);
+    const first = tree.canopy!.texture;
+    renderer.update(SWAY_FRAME_MS * 3 + 1);
+    expect(tree.canopy!.texture).not.toBe(first);
+    expect(tree.frame).toBe(swayFrameAt(SWAY_FRAME_MS * 3 + 1, tree.look.phase));
+    expect(tree.trunk.texture).toBe(trunkTexture);
+
+    // within one frame step nothing changes
+    const held = tree.canopy!.texture;
+    renderer.update(SWAY_FRAME_MS * 3 + 50);
+    expect(tree.canopy!.texture).toBe(held);
+  });
+
+  it('trees keep the same solid trunk tiles as before', () => {
+    const raw = generateStarterMap();
+    const parsed = parseTiledMap(raw);
+    const trunks: [number, number][] = [[48, 22], [52, 20], [76, 36]];
+    for (const [x, y] of trunks) expect(parsed.collision[y * parsed.width + x]).toBe(1);
   });
 });

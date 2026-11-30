@@ -1,0 +1,137 @@
+import { describe, it, expect } from 'vitest';
+import {
+  SHAPES_PER_VARIANT,
+  SWAY_FRAMES,
+  SWAY_FRAME_MS,
+  TREE_VARIANTS,
+  renderCanopy,
+  renderTrunk,
+  swayFrameAt,
+  treeLook,
+  windAt,
+  type WindLevel,
+} from './treeArt';
+
+const alphaAt = (p: { w: number; rgba: Uint8Array }, x: number, y: number) => p.rgba[(y * p.w + x) * 4 + 3];
+const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+describe('tree art', () => {
+  it('every variant, shape, frame and wind fits its canvas with a clear border', () => {
+    for (const v of TREE_VARIANTS) {
+      for (let s = 0; s < SHAPES_PER_VARIANT; s++) {
+        for (const wind of [0, 1] as WindLevel[]) {
+          for (let f = 0; f < SWAY_FRAMES; f++) {
+            const p = renderCanopy(v, s, f, wind);
+            let count = 0;
+            for (let y = 0; y < p.h; y++) {
+              for (let x = 0; x < p.w; x++) {
+                if (!alphaAt(p, x, y)) continue;
+                count++;
+                // nothing touches the edge, so nothing is cut off mid-sway
+                expect(x > 0 && y > 0 && x < p.w - 1 && y < p.h - 1, `${v}/${s}/${wind}/${f} at ${x},${y}`).toBe(true);
+              }
+            }
+            expect(count).toBeGreaterThan(400);
+          }
+        }
+      }
+    }
+  });
+
+  it('is deterministic', () => {
+    const a = renderCanopy('oak', 1, 3, 1), b = renderCanopy('oak', 1, 3, 1);
+    expect(same(a.rgba, b.rgba)).toBe(true);
+    expect(same(renderTrunk('pine', 2).rgba, renderTrunk('pine', 2).rgba)).toBe(true);
+  });
+
+  it('sways: frames of a cycle differ, and a gust moves further than calm', () => {
+    for (const v of TREE_VARIANTS) {
+      const frames = Array.from({ length: SWAY_FRAMES }, (_, f) => renderCanopy(v, 0, f, 0).rgba);
+      expect(new Set(frames.map((r) => Array.from(r).join(','))).size).toBeGreaterThan(3);
+      expect(same(renderCanopy(v, 0, 2, 0).rgba, renderCanopy(v, 0, 2, 1).rgba)).toBe(false);
+    }
+    // the cycle closes: frame 0 is the pose the loop returns to
+    const sway = (wind: WindLevel) => {
+      const centre = (f: number) => {
+        const p = renderCanopy('oak', 0, f, wind);
+        let sum = 0, n = 0;
+        for (let y = 0; y < p.h; y++) for (let x = 0; x < p.w; x++) if (alphaAt(p, x, y)) { sum += x; n++; }
+        return sum / n;
+      };
+      const xs = Array.from({ length: SWAY_FRAMES }, (_, f) => centre(f));
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(sway(1)).toBeGreaterThan(sway(0));
+  });
+
+  it('shapes of one variant are different trees', () => {
+    for (const v of TREE_VARIANTS) {
+      const keys = Array.from({ length: SHAPES_PER_VARIANT }, (_, s) => Array.from(renderCanopy(v, s, 0, 0).rgba).join(','));
+      expect(new Set(keys).size).toBe(SHAPES_PER_VARIANT);
+    }
+  });
+
+  it('trunks are 16 px wide with a translucent ground shadow in the last rows and a solid trunk above', () => {
+    for (const v of TREE_VARIANTS) {
+      const t = renderTrunk(v, 0);
+      expect(t.w).toBe(16);
+      const shadow = alphaAt(t, 8, t.h - 1);
+      expect(shadow).toBeGreaterThan(0);
+      expect(shadow).toBeLessThan(255);
+      expect(alphaAt(t, 7, t.h - 8)).toBe(255);
+    }
+  });
+
+  it('birch has pale bark and the others brown', () => {
+    const brightness = (v: 'birch' | 'oak') => {
+      const t = renderTrunk(v, 0);
+      let sum = 0, n = 0;
+      for (let i = 0; i < t.w * t.h; i++) {
+        if (t.rgba[i * 4 + 3] !== 255) continue;
+        sum += t.rgba[i * 4] + t.rgba[i * 4 + 1] + t.rgba[i * 4 + 2];
+        n++;
+      }
+      return sum / n;
+    };
+    expect(brightness('birch')).toBeGreaterThan(brightness('oak'));
+  });
+});
+
+describe('tree placement, wind and timing', () => {
+  it('the same tile always grows the same tree, and a grove has more than one kind', () => {
+    expect(treeLook(48, 22)).toEqual(treeLook(48, 22));
+    const kinds = new Set<string>();
+    for (let x = 40; x < 80; x += 3) for (let y = 18; y < 48; y += 3) kinds.add(treeLook(x, y).variant);
+    expect(kinds.size).toBe(TREE_VARIANTS.length);
+    const look = treeLook(10, 10);
+    expect(look.shape).toBeGreaterThanOrEqual(0);
+    expect(look.shape).toBeLessThan(SHAPES_PER_VARIANT);
+    expect(look.phase).toBeGreaterThanOrEqual(0);
+    expect(look.phase).toBeLessThan(SWAY_FRAMES);
+  });
+
+  it('sway frames step on wall-clock time, wrap, and shift by phase', () => {
+    expect(swayFrameAt(0, 0)).toBe(0);
+    expect(swayFrameAt(SWAY_FRAME_MS - 1, 0)).toBe(0);
+    expect(swayFrameAt(SWAY_FRAME_MS, 0)).toBe(1);
+    expect(swayFrameAt(SWAY_FRAME_MS * SWAY_FRAMES, 0)).toBe(0);
+    expect(swayFrameAt(0, 3)).toBe(3);
+    expect(swayFrameAt(SWAY_FRAME_MS * 6, 5)).toBe(3);
+    for (let t = 0; t < 20000; t += 777) {
+      const f = swayFrameAt(t, 7);
+      expect(f).toBeGreaterThanOrEqual(0);
+      expect(f).toBeLessThan(SWAY_FRAMES);
+    }
+  });
+
+  it('wind comes and goes, and reaches trees further east later', () => {
+    let calm = 0, gust = 0;
+    for (let t = 0; t < 120000; t += 250) (windAt(t, 50) ? gust++ : calm++);
+    expect(calm).toBeGreaterThan(0);
+    expect(gust).toBeGreaterThan(0);
+    expect(gust).toBeLessThan(calm); // mostly a gentle sway
+    let differs = false;
+    for (let t = 0; t < 120000 && !differs; t += 250) differs = windAt(t, 40) !== windAt(t, 70);
+    expect(differs).toBe(true);
+  });
+});

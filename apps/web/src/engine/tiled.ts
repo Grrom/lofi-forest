@@ -3,6 +3,18 @@ import type { ZoneId } from '@lofi/shared';
 import { TILE_SIZE, MAP_WIDTH_TILES, MAP_HEIGHT_TILES } from '@lofi/shared';
 import type { WorldLayers } from './layers';
 import { assetLoader, type AssetLoader } from './assets/AssetLoader';
+import { GID } from './starterMapData';
+import {
+  SWAY_FRAMES,
+  swayFrameAt,
+  treeLook,
+  windAt,
+  type TreeLook,
+  type TreeVariant,
+  type WindLevel,
+} from './trees/treeArt';
+import { getTreeTextures, type TreeTextureSet } from './trees/treeTextures';
+import { WorldArt, type TileLayerName } from './worldArt';
 
 // -------------------------------------------------------------
 // Pure parse types and step (No Pixi dependencies)
@@ -412,10 +424,36 @@ export function bfsReachableLandmarks(
 // Render step (PixiJS integration)
 // -------------------------------------------------------------
 
+/** A tree on the map: a trunk in the entity layer and, if the map has canopy above it, a swaying crown over everything. */
+export interface TreeInstance {
+  tileX: number;
+  tileY: number;
+  look: TreeLook;
+  trunk: Sprite;
+  canopy: Sprite | null;
+  textures: TreeTextureSet;
+  /** The sway frame and wind level currently shown. */
+  frame: number;
+  wind: WindLevel;
+}
+
 export interface TiledMapRenderer {
   waterSprites: Sprite[];
-  currentWaterFrame: number;
+  /** Which frame of the water loop is showing. */
+  readonly currentWaterFrame: number;
+  trees: TreeInstance[];
   update(nowMs?: number): void;
+}
+
+/** How far a canopy's foliage reaches down over the top of its trunk, in px. */
+const CANOPY_OVERLAP: Record<TreeVariant, number> = { oak: 4, pine: 6, birch: 3 };
+
+function prefersReducedMotion(): boolean {
+  try {
+    return typeof window !== 'undefined' && !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  } catch {
+    return false;
+  }
 }
 
 export function renderTiledMap(
@@ -423,21 +461,61 @@ export function renderTiledMap(
   layers: WorldLayers,
   loader: AssetLoader = assetLoader
 ): TiledMapRenderer {
-  const waterSprites: Sprite[] = [];
-  let currentWaterFrame = 0;
+  const reducedMotion = prefersReducedMotion();
+  // detail that sits on the ground (shorelines, path fringes, tufts) goes in the decor layer, above the ground tiles
+  const worldArt = new WorldArt(map, layers.groundDecorLayer, reducedMotion);
+  const trees: TreeInstance[] = [];
+  const treeAt = new Map<string, TreeInstance>();
 
   const renderLayer = (
     data: number[],
     targetContainer: import('pixi.js').Container,
-    isEntityLayer = false
+    layerName: TileLayerName | 'canopy',
+    isEntityLayer = false,
+    isCanopyLayer = false
   ) => {
     for (let y = 0; y < map.height; y++) {
       for (let x = 0; x < map.width; x++) {
         const gid = data[y * map.width + x];
         if (gid <= 0) continue;
 
+        // Trees: the trunk tile becomes a generated trunk, and the canopy tile above it a swaying crown
+        if (isEntityLayer && gid === GID.TREE_TRUNK) {
+          const look = treeLook(x, y);
+          const textures = getTreeTextures(look.variant, look.shape);
+          const trunk = new Sprite(textures.trunk);
+          trunk.anchor.set(0.5, 1);
+          const footY = (y + 1) * map.tileHeight;
+          trunk.position.set(x * map.tileWidth + map.tileWidth / 2, footY);
+          (trunk as any).footY = footY;
+          trunk.zIndex = Math.round(footY);
+          targetContainer.addChild(trunk);
+          const tree: TreeInstance = { tileX: x, tileY: y, look, trunk, canopy: null, textures, frame: 0, wind: 0 };
+          trees.push(tree);
+          treeAt.set(`${x},${y}`, tree);
+          continue;
+        }
+        if (isCanopyLayer && gid === GID.TREE_CANOPY) {
+          const tree = treeAt.get(`${x},${y + 1}`);
+          if (tree) {
+            const { canopySize, canopy } = tree.textures;
+            const sprite = new Sprite(canopy[0][tree.look.phase % canopy[0].length]);
+            // seated on the trunk: the foliage's lowest row sits a few px below the tile's bottom edge
+            sprite.anchor.set(0.5, canopySize.bottom / canopySize.h);
+            sprite.position.set(
+              x * map.tileWidth + map.tileWidth / 2,
+              (y + 1) * map.tileHeight + CANOPY_OVERLAP[tree.look.variant]
+            );
+            targetContainer.addChild(sprite);
+            tree.canopy = sprite;
+            continue;
+          }
+        }
+
+        // Everything else the generated art knows how to draw
+        if (layerName !== 'canopy' && worldArt.tile(layerName, gid, x, y, targetContainer)) continue;
+
         // Tile GIDs 1-indexed to placeholders
-        // GID 4 is water_0, GID 5 is water_1
         const texture = loader.getTileTextureSync(gid - 1);
         const sprite = new Sprite(texture);
         sprite.x = x * map.tileWidth;
@@ -451,10 +529,6 @@ export function renderTiledMap(
           sprite.zIndex = Math.round(footY);
         }
 
-        if (gid === 4 || gid === 5) {
-          waterSprites.push(sprite);
-        }
-
         targetContainer.addChild(sprite);
       }
     }
@@ -462,32 +536,39 @@ export function renderTiledMap(
 
   // Render tile layers in order:
   // 1. ground -> groundLayer
-  renderLayer(map.ground, layers.groundLayer);
+  renderLayer(map.ground, layers.groundLayer, 'ground');
 
   // 2. decor -> groundDecorLayer
-  renderLayer(map.decor, layers.groundDecorLayer);
+  renderLayer(map.decor, layers.groundDecorLayer, 'decor');
+  worldArt.scatterTufts(layers.groundDecorLayer);
 
   // 3. entities -> entityLayer (sortable by zIndex = Math.round(footY))
-  renderLayer(map.entities, layers.entityLayer, true);
+  renderLayer(map.entities, layers.entityLayer, 'entities', true);
 
   // 4. canopy -> canopyLayer
-  renderLayer(map.canopy, layers.canopyLayer);
+  renderLayer(map.canopy, layers.canopyLayer, 'canopy', false, true);
 
   return {
-    waterSprites,
-    currentWaterFrame,
+    waterSprites: worldArt.waterSprites,
+    get currentWaterFrame() {
+      return worldArt.currentWaterFrame;
+    },
+    trees,
     update(nowMs = Date.now()) {
-      // Water frame swap every 500 ms based on wall-clock time
-      const frame = Math.floor(nowMs / 500) % 2;
-      if (frame !== this.currentWaterFrame) {
-        this.currentWaterFrame = frame;
-        const waterTex = loader.getTileTextureSync(
-          frame === 0 ? 'water_0' : 'water_1'
-        );
-        for (const sprite of this.waterSprites) {
-          sprite.texture = waterTex;
+      // Trees sway on wall-clock time: each is offset in the cycle, and gusts pass through west to east
+      for (const tree of trees) {
+        if (!tree.canopy) continue;
+        const frame = reducedMotion ? tree.look.phase % SWAY_FRAMES : swayFrameAt(nowMs, tree.look.phase);
+        const wind = reducedMotion ? 0 : windAt(nowMs, tree.tileX);
+        if (frame !== tree.frame || wind !== tree.wind) {
+          tree.frame = frame;
+          tree.wind = wind;
+          tree.canopy.texture = tree.textures.canopy[wind][frame];
         }
       }
+
+      // Water, foam, fire, flowers and grass: all on wall-clock time
+      worldArt.update(nowMs);
 
       // Update entity layer z-indices
       for (const child of layers.entityLayer.children) {

@@ -1,9 +1,20 @@
 export type ZoneId = 'forest' | 'lake' | 'pub';
 export type EmoteId = 'heart' | 'coffee' | 'music' | 'wave' | 'zzz' | 'sparkle';
-export type Facing = 'left' | 'right' | 'up' | 'down';
+export type Facing =
+  | 'left'
+  | 'right'
+  | 'up'
+  | 'down'
+  | 'up-left'
+  | 'up-right'
+  | 'down-left'
+  | 'down-right';
 export type PlayerAction =
   | 'idle'
   | 'walk'
+  | 'run'
+  | 'jump'
+  | 'runjump'
   | 'sit'
   | 'vibe'
   | 'sleep'

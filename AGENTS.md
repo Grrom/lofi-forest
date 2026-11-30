@@ -33,6 +33,7 @@ Workspace-specific commands:
 
 5. **No AI-generated art or music**:
    Only human-created or procedural placeholder pixel art and audio are allowed in this repository. No AI-generated art, music, or speech files may ever be committed.
+   Art drawn by code is procedural and allowed: see `docs/GENERATED_ART.md` for how it's made (and how to preview and test it). Never commit image or audio files produced by an image/audio model.
 
 6. **No free-text chat**:
    Communication is strictly limited to pre-defined emotes, status badges, and non-text interactions. There is no free-text messaging anywhere in the client or server.

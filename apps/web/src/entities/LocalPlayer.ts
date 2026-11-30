@@ -7,7 +7,7 @@ import type {
   PomoBadge,
   ZoneId,
 } from '@lofi/shared';
-import { PLAYER_SPEED_PX_S, TILE_SIZE } from '@lofi/shared';
+import { PLAYER_JUMP_MS, PLAYER_RUN_SPEED_PX_S, PLAYER_SPEED_PX_S, TILE_SIZE } from '@lofi/shared';
 import type { WorldLayers } from '../engine/layers';
 import type { Camera } from '../engine/camera';
 import type {
@@ -31,6 +31,8 @@ import { AfkDetector } from '../systems/AfkDetector';
 import { StorageManager } from '../systems/StorageManager';
 import { showEmote, type EmoteBubble } from './EmoteBubble';
 import { pomodoroController } from '../systems/PomodoroController';
+import { facingFromVector } from '../systems/facing';
+import { mirrorOf } from '../engine/character/poses';
 
 export { showEmote, type EmoteBubble } from './EmoteBubble';
 
@@ -44,6 +46,8 @@ export function getEmoteFromKey(code: string, key?: string): EmoteId | null {
   if (code === 'Digit6' || code === '6' || code === 'Numpad6' || k === '6') return 'sparkle';
   return null;
 }
+
+const JUMP_BUFFER_MS = 150;
 
 export interface LocalPlayerOptions {
   initialX?: number;
@@ -111,6 +115,10 @@ export class LocalPlayer {
   private lastDoorId: string | null = null;
   private unsubAssignedName?: () => void;
   private celebrateUntilMs = 0;
+  private jumpUntilMs = 0;
+  private jumpAction: 'jump' | 'runjump' = 'jump';
+  /** A Space press that came while still airborne counts when it lands, if it's this recent. */
+  private jumpBufferedUntilMs = 0;
   private previousActionBeforeCelebrate: PlayerAction = 'idle';
   private lastEmoteTime = -Infinity;
   private unsubStorage?: () => void;
@@ -118,6 +126,7 @@ export class LocalPlayer {
 
   private onKeyDownBound?: (e: KeyboardEvent) => void;
   private onKeyUpBound?: (e: KeyboardEvent) => void;
+  private onBlurBound?: () => void;
 
   constructor(
     map: ParsedTiledMap,
@@ -186,6 +195,8 @@ export class LocalPlayer {
       this.onKeyUpBound = (e: KeyboardEvent) => this.handleKeyUp(e.code);
       window.addEventListener('keydown', this.onKeyDownBound);
       window.addEventListener('keyup', this.onKeyUpBound);
+      this.onBlurBound = () => this.keysPressed.clear();
+      window.addEventListener('blur', this.onBlurBound);
     }
   }
 
@@ -310,6 +321,21 @@ export class LocalPlayer {
   ): void {
     if (isInputFocused()) return;
 
+    // Shift runs while it's held; it is not an input that cancels anything by itself
+    if (code === 'ShiftLeft' || code === 'ShiftRight') {
+      this.keysPressed.add(code);
+      return;
+    }
+
+    // Space jumps, and keeps jumping for as long as it's held (the browser stops repeating Space's keydown once
+    // another key goes down, so the hold is checked every frame in update, not here)
+    if (code === 'Space') {
+      this.keysPressed.add(code);
+      this.tryJump(now);
+      gameEvents.emit('localInput', {});
+      return;
+    }
+
     // Manual input cancels auto-stroll immediately
     if (this.isAutoStroll) {
       this.setAutoStroll(false);
@@ -372,6 +398,28 @@ export class LocalPlayer {
     gameEvents.emit('localInput', {});
   }
 
+  /** A short hop you can steer in mid-air; not while sitting, sleeping or celebrating, or already airborne. */
+  private tryJump(now: number): void {
+    if (this.action === 'sit' || this.action === 'sleep' || this.action === 'celebrate') return;
+    if (now < this.jumpUntilMs) {
+      // still in the air: remember the press so it isn't lost
+      this.jumpBufferedUntilMs = now + JUMP_BUFFER_MS;
+      return;
+    }
+    // Taken at a run, the leap keeps its stride. That's read from the keys, not from the current action, which can
+    // lag them by a frame (Space pressed with or just before the direction keys).
+    const heldDir = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].some((k) =>
+      this.keysPressed.has(k)
+    );
+    const heldShift = this.keysPressed.has('ShiftLeft') || this.keysPressed.has('ShiftRight');
+    this.jumpAction = heldDir && heldShift ? 'runjump' : 'jump';
+    this.jumpBufferedUntilMs = 0;
+    this.jumpUntilMs = now + PLAYER_JUMP_MS;
+    this.action = this.jumpAction;
+    // back-to-back jumps never change action, so the avatar has to be told this one is new
+    this.avatar?.restartAction();
+  }
+
   public handleKeyUp(code: string): void {
     this.keysPressed.delete(code);
   }
@@ -388,7 +436,7 @@ export class LocalPlayer {
       this.pickNextStrollTarget();
     } else {
       this.currentPath = [];
-      if (this.action === 'walk') {
+      if (this.action === 'walk' || this.action === 'run' || this.action === 'jump' || this.action === 'runjump') {
         this.action = 'idle';
       }
     }
@@ -890,9 +938,11 @@ export class LocalPlayer {
       // Cancel click-to-walk or stroll path when keyboard input starts
       this.currentPath = [];
 
+      const running = this.keysPressed.has('ShiftLeft') || this.keysPressed.has('ShiftRight');
+      const speed = running ? PLAYER_RUN_SPEED_PX_S : PLAYER_SPEED_PX_S;
       const len = Math.hypot(inputX, inputY);
-      const moveX = (inputX / len) * PLAYER_SPEED_PX_S * cappedDt;
-      const moveY = (inputY / len) * PLAYER_SPEED_PX_S * cappedDt;
+      const moveX = (inputX / len) * speed * cappedDt;
+      const moveY = (inputY / len) * speed * cappedDt;
 
       const nextPos = moveWithCollision(
         { x: this.x, y: this.y },
@@ -905,13 +955,9 @@ export class LocalPlayer {
       this.x = nextPos.x;
       this.y = nextPos.y;
 
-      // Update facing
-      if (Math.abs(inputX) >= Math.abs(inputY)) {
-        this.facing = inputX > 0 ? 'right' : 'left';
-      } else {
-        this.facing = inputY > 0 ? 'down' : 'up';
-      }
-      this.action = 'walk';
+      // Update facing (8 directions)
+      this.facing = facingFromVector(inputX, inputY, this.facing);
+      this.action = running ? 'run' : 'walk';
     } else if (this.currentPath.length > 0) {
       // Follow pathfinding waypoints
       const nextWp = this.currentPath[0];
@@ -954,11 +1000,7 @@ export class LocalPlayer {
         this.x = nextPos.x;
         this.y = nextPos.y;
 
-        if (Math.abs(nx) >= Math.abs(ny)) {
-          this.facing = nx > 0 ? 'right' : 'left';
-        } else {
-          this.facing = ny > 0 ? 'down' : 'up';
-        }
+        this.facing = facingFromVector(nx, ny, this.facing);
         this.action = 'walk';
 
         // Stop when blocked
@@ -972,13 +1014,23 @@ export class LocalPlayer {
       }
     } else {
       // Idle
-      if (this.action === 'walk') {
+      if (this.action === 'walk' || this.action === 'run' || this.action === 'jump' || this.action === 'runjump') {
         this.action = 'idle';
       }
 
       if (this.isAutoStroll && Date.now() >= this.strollWaitUntilMs) {
         this.pickNextStrollTarget();
       }
+    }
+
+    // Space still held when a jump lands: jump again, whatever other keys have gone down since
+    if ((this.keysPressed.has('Space') || Date.now() < this.jumpBufferedUntilMs) && !isInputFocused()) {
+      this.tryJump(Date.now());
+    }
+
+    // Airborne: whatever the legs were doing, the pose is the jump until it lands
+    if (Date.now() < this.jumpUntilMs && this.action !== 'celebrate') {
+      this.action = this.jumpAction;
     }
 
     // Door check: stepping onto a door moves to paired door
@@ -1039,7 +1091,7 @@ export class LocalPlayer {
       this.container.zIndex = Math.round(this.y);
 
       if (this.sprite) {
-        if (this.facing === 'left') {
+        if (mirrorOf(this.facing)) {
           this.sprite.scale.x = -1;
         } else {
           this.sprite.scale.x = 1;
@@ -1087,6 +1139,9 @@ export class LocalPlayer {
       }
       if (this.onKeyUpBound) {
         window.removeEventListener('keyup', this.onKeyUpBound);
+      }
+      if (this.onBlurBound) {
+        window.removeEventListener('blur', this.onBlurBound);
       }
     }
     if (this.unsubStorage) {

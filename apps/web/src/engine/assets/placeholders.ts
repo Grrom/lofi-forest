@@ -1,5 +1,6 @@
 import { BufferImageSource, Texture } from 'pixi.js';
 import type { EmoteId, HatId } from '@lofi/shared';
+import { art, emoteAnim, hatOverlay, statusAnim, type IconAnim } from '../art/artTextures';
 
 export type RGBA = [number, number, number, number];
 
@@ -79,116 +80,6 @@ export function createProceduralTexture(
   return new Texture({ source });
 }
 
-// 1. Grass 0 (default lush meadow)
-function makeGrass0(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Subtle blade noise
-    if ((x + y * 7) % 11 === 0) return PALETTE.greenLight;
-    if ((x * 3 + y * 5) % 13 === 0) return PALETTE.greenSprout;
-    if ((x * 7 + y * 3) % 17 === 0) return PALETTE.greenDark;
-    return PALETTE.greenBase;
-  });
-}
-
-// 2. Grass 1 (meadow variation with tiny yellow flowers)
-function makeGrass1(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Tiny daisy at (5, 5) and (12, 10)
-    if ((x === 5 && y === 5) || (x === 12 && y === 10)) return PALETTE.starGold;
-    if (
-      (Math.abs(x - 5) === 1 && y === 5) ||
-      (x === 5 && Math.abs(y - 5) === 1) ||
-      (Math.abs(x - 12) === 1 && y === 10) ||
-      (x === 12 && Math.abs(y - 10) === 1)
-    ) {
-      return PALETTE.warmWhite;
-    }
-    if ((x + y * 5) % 9 === 0) return PALETTE.greenMid;
-    if ((x * 5 + y * 11) % 15 === 0) return PALETTE.greenLight;
-    return PALETTE.greenBase;
-  });
-}
-
-// 3. Dirt path
-function makeDirtPath(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    if (x === 0 || x === 15 || y === 0 || y === 15) {
-      if ((x + y) % 3 === 0) return PALETTE.greenDark;
-      return PALETTE.brownDark;
-    }
-    if ((x * 7 + y * 13) % 19 === 0) return PALETTE.brownDarkest;
-    if ((x * 11 + y * 5) % 17 === 0) return PALETTE.brownPale;
-    if ((x + y * 3) % 7 === 0) return PALETTE.brownBase;
-    return PALETTE.brownMid;
-  });
-}
-
-// 4. Water 0 (calm pond frame 1)
-function makeWater0(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Ripple horizontal waves at y=4, y=11
-    if (y === 4 && x >= 3 && x <= 8) return PALETTE.waterFoam;
-    if (y === 5 && x >= 4 && x <= 9) return PALETTE.waterLight;
-    if (y === 11 && x >= 9 && x <= 14) return PALETTE.waterFoam;
-    if (y === 12 && x >= 8 && x <= 13) return PALETTE.waterLight;
-    if ((x + y) % 6 === 0) return PALETTE.waterDeep;
-    return PALETTE.waterBase;
-  });
-}
-
-// 5. Water 1 (calm pond frame 2, ripples shifted)
-function makeWater1(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Ripples shifted
-    if (y === 4 && x >= 7 && x <= 12) return PALETTE.waterFoam;
-    if (y === 5 && x >= 8 && x <= 13) return PALETTE.waterLight;
-    if (y === 11 && x >= 2 && x <= 7) return PALETTE.waterFoam;
-    if (y === 12 && x >= 3 && x <= 8) return PALETTE.waterLight;
-    if ((x + y + 2) % 6 === 0) return PALETTE.waterDeep;
-    return PALETTE.waterBase;
-  });
-}
-
-// 6. Wooden floor
-function makeWoodenFloor(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Plank horizontal seams every 4 lines (y=0, 4, 8, 12)
-    if (y % 4 === 0) return PALETTE.brownDarkest;
-    // Staggered vertical plank joints
-    const plankRow = Math.floor(y / 4);
-    const jointX = (plankRow * 6) % 16;
-    if (x === jointX) return PALETTE.brownDarkest;
-    if (y % 4 === 1) return PALETTE.brownPale;
-    if ((x + y) % 5 === 0) return PALETTE.brownLight;
-    return PALETTE.brownMid;
-  });
-}
-
-// 7. Wall (cozy log wall)
-function makeWall(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Log separators
-    if (y % 5 === 0) return PALETTE.brownDarkest;
-    if (y % 5 === 1) return PALETTE.brownPale;
-    if (x === 0 || x === 15) return PALETTE.brownDark;
-    return PALETTE.brownBase;
-  });
-}
-
-// 8. Door
-function makeDoor(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Door frame
-    if (x <= 1 || x >= 14 || y <= 1) return PALETTE.brownDarkest;
-    // Door handle at (12, 9)
-    if ((x === 11 || x === 12) && (y === 9 || y === 10)) return PALETTE.starGold;
-    // Door panels
-    if (x === 7 || y === 7) return PALETTE.brownDark;
-    if (y % 2 === 0) return PALETTE.brownLight;
-    return PALETTE.brownMid;
-  });
-}
-
 // 9. Tree trunk
 function makeTreeTrunk(): Texture {
   return createProceduralTexture(16, 16, (x, y) => {
@@ -223,135 +114,6 @@ function makeTreeCanopy(): Texture {
     if (dx + dy < 0) return PALETTE.greenLight;
     if (dx + dy > 8) return PALETTE.greenDark;
     return PALETTE.greenBase;
-  });
-}
-
-// 11. Log seat
-function makeLogSeat(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    const dx = x - 7.5;
-    const dy = y - 7.5;
-    const rSq = dx * dx + dy * dy;
-    if (rSq > 6.5 * 6.5) return TRANSPARENT;
-    if (rSq > 5.2 * 5.2) return PALETTE.brownDarkest;
-    // Tree ring
-    if (rSq > 2.8 * 2.8 && rSq < 3.8 * 3.8) return PALETTE.brownMid;
-    if (rSq <= 1.2 * 1.2) return PALETTE.brownDark;
-    return PALETTE.brownPale;
-  });
-}
-
-// 12. Stool
-function makeStool(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Legs
-    if (y >= 10 && (x === 4 || x === 11 || x === 7)) return PALETTE.brownDark;
-    // Seat top
-    if (y >= 4 && y <= 9 && x >= 3 && x <= 12) {
-      if (y === 4) return PALETTE.brownPale;
-      if (y === 9 || x === 3 || x === 12) return PALETTE.brownDarkest;
-      return PALETTE.brownLight;
-    }
-    return TRANSPARENT;
-  });
-}
-
-// 13. Bench
-function makeBench(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Legs
-    if (y >= 11 && y <= 15 && (x === 2 || x === 3 || x === 12 || x === 13)) {
-      return PALETTE.brownDarkest;
-    }
-    // Wooden slats
-    if (y >= 5 && y <= 10 && x >= 1 && x <= 14) {
-      if (y === 5) return PALETTE.brownPale;
-      if (y === 7 || y === 10) return PALETTE.brownDark;
-      return PALETTE.brownLight;
-    }
-    return TRANSPARENT;
-  });
-}
-
-// 14. Campfire
-function makeCampfire(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    const dx = x - 7.5;
-    const dy = y - 8.5;
-    const rSq = dx * dx + dy * dy;
-
-    // Fire flame in center
-    if (y >= 3 && y <= 9 && Math.abs(x - 7.5) <= (9 - y) * 0.7) {
-      if (y >= 6 && Math.abs(x - 7.5) <= 1) return PALETTE.warmWhite;
-      if (y >= 5 && Math.abs(x - 7.5) <= 2) return PALETTE.orangeLight;
-      return PALETTE.orangeBright;
-    }
-
-    // Wood logs criss-crossed
-    if (
-      (Math.abs(dx - dy) <= 1 && rSq <= 5.5 * 5.5) ||
-      (Math.abs(dx + dy) <= 1 && rSq <= 5.5 * 5.5)
-    ) {
-      return PALETTE.brownBase;
-    }
-
-    // Stone ring around fire
-    if (rSq >= 4.5 * 4.5 && rSq <= 7.2 * 7.2) {
-      if ((x + y) % 3 === 0) return PALETTE.stoneLight;
-      if ((x * 2 + y) % 5 === 0) return PALETTE.stoneDark;
-      return PALETTE.stoneMid;
-    }
-
-    return TRANSPARENT;
-  });
-}
-
-// 15. Pier planks
-function makePierPlanks(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Vertical wood planks with edge over water
-    if (x % 4 === 0) return PALETTE.brownDarkest;
-    if (x % 4 === 1) return PALETTE.brownPale;
-    // Nails at top and bottom
-    if ((y === 2 || y === 13) && (x % 4 === 2)) return PALETTE.stoneDark;
-    if (y >= 14) return PALETTE.waterBase;
-    return PALETTE.brownLight;
-  });
-}
-
-// 16. Rug
-function makeRug(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Fringe on top and bottom
-    if ((y === 1 || y === 14) && x >= 2 && x <= 13) {
-      return x % 2 === 0 ? PALETTE.warmWhite : TRANSPARENT;
-    }
-    if (x >= 2 && x <= 13 && y >= 2 && y <= 13) {
-      // Border
-      if (x === 2 || x === 13 || y === 2 || y === 13) return PALETTE.orangeDark;
-      // Diamond motif
-      const dx = Math.abs(x - 7.5);
-      const dy = Math.abs(y - 7.5);
-      if (dx + dy <= 3) return PALETTE.orangeBright;
-      if (dx + dy <= 4) return PALETTE.starGold;
-      return PALETTE.brownLight;
-    }
-    return TRANSPARENT;
-  });
-}
-
-// 17. Flower tile
-function makeFlower(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Cute blossom
-    const dx = x - 7.5;
-    const dy = y - 7.5;
-    const distSq = dx * dx + dy * dy;
-    if (distSq <= 1.2) return PALETTE.starGold; // Center
-    if (distSq <= 4.5) return PALETTE.heartRed; // Petals
-    if (y >= 10 && y <= 14 && (x === 7 || x === 8)) return PALETTE.greenMid; // Stem
-    if (y === 12 && (x === 6 || x === 9)) return PALETTE.greenSprout; // Leaf
-    return TRANSPARENT;
   });
 }
 
@@ -393,92 +155,6 @@ function makeCharClothing(): Texture {
   });
 }
 
-// Hats
-function makeHatNone(): Texture {
-  return createProceduralTexture(16, 16, () => TRANSPARENT);
-}
-
-function makeHatBeanie(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Pom-pom at top
-    if (y === 1 && (x === 7 || x === 8)) return PALETTE.warmWhite;
-    // Beanie dome
-    if (y >= 2 && y <= 5 && x >= 4 && x <= 11) {
-      if (y === 2 && (x === 4 || x === 11)) return TRANSPARENT;
-      return PALETTE.orangeBright;
-    }
-    // Folded brim
-    if (y === 6 && x >= 3 && x <= 12) {
-      return PALETTE.orangeDark;
-    }
-    return TRANSPARENT;
-  });
-}
-
-function makeHatCap(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Crown
-    if (y >= 2 && y <= 5 && x >= 5 && x <= 11) {
-      if (y === 2 && (x === 5 || x === 11)) return TRANSPARENT;
-      return PALETTE.greenDark;
-    }
-    // Visor / Brim
-    if (y === 6 && x >= 3 && x <= 11) {
-      return PALETTE.greenBase;
-    }
-    return TRANSPARENT;
-  });
-}
-
-function makeHatFlower(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Worn flower on head side (x: 10..13, y: 2..5)
-    const dx = x - 11.5;
-    const dy = y - 3.5;
-    if (dx * dx + dy * dy <= 1.2) return PALETTE.starGold;
-    if (dx * dx + dy * dy <= 4.2) return PALETTE.heartLight;
-    if (y === 5 && x === 10) return PALETTE.greenSprout;
-    return TRANSPARENT;
-  });
-}
-
-// Emotes (all 6 EmoteIds)
-function makeEmoteWave(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Hand palm and fingers
-    if (y >= 4 && y <= 11 && x >= 5 && x <= 11) {
-      if (y === 4 && (x === 5 || x === 7 || x === 9 || x === 11)) return PALETTE.skinTone;
-      if (y >= 5 && y <= 10) return PALETTE.skinTone;
-      if (y === 11 && x >= 6 && x <= 10) return PALETTE.skinShadow;
-    }
-    // Wave motion arcs
-    if ((x === 2 || x === 14) && (y >= 5 && y <= 9)) return PALETTE.waterLight;
-    if ((x === 3 || x === 13) && (y === 4 || y === 10)) return PALETTE.waterLight;
-    return TRANSPARENT;
-  });
-}
-
-function makeEmoteHeart(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Crisp pixel heart
-    const inHeart =
-      (y === 4 && ((x >= 4 && x <= 6) || (x >= 9 && x <= 11))) ||
-      (y === 5 && x >= 3 && x <= 12) ||
-      (y === 6 && x >= 3 && x <= 12) ||
-      (y === 7 && x >= 4 && x <= 11) ||
-      (y === 8 && x >= 5 && x <= 10) ||
-      (y === 9 && x >= 6 && x <= 9) ||
-      (y === 10 && x >= 7 && x <= 8);
-
-    if (inHeart) {
-      // Shine highlight at (5, 5)
-      if ((x === 5 && y === 5) || (x === 4 && y === 5)) return PALETTE.warmWhite;
-      return PALETTE.heartRed;
-    }
-    return TRANSPARENT;
-  });
-}
-
 function makeEmoteSmile(): Texture {
   return createProceduralTexture(16, 16, (x, y) => {
     const dx = x - 7.5;
@@ -495,105 +171,6 @@ function makeEmoteSmile(): Texture {
       if (y === 9 && (x === 5 || x === 10)) return PALETTE.brownDarkest;
       return PALETTE.starGold;
     }
-    return TRANSPARENT;
-  });
-}
-
-function makeEmoteSparkle(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // 4-pointed golden sparkle star
-    const dx = Math.abs(x - 7.5);
-    const dy = Math.abs(y - 7.5);
-    if ((dx === 0 && dy <= 6) || (dy === 0 && dx <= 6)) return PALETTE.starGold;
-    if (dx <= 1 && dy <= 1) return PALETTE.warmWhite;
-    if (dx + dy <= 3) return PALETTE.starLight;
-    // Secondary tiny sparkle
-    if ((x === 13 && y === 3) || (x === 3 && y === 13)) return PALETTE.starGold;
-    return TRANSPARENT;
-  });
-}
-
-function makeEmoteMusic(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Beam connecting two notes
-    if (y === 4 && x >= 5 && x <= 12) return PALETTE.musicPurple;
-    // Note stems
-    if (x === 5 && y >= 4 && y <= 10) return PALETTE.musicPurple;
-    if (x === 12 && y >= 4 && y <= 9) return PALETTE.musicPurple;
-    // Note heads
-    if ((y === 10 || y === 11) && x >= 3 && x <= 6) return PALETTE.musicLight;
-    if ((y === 9 || y === 10) && x >= 10 && x <= 13) return PALETTE.musicLight;
-    return TRANSPARENT;
-  });
-}
-
-function makeEmoteZzz(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Big Z at top right (x: 8..13, y: 3..7)
-    const inBigZ =
-      (y === 3 && x >= 8 && x <= 13) ||
-      (y === 4 && x === 12) ||
-      (y === 5 && x === 10) ||
-      (y === 6 && x === 9) ||
-      (y === 7 && x >= 8 && x <= 13);
-    if (inBigZ) return PALETTE.zzzLavender;
-
-    // Small z at bottom left (x: 3..7, y: 9..13)
-    const inSmallZ =
-      (y === 9 && x >= 3 && x <= 7) ||
-      (y === 10 && x === 6) ||
-      (y === 11 && x === 5) ||
-      (y === 12 && x === 4) ||
-      (y === 13 && x >= 3 && x <= 7);
-    if (inSmallZ) return PALETTE.musicLight;
-
-    return TRANSPARENT;
-  });
-}
-
-// Status icons
-function makeStatusBook(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Open book (Pomodoro focus)
-    if (y >= 4 && y <= 12 && x >= 2 && x <= 13) {
-      // Leather spine & cover edge
-      if (x === 2 || x === 13 || y === 12) return PALETTE.brownDarkest;
-      // Central binding
-      if (x === 7 || x === 8) return PALETTE.brownBase;
-      // Text lines on parchment
-      if ((y === 6 || y === 8 || y === 10) && x !== 7 && x !== 8) {
-        if (x % 2 === 0) return PALETTE.stoneDark;
-      }
-      return PALETTE.warmWhite;
-    }
-    return TRANSPARENT;
-  });
-}
-
-function makeStatusCoffeeCup(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Steam swirls
-    if (y <= 3) {
-      if (
-        (y === 1 && (x === 6 || x === 9)) ||
-        (y === 2 && (x === 7 || x === 10)) ||
-        (y === 3 && (x === 6 || x === 9))
-      ) {
-        return PALETTE.warmWhite;
-      }
-      return TRANSPARENT;
-    }
-    // Cup body
-    if (y >= 5 && y <= 12 && x >= 4 && x <= 11) {
-      if (y === 5) return PALETTE.brownDarkest; // coffee surface
-      return PALETTE.orangeBase;
-    }
-    // Handle
-    if (y >= 7 && y <= 10 && (x === 12 || x === 13)) {
-      return PALETTE.orangeBase;
-    }
-    // Saucer
-    if (y === 13 && x >= 3 && x <= 12) return PALETTE.orangeDark;
     return TRANSPARENT;
   });
 }
@@ -632,46 +209,48 @@ const GENERAL_FACTORIES: Record<string, TextureFactory> = {
   smile: makeEmoteSmile,
 };
 
+// The world's art is drawn in engine/art; these are the still versions (first frame) that stand in for a sprite the
+// manifest doesn't supply. The renderer swaps in the animated and neighbour-aware versions where it can.
 const TILE_FACTORIES: Record<string, TextureFactory> = {
-  grass_0: makeGrass0,
-  grass_1: makeGrass1,
-  dirt_path: makeDirtPath,
-  water_0: makeWater0,
-  water_1: makeWater1,
-  wooden_floor: makeWoodenFloor,
-  wall: makeWall,
-  door: makeDoor,
+  grass_0: () => art.grass(0),
+  grass_1: () => art.grassFlowers(0),
+  dirt_path: () => art.dirt(0),
+  water_0: () => art.water(0, 0),
+  water_1: () => art.water(0, 4),
+  wooden_floor: () => art.floor(0),
+  wall: () => art.wall(0),
+  door: () => art.door(),
   tree_trunk: makeTreeTrunk,
   tree_canopy: makeTreeCanopy,
-  log_seat: makeLogSeat,
-  stool: makeStool,
-  bench: makeBench,
-  campfire: makeCampfire,
-  pier_planks: makePierPlanks,
-  rug: makeRug,
-  flower: makeFlower,
+  log_seat: () => art.logSeat(),
+  stool: () => art.stool(),
+  bench: () => art.bench(),
+  campfire: () => art.campfireTile(),
+  pier_planks: () => art.pier(0),
+  rug: () => art.rug(0),
+  flower: () => art.flower(0, 0),
 };
 
 const HAT_FACTORIES: Record<string, TextureFactory> = {
-  none: makeHatNone,
-  beanie: makeHatBeanie,
-  cap: makeHatCap,
-  flower: makeHatFlower,
+  none: () => hatOverlay('none'),
+  beanie: () => hatOverlay('beanie'),
+  cap: () => hatOverlay('cap'),
+  flower: () => hatOverlay('flower'),
 };
 
 const EMOTE_FACTORIES: Record<string, TextureFactory> = {
-  heart: makeEmoteHeart,
-  coffee: makeStatusCoffeeCup,
-  music: makeEmoteMusic,
-  wave: makeEmoteWave,
-  zzz: makeEmoteZzz,
-  sparkle: makeEmoteSparkle,
+  heart: () => emoteAnim('heart').textures[0],
+  coffee: () => emoteAnim('coffee').textures[0],
+  music: () => emoteAnim('music').textures[0],
+  wave: () => emoteAnim('wave').textures[0],
+  zzz: () => emoteAnim('zzz').textures[0],
+  sparkle: () => emoteAnim('sparkle').textures[0],
 };
 
 const STATUS_FACTORIES: Record<string, TextureFactory> = {
-  book: makeStatusBook,
-  coffee_cup: makeStatusCoffeeCup,
-  coffee: makeStatusCoffeeCup,
+  book: () => statusAnim('book').textures[0],
+  coffee_cup: () => statusAnim('coffee').textures[0],
+  coffee: () => statusAnim('coffee').textures[0],
 };
 
 // Lazy memoization cache
@@ -697,6 +276,18 @@ export function getEmotePlaceholder(id: EmoteId | string): Texture | undefined {
     placeholderCache.set(cacheKey, factory());
   }
   return placeholderCache.get(cacheKey)!;
+}
+
+/** The animation behind an emote's placeholder, if it has one. */
+export function getEmoteAnimation(id: EmoteId | string): IconAnim | undefined {
+  const norm = id.startsWith('emote_') ? id.slice(6) : id;
+  return norm in EMOTE_FACTORIES ? emoteAnim(norm as EmoteId) : undefined;
+}
+
+/** The animation behind a status icon's placeholder ('book', 'coffee'), if it has one. */
+export function getStatusAnimation(id: string): IconAnim | undefined {
+  const norm = id === 'coffee_cup' ? 'coffee' : id;
+  return norm === 'book' || norm === 'coffee' ? statusAnim(norm) : undefined;
 }
 
 export function getTilePlaceholder(tileId: string | number): Texture {

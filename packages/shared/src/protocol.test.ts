@@ -114,6 +114,15 @@ describe('Issue #2 Acceptance Criteria', () => {
       ).toBeNull();
     });
 
+    it('accepts the four diagonal facings', () => {
+      const state = { t: 'state', x: 10, y: 20, zone: 'forest', action: 'walk', pomo: 'none' };
+      for (const facing of ['up-left', 'up-right', 'down-left', 'down-right']) {
+        const msg = parseClientMessage(JSON.stringify({ ...state, facing }));
+        expect(msg).not.toBeNull();
+        expect(msg && 'facing' in msg && msg.facing).toBe(facing);
+      }
+    });
+
     it('returns null for NaN, Infinity or a non-number coordinate', () => {
       const baseState = {
         t: 'state',

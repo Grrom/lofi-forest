@@ -2,7 +2,16 @@ import { Container, Graphics, Sprite, Text } from 'pixi.js';
 import type { EmoteId, Facing, Outfit, PlayerAction } from '@lofi/shared';
 import { assetLoader } from '../engine/assets/AssetLoader';
 import { StorageManager } from '../systems/StorageManager';
+import { animFrameAt, type IconAnim } from '../engine/art/artTextures';
 import { ProceduralAnimator, type AnimationSample } from './ProceduralAnimator';
+import {
+  FEET_X,
+  FEET_Y,
+  FRAME_H,
+  FRAME_W,
+  getCharacterFrame,
+} from '../engine/character/characterTextures';
+import { frameAt, mirrorOf, viewOf } from '../engine/character/poses';
 import {
   destroyEmoteBubble,
   showEmote,
@@ -33,8 +42,28 @@ export function resolveBaseTextureKey(baseId?: string): string {
   return !baseId || baseId === 'default' ? 'char_base' : baseId;
 }
 
+/** The default body is drawn from the skeleton rig; other bases are plain sprites. */
+export function isRiggedBase(baseId?: string): boolean {
+  return resolveBaseTextureKey(baseId) === 'char_base';
+}
+
+// Where things sit relative to the feet on the rigged body (it's taller than the old 16 px sprite)
+const RIG_NAMEPLATE_Y = -27;
+const RIG_STATUS_Y = -36;
+// Emote bubbles sit relative to `headAnchor`: the top of the rigged head, nudged down this far, and up again by
+// HAT_CLEARANCE when there's a hat to clear
+const BUBBLE_ANCHOR_DROP = 11;
+const HAT_CLEARANCE = 4;
+
+/** Both jumps lift the whole figure off its shadow. */
+const isJump = (a: PlayerAction) => a === 'jump' || a === 'runjump';
+
 /**
  * PlayerAvatar renders a layered, procedurally animated character avatar.
+ *
+ * The default body is a rigged character (engine/character): every action and facing is a loop of frames
+ * rendered from a skeleton, with the outfit colour baked into the shirt, so the clothing layer stays hidden
+ * and the hat follows the head. Custom bases fall back to a single sprite with squash-and-stretch.
  *
  * Layers (in container order):
  * 1. ellipse drop shadow (Graphics)
@@ -69,6 +98,10 @@ export class PlayerAvatar extends Container {
   public readonly particlesContainer: Container;
 
   private previousAction: PlayerAction = 'idle';
+  private actionStartTime = Date.now();
+  /** The status icon's animation, when the generated art draws it. */
+  private statusAnim: IconAnim | null = null;
+  private rigFrameKey = '';
   private celebrateStartTime = 0;
   private lastZzzSpawnTime = 0;
   private particles: Particle[] = [];
@@ -99,6 +132,7 @@ export class PlayerAvatar extends Container {
     this.baseSprite = new Sprite(baseTexture);
     this.baseSprite.label = 'baseSprite';
     this.baseSprite.anchor.set(0.5, 1.0);
+    this.applyBaseMode();
     this.addChild(this.baseSprite);
 
     // 3. Hat layer at head anchor
@@ -107,7 +141,8 @@ export class PlayerAvatar extends Container {
     this.hatLayer.label = 'hatLayer';
     this.hatLayer.anchor.set(0.5, 1.0);
     this.hatLayer.position.set(this.headAnchor.x, this.headAnchor.y);
-    this.hatLayer.visible = this.outfit.hatId !== 'none';
+    // the rigged body wears its hat as part of the drawing; other bodies get the overlay sprite
+    this.hatLayer.visible = !this.isRigged && this.outfit.hatId !== 'none';
     this.hatSprite = this.hatLayer;
     this.addChild(this.hatLayer);
 
@@ -120,6 +155,7 @@ export class PlayerAvatar extends Container {
       this.clothingLayer.tint = this.outfit.colorHex;
     }
     this.clothingSprite = this.clothingLayer;
+    this.clothingLayer.visible = !this.isRigged;
     this.addChild(this.clothingLayer);
 
     // Nameplate Text
@@ -153,6 +189,7 @@ export class PlayerAvatar extends Container {
           : assetLoader.getTextureSync('book')
     );
     this.statusSprite.label = 'statusSprite';
+    this.statusAnim = this.status === 'none' ? null : assetLoader.getStatusAnimationSync(this.status === 'break' ? 'coffee' : 'book');
     this.statusSprite.anchor.set(0.5, 0.5);
     this.statusSprite.visible = this.status !== 'none';
     this.statusContainer.addChild(this.statusSprite);
@@ -177,10 +214,10 @@ export class PlayerAvatar extends Container {
   public setOutfit(outfit: Outfit): void {
     this.outfit = { ...outfit };
 
-    // Update hat layer
+    // Update hat layer (a rigged body draws its own hat, so the overlay stays hidden)
     if (outfit.hatId && outfit.hatId !== 'none') {
       this.hatLayer.texture = assetLoader.getHatTextureSync(outfit.hatId);
-      this.hatLayer.visible = true;
+      this.hatLayer.visible = !this.isRigged;
     } else {
       this.hatLayer.texture = assetLoader.getHatTextureSync('none');
       this.hatLayer.visible = false;
@@ -194,20 +231,68 @@ export class PlayerAvatar extends Container {
     // Update base sprite
     const baseKey = resolveBaseTextureKey(outfit.baseId);
     this.baseSprite.texture = assetLoader.getTextureSync(baseKey);
+    this.applyBaseMode();
+  }
+
+  public get isRigged(): boolean {
+    return isRiggedBase(this.outfit.baseId);
+  }
+
+  /** Rigged bodies anchor at the feet inside a taller frame and carry the outfit colour themselves. */
+  private applyBaseMode(): void {
+    this.rigFrameKey = '';
+    if (this.isRigged) {
+      this.baseSprite.anchor.set(FEET_X / FRAME_W, FEET_Y / FRAME_H);
+      this.clothingLayer && (this.clothingLayer.visible = false);
+      this.hatLayer && (this.hatLayer.visible = false);
+      this.updateRigFrame(Date.now());
+    } else {
+      this.baseSprite.anchor.set(0.5, 1.0);
+      this.clothingLayer && (this.clothingLayer.visible = true);
+      this.hatLayer && (this.hatLayer.visible = this.outfit.hatId !== 'none');
+    }
+  }
+
+  private updateRigFrame(now: number): void {
+    const view = viewOf(this.facing);
+    const i = frameAt(this.action, now - this.actionStartTime);
+    const key = `${this.outfit.colorHex}|${this.outfit.hatId}|${this.action}|${view}|${i}`;
+    if (key === this.rigFrameKey) return;
+    this.rigFrameKey = key;
+    const frame = getCharacterFrame(this.outfit.colorHex, this.outfit.hatId, this.action, view, i);
+    this.baseSprite.texture = frame.texture;
+    this.rigCrown = frame.crown;
+  }
+
+  private rigCrown = { x: 0, y: -22 };
+
+  /** Particles (Zzz, celebrate burst) start around the head. */
+  private get particleOriginY(): number {
+    return this.isRigged ? this.rigCrown.y + 2 : -14;
   }
 
   public setAction(action: PlayerAction): void {
     if (this.action === action) return;
     this.action = action;
+    this.actionStartTime = Date.now();
 
     if (action !== 'sleep') {
       this.clearZzzParticles();
     }
   }
 
+  /**
+   * Begin the current action's loop again from its first frame. A jump that follows straight on from another keeps the
+   * same action, so setAction() alone would leave its arc measured from the first jump's start.
+   */
+  public restartAction(): void {
+    this.actionStartTime = Date.now();
+    this.rigFrameKey = '';
+  }
+
   public setFacing(facing: Facing): void {
     this.facing = facing;
-    const facingSign = facing === 'left' ? -1 : 1;
+    const facingSign = mirrorOf(facing) ? -1 : 1;
     this.baseSprite.scale.x = facingSign * Math.abs(this.baseSprite.scale.x || 1);
     this.clothingLayer.scale.x = facingSign * Math.abs(this.clothingLayer.scale.x || 1);
     this.hatLayer.scale.x = facingSign * Math.abs(this.hatLayer.scale.x || 1);
@@ -230,6 +315,7 @@ export class PlayerAvatar extends Container {
 
   public setStatus(status: 'none' | 'focus' | 'break'): void {
     this.status = status;
+    this.statusAnim = status === 'none' ? null : assetLoader.getStatusAnimationSync(status === 'break' ? 'coffee' : 'book');
     if (status === 'none') {
       this.statusContainer.visible = false;
       this.statusSprite.visible = false;
@@ -261,8 +347,9 @@ export class PlayerAvatar extends Container {
         : assetLoader.getEmoteTextureSync('heart');
       const sprite = new Sprite(tex);
       sprite.anchor.set(0.5, 0.5);
-      sprite.scale.set(0.6 + Math.random() * 0.4);
-      sprite.position.set((Math.random() - 0.5) * 8, -14);
+      // whole-number ratios only: pixel art doesn't survive being scaled by 0.7
+      sprite.scale.set(Math.random() < 0.5 ? 0.5 : 1);
+      sprite.position.set((Math.random() - 0.5) * 8, this.particleOriginY);
       this.particlesContainer.addChild(sprite);
       this.particles.push({
         sprite,
@@ -293,15 +380,31 @@ export class PlayerAvatar extends Container {
       }
     }
 
+    // The status icon moves on wall-clock time (a page turns, steam curls)
+    if (this.statusAnim && this.status !== 'none') {
+      this.statusSprite.texture = animFrameAt(this.statusAnim, now);
+    }
+
+    // The shadow stays on the ground and shrinks as the figure rises
+    const lift = isJump(this.action) ? -ProceduralAnimator.sample('jump', now - this.actionStartTime).offsetY : 0;
+    this.shadow.scale.set(1 - Math.min(0.4, lift / 30));
+
     // 2. Procedural animation sampling
-    const tMs = this.action === 'celebrate' ? now - this.celebrateStartTime : now;
+    const tMs =
+      this.action === 'celebrate' ? now - this.celebrateStartTime : isJump(this.action) ? now - this.actionStartTime : now;
     const anim: AnimationSample = ProceduralAnimator.sample(this.action, tMs);
 
-    const facingSign = this.facing === 'left' ? -1 : 1;
+    const facingSign = mirrorOf(this.facing) ? -1 : 1;
     const sx = facingSign * anim.scaleX;
     const sy = anim.scaleY;
     const oy = anim.offsetY;
     const rot = anim.rotation;
+
+    if (this.isRigged) {
+      this.updateRiggedLayers(now, facingSign, anim);
+      this.updateParticles(dt, now);
+      return;
+    }
 
     // Apply procedural transforms to visible layers
     this.baseSprite.position.set(0, oy);
@@ -325,6 +428,30 @@ export class PlayerAvatar extends Container {
       this.statusContainer.position.set(0, -30 + oy + bob);
     }
 
+    this.updateParticles(dt, now);
+  }
+
+  /** Rigged body: the frame does the animating; only celebrate's and jump's lift moves the whole figure. */
+  private updateRiggedLayers(now: number, facingSign: number, anim: AnimationSample): void {
+    this.updateRigFrame(now);
+    const oy = this.action === 'celebrate' || isJump(this.action) ? anim.offsetY : 0;
+
+    this.baseSprite.position.set(0, oy);
+    this.baseSprite.scale.set(facingSign, 1);
+    this.baseSprite.rotation = 0;
+
+    this.headAnchor.x = this.rigCrown.x * facingSign;
+    this.headAnchor.y = this.rigCrown.y + BUBBLE_ANCHOR_DROP - (this.outfit.hatId && this.outfit.hatId !== 'none' ? HAT_CLEARANCE : 0);
+
+    this.nameplate.position.set(0, RIG_NAMEPLATE_Y + oy);
+
+    if (this.status !== 'none') {
+      const bob = Math.sin((now / 500) * Math.PI) * 2;
+      this.statusContainer.position.set(0, RIG_STATUS_Y + oy + bob);
+    }
+  }
+
+  private updateParticles(dt: number, now: number): void {
     // Sleep Zzz particles emission
     if (this.action === 'sleep') {
       if (now - this.lastZzzSpawnTime >= 900) {
@@ -333,8 +460,8 @@ export class PlayerAvatar extends Container {
         const sprite = new Sprite(tex);
         sprite.label = 'zzzParticle';
         sprite.anchor.set(0.5, 0.5);
-        sprite.scale.set(0.6);
-        sprite.position.set(2, -14);
+        sprite.scale.set(0.5);
+        sprite.position.set(2, this.particleOriginY);
         this.particlesContainer.addChild(sprite);
         this.particles.push({
           sprite,

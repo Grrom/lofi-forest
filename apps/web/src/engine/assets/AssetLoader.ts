@@ -1,8 +1,11 @@
 import { Assets, Texture } from 'pixi.js';
 import type { AssetManifest, EmoteId, HatId } from '@lofi/shared';
+import type { IconAnim } from '../art/artTextures';
 import {
+  getEmoteAnimation,
   getEmotePlaceholder,
   getHatPlaceholder,
+  getStatusAnimation,
   getPlaceholderTexture,
   getTilePlaceholder,
 } from './placeholders';
@@ -357,6 +360,21 @@ export class AssetLoader {
   public getEmoteTextureSync(id: EmoteId | string): Texture {
     const cacheKey = `emote_${id}`;
     return this.textureCache.get(cacheKey) || getEmotePlaceholder(id) || getPlaceholderTexture('heart');
+  }
+
+  /**
+   * How an emote moves, when it's drawn by the generated art. Null when the manifest supplies its own sprite for it:
+   * that one is shown as it is.
+   */
+  public getEmoteAnimationSync(id: EmoteId | string): IconAnim | null {
+    const anim = getEmoteAnimation(id);
+    return anim && this.getEmoteTextureSync(id) === anim.textures[0] ? anim : null;
+  }
+
+  /** The same for a status icon ('book', 'coffee'). */
+  public getStatusAnimationSync(id: string): IconAnim | null {
+    const anim = getStatusAnimation(id);
+    return anim && this.getTextureSync(id) === anim.textures[0] ? anim : null;
   }
 
   public getTileTextureSync(tileId: string | number): Texture {

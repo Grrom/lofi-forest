@@ -8,3 +8,9 @@ No AI-generated art, music, sound effects, or speech files may ever be committed
 | Asset | File | Author | Source URL | License | Purchase Date |
 | --- | --- | --- | --- | --- | --- |
 | *example_asset* | */assets/example.png* | *Example Artist* | *https://example.com* | *CC-BY-4.0* | *YYYY-MM-DD* |
+
+## Character rig (code)
+
+`src/engine/character/rig.ts` adapts the skeleton rig from pixelfx (`src/core/rig.js`,
+https://github.com/patch-gg/pixelfx), MIT License, Copyright (c) 2026 Patch and Copyright (c) 2026 Hugo Duprez.
+The character frames it draws are generated at runtime; no image files are committed.

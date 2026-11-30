@@ -7,6 +7,11 @@ export const WORLD_WIDTH_PX = MAP_WIDTH_TILES * TILE_SIZE;
 export const WORLD_HEIGHT_PX = MAP_HEIGHT_TILES * TILE_SIZE;
 
 export const PLAYER_SPEED_PX_S = 80;
+/** Hold Shift to run. */
+export const PLAYER_RUN_SPEED_PX_S = 140;
+/** A jump (Space) lasts this long and lifts the figure this many pixels at its peak. */
+export const PLAYER_JUMP_MS = 520;
+export const PLAYER_JUMP_HEIGHT_PX = 12;
 
 export const NET_SEND_HZ = 10;
 export const NET_HEARTBEAT_MS = 2000;

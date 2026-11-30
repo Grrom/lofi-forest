@@ -53,7 +53,7 @@ export function deepFreeze<T>(obj: T): T {
 export const DEFAULT_OUTFIT: Outfit = {
   baseId: 'default',
   hatId: 'none',
-  colorHex: '#ffffff',
+  colorHex: '#23232b',
 };
 
 export const DEFAULT_PREFERENCES: StoragePrefs = deepFreeze({

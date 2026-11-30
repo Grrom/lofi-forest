@@ -21,10 +21,22 @@ import type {
 } from './types.js';
 
 const VALID_ZONES = new Set<string>(['forest', 'lake', 'pub']);
-const VALID_FACINGS = new Set<string>(['left', 'right', 'up', 'down']);
+const VALID_FACINGS = new Set<string>([
+  'left',
+  'right',
+  'up',
+  'down',
+  'up-left',
+  'up-right',
+  'down-left',
+  'down-right',
+]);
 const VALID_ACTIONS = new Set<string>([
   'idle',
   'walk',
+  'run',
+  'jump',
+  'runjump',
   'sit',
   'vibe',
   'sleep',
