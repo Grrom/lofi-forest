@@ -184,6 +184,13 @@ export function zzzIcon(): IconSet {
   return { frames: [0, 1, 2, 3].map(zFrame), seq: [0, 1, 2, 3], frameMs: 240 };
 }
 
+/** The tiny "z" that drifts off a sleeper: 1px strokes at native size. */
+export function zzzGlyph(): Pix {
+  const p = new Pix(5, 5);
+  p.hline(0, 0, 5, WA.shimmer).hline(0, 4, 5, WA.shimmer);
+  return p.set(3, 1, WA.shimmer).set(2, 2, WA.shimmer).set(1, 3, WA.shimmer);
+}
+
 function star(p: Pix, cx: number, cy: number, L: number, c1: Rgb, c2: Rgb, c3: Rgb) {
   for (let y = Math.floor(cy - L); y <= Math.ceil(cy + L); y++) {
     for (let x = Math.floor(cx - L); x <= Math.ceil(cx + L); x++) {

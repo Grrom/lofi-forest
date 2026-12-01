@@ -130,4 +130,21 @@ describe('Atmosphere', () => {
 
     expect(distanceTwoUpdates).toBeCloseTo(distanceOneUpdate, 5);
   });
+
+  it('tint fades in for rain or focus and out again, and rain is 1×3 streaks', () => {
+    const atmosphere = new Atmosphere(new Container());
+    expect(atmosphere.stepTint(1)).toBe(0);
+
+    atmosphere.setWeather('rain');
+    expect(atmosphere.stepTint(0.4)).toBeCloseTo(0.5);
+    expect(atmosphere.stepTint(1)).toBe(1);
+
+    atmosphere.setWeather('clear');
+    expect(atmosphere.stepTint(1)).toBe(0);
+
+    atmosphere.setVignette(true);
+    expect(atmosphere.stepTint(1)).toBe(1);
+
+    expect(atmosphere.rainParticles.every((p) => p.length === 3)).toBe(true);
+  });
 });

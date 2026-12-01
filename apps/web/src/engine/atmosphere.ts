@@ -5,19 +5,42 @@ import {
   Texture,
 } from 'pixi.js';
 import type { ZoneId } from '@lofi/shared';
-import { WORLD_WIDTH_PX, WORLD_HEIGHT_PX } from '@lofi/shared';
+import {
+  ART_PALETTE,
+  ATMOSPHERE_COLORS,
+  TILE_SIZE,
+  WORLD_WIDTH_PX,
+  WORLD_HEIGHT_PX,
+} from '@lofi/shared';
 import { createProceduralTexture } from './assets/placeholders';
 import type { Camera } from './camera';
 import type { ParsedCampfire } from './tiled';
 
 export type WeatherType = 'auto' | 'clear' | 'rain';
 
+const GLOW_SIZE_PX = 64;
+const VIGNETTE_SIZE_PX = 64;
+const RAIN_LENGTH_PX = 3;
+
+/** Smooth radial gradient for the atmosphere overlay; never used for sprites. */
+function createRadialTexture(
+  size: number,
+  hex: string,
+  alphaAt: (dist: number) => number
+): Texture {
+  const rgb = parseInt(hex.slice(1), 16);
+  const center = (size - 1) / 2;
+  return createProceduralTexture(size, size, (x, y) => {
+    const dist = Math.hypot(x - center, y - center) / (size / 2);
+    return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, Math.round(255 * alphaAt(dist))];
+  });
+}
+
 export interface RainParticle {
   x: number;
   y: number;
   length: number;
   speed: number;
-  alpha: number;
 }
 
 export class Atmosphere {
@@ -39,69 +62,57 @@ export class Atmosphere {
   private container: Container;
   private campfireGlows: Sprite[] = [];
   private rainGraphics: Graphics;
-  private eveningOverlay: Graphics;
-  private vignetteGraphics: Graphics;
+  private tintOverlay: Graphics;
+  private tintAlpha = 0;
+  private vignetteSprite: Sprite;
 
   // Rain particles pool
   public rainParticles: RainParticle[] = [];
   public lastUpdateMs: number | null = null;
-  private readonly MAX_RAIN_PARTICLES = 120;
+  private readonly MAX_RAIN_PARTICLES = 160;
 
   constructor(atmosphereLayer: Container, campfires: ParsedCampfire[] = []) {
     this.container = atmosphereLayer;
 
-    // 1. Additive radial glow on each campfire
-    const glowTexture = this.createCampfireGlowTexture();
+    // 1. Additive radial bloom on each campfire
+    const glowTexture = createRadialTexture(
+      GLOW_SIZE_PX,
+      ART_PALETTE.light.bloom,
+      (dist) => Math.pow(Math.max(0, 1 - dist), 1.8)
+    );
     for (const campfire of campfires) {
       const glowSprite = new Sprite(glowTexture);
       glowSprite.anchor.set(0.5, 0.5);
-      glowSprite.x = campfire.x + 8;
-      glowSprite.y = campfire.y + 8;
+      glowSprite.x = campfire.x + TILE_SIZE / 2;
+      glowSprite.y = campfire.y + TILE_SIZE / 2;
       glowSprite.blendMode = 'add';
-      glowSprite.alpha = 0.8;
+      glowSprite.alpha = 0.45;
       this.campfireGlows.push(glowSprite);
       this.container.addChild(glowSprite);
     }
 
-    // 2. Evening color overlay covering the map bounds
-    this.eveningOverlay = new Graphics();
-    this.eveningOverlay.rect(0, 0, WORLD_WIDTH_PX, WORLD_HEIGHT_PX);
-    // Subtle evening tint (deep twilight navy / dusky amber)
-    this.eveningOverlay.fill({ color: 0x1f1738, alpha: 0.22 });
-    this.container.addChild(this.eveningOverlay);
+    // 2. Rain / twilight tint covering the map, faded in by weather and focus
+    this.tintOverlay = new Graphics();
+    this.tintOverlay
+      .rect(0, 0, WORLD_WIDTH_PX, WORLD_HEIGHT_PX)
+      .fill(ATMOSPHERE_COLORS.twilightTint);
+    this.tintOverlay.alpha = 0;
+    this.container.addChild(this.tintOverlay);
 
     // 3. Rain particles
     this.rainGraphics = new Graphics();
     this.container.addChild(this.rainGraphics);
     this.initRainParticles();
 
-    // 4. Vignette overlay
-    this.vignetteGraphics = new Graphics();
-    this.vignetteGraphics.alpha = 0;
-    this.container.addChild(this.vignetteGraphics);
-  }
-
-  private createCampfireGlowTexture(): Texture {
-    const size = 64;
-    const radius = 30;
-    const center = 31.5;
-
-    return createProceduralTexture(size, size, (x, y) => {
-      const dx = x - center;
-      const dy = y - center;
-      const dist = Math.hypot(dx, dy);
-      if (dist >= radius) {
-        return [0, 0, 0, 0];
-      }
-      const norm = 1 - dist / radius;
-      // Soft radial falloff
-      const intensity = Math.pow(norm, 1.8);
-      const r = 255;
-      const g = Math.round(140 + 60 * intensity);
-      const b = 30;
-      const a = Math.round(255 * intensity);
-      return [r, g, b, a];
-    });
+    // 4. Pomodoro focus vignette, stretched over the viewport
+    this.vignetteSprite = new Sprite(
+      createRadialTexture(VIGNETTE_SIZE_PX, ART_PALETTE.outline.character, (dist) =>
+        Math.min(0.65, Math.max(0, dist - 0.6) * 1.1)
+      )
+    );
+    this.vignetteSprite.texture.source.scaleMode = 'linear';
+    this.vignetteSprite.alpha = 0;
+    this.container.addChild(this.vignetteSprite);
   }
 
   private initRainParticles(): void {
@@ -109,11 +120,21 @@ export class Atmosphere {
       this.rainParticles.push({
         x: Math.random() * 800,
         y: Math.random() * 600,
-        length: 8 + Math.random() * 6,
-        speed: 350 + Math.random() * 150,
-        alpha: 0.4 + Math.random() * 0.4,
+        length: RAIN_LENGTH_PX,
+        speed: 250 + Math.random() * 100,
       });
     }
+  }
+
+  /** Smoothly approaches 1 while it rains or during focus, 0 otherwise. */
+  public stepTint(dtSec: number): number {
+    const target = this.isRaining() || this.vignetteOn ? 1 : 0;
+    const step = (Math.max(0, dtSec) * 1000) / this.VIGNETTE_DURATION_MS;
+    this.tintAlpha =
+      target > this.tintAlpha
+        ? Math.min(target, this.tintAlpha + step)
+        : Math.max(target, this.tintAlpha - step);
+    return this.tintAlpha;
   }
 
   public setWeather(weather: WeatherType): void {
@@ -166,7 +187,7 @@ export class Atmosphere {
     }
 
     const scale = 1.0 + flicker + pulseBoost;
-    const alpha = Math.min(1.0, 0.75 + flicker * 0.5 + pulseBoost * 0.35);
+    const alpha = Math.min(0.75, 0.45 + flicker * 0.5 + pulseBoost * 0.35);
 
     return { scale, alpha };
   }
@@ -196,15 +217,15 @@ export class Atmosphere {
     if (dtSec <= 0) return;
     for (const p of this.rainParticles) {
       p.y += p.speed * dtSec;
-      p.x -= 40 * dtSec; // Slight wind slant
+      p.x += 30 * dtSec; // Falls downwind, with the gusts in the trees
 
       // Wrap around camera view
       if (p.y > camY + viewH) {
         p.y = camY - p.length;
         p.x = camX + Math.random() * viewW;
       }
-      if (p.x < camX) {
-        p.x = camX + viewW;
+      if (p.x > camX + viewW) {
+        p.x = camX;
       }
     }
   }
@@ -223,61 +244,34 @@ export class Atmosphere {
       glow.alpha = alpha;
     }
 
-    // 2. Update Vignette fade over 800 ms
-    this.vignetteAlpha = this.getVignetteAlpha(nowMs);
-    this.vignetteGraphics.alpha = this.vignetteAlpha;
-
     const viewW = camera.viewportW / camera.zoom;
     const viewH = camera.viewportH / camera.zoom;
     const camX = camera.roundedX;
     const camY = camera.roundedY;
 
-    if (this.vignetteAlpha > 0.01) {
-      this.vignetteGraphics.clear();
-      // Render darkening vignette around camera viewport bounds
-      const insetX = viewW * 0.15;
-      const insetY = viewH * 0.15;
+    // 2. Update Vignette fade over 800 ms
+    this.vignetteAlpha = this.getVignetteAlpha(nowMs);
+    this.vignetteSprite.alpha = this.vignetteAlpha;
+    this.vignetteSprite.position.set(camX, camY);
+    this.vignetteSprite.width = viewW;
+    this.vignetteSprite.height = viewH;
 
-      // Dark borders
-      this.vignetteGraphics
-        .rect(camX, camY, viewW, insetY)
-        .fill({ color: 0x05040a, alpha: 0.55 });
-      this.vignetteGraphics
-        .rect(camX, camY + viewH - insetY, viewW, insetY)
-        .fill({ color: 0x05040a, alpha: 0.55 });
-      this.vignetteGraphics
-        .rect(camX, camY + insetY, insetX, viewH - 2 * insetY)
-        .fill({ color: 0x05040a, alpha: 0.45 });
-      this.vignetteGraphics
-        .rect(
-          camX + viewW - insetX,
-          camY + insetY,
-          insetX,
-          viewH - 2 * insetY
-        )
-        .fill({ color: 0x05040a, alpha: 0.45 });
-    } else {
-      this.vignetteGraphics.clear();
-    }
+    // 3. Weather tint
+    this.tintOverlay.alpha = this.stepTint(dt);
 
-    // 3. Rain particle emitter (active while camera is in lake)
-    const raining = this.isRaining();
+    // 4. Rain: crisp 1×3 streaks (active while camera is in lake)
     this.rainGraphics.clear();
 
-    if (raining) {
+    if (this.isRaining()) {
       this.stepRain(dt, camX, camY, viewW, viewH);
 
       for (const p of this.rainParticles) {
-        // Draw raindrop streak
-        this.rainGraphics
-          .moveTo(p.x, p.y)
-          .lineTo(p.x - 2, p.y + p.length)
-          .stroke({
-            width: 1,
-            color: 0xafc8e8,
-            alpha: p.alpha,
-          });
+        this.rainGraphics.rect(Math.round(p.x), Math.round(p.y), 1, p.length);
       }
+      this.rainGraphics.fill({
+        color: ART_PALETTE.light.raindrop,
+        alpha: ATMOSPHERE_COLORS.raindropAlpha,
+      });
     }
   }
 }

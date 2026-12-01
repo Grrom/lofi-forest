@@ -16,7 +16,7 @@ import { updateEmoteBubbles } from '../entities/EmoteBubble';
 import { FastTravelSystem, defaultFastTravelSystem } from '../systems/FastTravelSystem';
 import { updateActiveBursts, clearActiveBursts } from './particles';
 import type { AssetManifest, EmoteId, PomoBadge, ZoneId } from '@lofi/shared';
-import { parseSpectatorParams, type SpectatorParams } from '@lofi/shared';
+import { ART_PALETTE, parseSpectatorParams, type SpectatorParams } from '@lofi/shared';
 import { pomodoroController } from '../systems/PomodoroController';
 import { createTransport } from '../net/createTransport';
 import { LocalTransport } from '../net/LocalTransport';
@@ -312,7 +312,7 @@ export class GameEngine {
       roundPixels: true,
       resolution,
       resizeTo: typeof window !== 'undefined' ? window : undefined,
-      backgroundColor: 0x111b11,
+      backgroundColor: ART_PALETTE.foliage.deep,
       autoDensity: true,
     });
 

@@ -71,13 +71,12 @@ describe('tree art', () => {
     }
   });
 
-  it('trunks are 16 px wide with a translucent ground shadow in the last rows and a solid trunk above', () => {
+  it('trunks are 16 px wide and solid, with no shadow baked in', () => {
     for (const v of TREE_VARIANTS) {
       const t = renderTrunk(v, 0);
       expect(t.w).toBe(16);
-      const shadow = alphaAt(t, 8, t.h - 1);
-      expect(shadow).toBeGreaterThan(0);
-      expect(shadow).toBeLessThan(255);
+      const shadow = alphaAt(t, 8, t.h - 1); // below the roots
+      expect(shadow).toBe(0);
       expect(alphaAt(t, 7, t.h - 8)).toBe(255);
     }
   });

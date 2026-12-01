@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import { ART_PALETTE, EMOTE_IDS, HAT_IDS } from '@lofi/shared';
-import { SHADOW, SHADOW_ALPHA } from './palette';
 import type { Pix } from './pix';
 import * as tiles from './tiles';
 import * as props from './props';
@@ -20,13 +19,13 @@ function offences(name: string, rgba: Uint8Array): string[] {
   const found = new Set<string>();
   for (let o = 0; o < rgba.length; o += 4) {
     const a = rgba[o + 3], c = (rgba[o] << 16) | (rgba[o + 1] << 8) | rgba[o + 2];
-    if (a === 0 || (a === SHADOW_ALPHA && c === SHADOW) || (a === 255 && PALETTE.has(c))) continue;
+    if (a === 0 || (a === 255 && PALETTE.has(c))) continue;
     found.add(`${name}: #${c.toString(16).padStart(6, '0')} alpha ${a}`);
   }
   return [...found];
 }
 
-describe('generated art follows the shared palette', () => {
+describe('generated art is fully opaque and follows the shared palette', () => {
   it('tiles and props', () => {
     const pix: Pix[] = [
       ...range(tiles.GRASS_VARIANTS).map(tiles.grass),
@@ -51,7 +50,7 @@ describe('generated art follows the shared palette', () => {
 
   it('icons and hat overlays', () => {
     const sets = [...Object.values(icons.EMOTE_ICONS), ...Object.values(icons.STATUS_ICONS)];
-    const pix = [...sets.flatMap((make) => make().frames), ...Object.values(icons.HAT_OVERLAYS).map((make) => make())];
+    const pix = [...sets.flatMap((make) => make().frames), ...Object.values(icons.HAT_OVERLAYS).map((make) => make()), icons.zzzGlyph()];
     expect(sets.length).toBeGreaterThanOrEqual(EMOTE_IDS.length);
     expect(pix.flatMap((p, i) => offences(`icon ${i}`, p.data))).toEqual([]);
   });

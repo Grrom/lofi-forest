@@ -70,7 +70,7 @@ the entities touch Pixi. This keeps art unit-testable in Node and matches `AGENT
 |---|---|
 | `new Pix(w, h)` | empty canvas; `.data` is the `Uint8Array` RGBA |
 | `set(x, y, colour, alpha = 255)` | plot one pixel (rounds x, y; ignores out of range) |
-| `blend(x, y, colour, alpha)` | lay a translucent colour over what's there (shadows, glows) |
+| `blend(x, y, colour, alpha)` | lay a translucent colour over what's there (not for game sprites: they are fully opaque) |
 | `get(x, y)` / `alphaAt(x, y)` | read back (`-1` where empty) |
 | `rect`, `hline`, `vline`, `line` | runs, rectangles, Bresenham lines |
 | `ball(cx, cy, rx, ry, ramp, pick?)` | a shaded ellipse lit from the top left; `pick` can override colours for texture |
@@ -103,7 +103,7 @@ A **ramp** is four tones, lit to dark. Flat shading with 3 to 4 tones per materi
 ### 4.1 A new static tile
 
 1. Add `export function mossyRock(variant = 0): Pix` to `tiles.ts` (or `props.ts` if it stands on the ground). Fill all
-   256 pixels for a ground tile; leave transparent pixels for props and add a shadow with `blend`.
+   256 pixels for a ground tile; leave transparent pixels for props and give them a contact shadow in `SHADOWS` (`tiled.ts`), never in the sprite.
 2. Give variants a `*_VARIANTS` constant if neighbours shouldn't look identical, and use `hash3(x, y, seed)` to choose.
 3. Add `mossyRock: () => textureOf('mossyRock', () => tiles.mossyRock())` to `art` in `artTextures.ts`.
 4. Add a GID in `starterMapData.ts` (`GID`) and the id in `placeholders.ts` (`TILE_FACTORIES` and the `tileKeys` array,

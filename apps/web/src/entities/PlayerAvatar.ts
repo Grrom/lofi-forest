@@ -1,8 +1,9 @@
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
-import type { EmoteId, Facing, Outfit, PlayerAction } from '@lofi/shared';
+import { ART_PALETTE, type EmoteId, type Facing, type Outfit, type PlayerAction } from '@lofi/shared';
 import { assetLoader } from '../engine/assets/AssetLoader';
 import { StorageManager } from '../systems/StorageManager';
-import { animFrameAt, type IconAnim } from '../engine/art/artTextures';
+import { animFrameAt, art, type IconAnim } from '../engine/art/artTextures';
+import { drawContactShadow } from '../engine/shadow';
 import { ProceduralAnimator, type AnimationSample } from './ProceduralAnimator';
 import {
   FEET_X,
@@ -31,6 +32,8 @@ export interface PlayerAvatarOptions {
 
 interface Particle {
   sprite: Sprite;
+  x: number;
+  y: number;
   vx: number;
   vy: number;
   alpha: number;
@@ -123,8 +126,7 @@ export class PlayerAvatar extends Container {
     // 1. Ellipse drop shadow
     this.shadow = new Graphics();
     this.shadow.label = 'shadow';
-    this.shadow.ellipse(0, 0, 6, 2.5);
-    this.shadow.fill({ color: 0x000000, alpha: 0.25 });
+    drawContactShadow(this.shadow, 0, 0, 7, 3);
     this.addChild(this.shadow);
 
     // 2. Base sprite (char_base, mirrored by facing)
@@ -164,8 +166,8 @@ export class PlayerAvatar extends Container {
       style: {
         fontFamily: 'monospace',
         fontSize: 10,
-        fill: 0xfffaeb,
-        stroke: { color: 0x211509, width: 2 },
+        fill: ART_PALETTE.swatch.cream,
+        stroke: { color: ART_PALETTE.outline.character, width: 2 },
         align: 'center',
       },
     });
@@ -347,12 +349,14 @@ export class PlayerAvatar extends Container {
         : assetLoader.getEmoteTextureSync('heart');
       const sprite = new Sprite(tex);
       sprite.anchor.set(0.5, 0.5);
-      // whole-number ratios only: pixel art doesn't survive being scaled by 0.7
-      sprite.scale.set(Math.random() < 0.5 ? 0.5 : 1);
-      sprite.position.set((Math.random() - 0.5) * 8, this.particleOriginY);
+      // drawn at native size: scaled pixels would not match the rest of the world
+      const x = Math.round((Math.random() - 0.5) * 8);
+      sprite.position.set(x, this.particleOriginY);
       this.particlesContainer.addChild(sprite);
       this.particles.push({
         sprite,
+        x,
+        y: this.particleOriginY,
         vx: (Math.random() - 0.5) * 40,
         vy: -25 - Math.random() * 30,
         alpha: 1,
@@ -456,15 +460,16 @@ export class PlayerAvatar extends Container {
     if (this.action === 'sleep') {
       if (now - this.lastZzzSpawnTime >= 900) {
         this.lastZzzSpawnTime = now;
-        const tex = assetLoader.getEmoteTextureSync('zzz');
+        const tex = art.zzzGlyph();
         const sprite = new Sprite(tex);
         sprite.label = 'zzzParticle';
         sprite.anchor.set(0.5, 0.5);
-        sprite.scale.set(0.5);
         sprite.position.set(2, this.particleOriginY);
         this.particlesContainer.addChild(sprite);
         this.particles.push({
           sprite,
+          x: 2,
+          y: this.particleOriginY,
           vx: 5 + (Math.random() - 0.5) * 4,
           vy: -12,
           alpha: 0.9,
@@ -483,8 +488,9 @@ export class PlayerAvatar extends Container {
         this.particles.splice(i, 1);
         continue;
       }
-      p.sprite.x += p.vx * dt;
-      p.sprite.y += p.vy * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.sprite.position.set(Math.round(p.x), Math.round(p.y));
       p.sprite.alpha = Math.max(0, p.alpha * (1 - p.life / p.maxLife));
     }
   }

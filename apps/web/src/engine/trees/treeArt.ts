@@ -5,7 +5,7 @@
 //
 // Pure module: no Pixi imports, nothing random at draw time (every number comes from the tree's variant and shape).
 
-import { PAL, SHADOW, SHADOW_ALPHA } from '../art/palette';
+import { PAL } from '../art/palette';
 
 export type TreeVariant = 'oak' | 'pine' | 'birch';
 export const TREE_VARIANTS: readonly TreeVariant[] = ['oak', 'pine', 'birch'];
@@ -294,20 +294,12 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
   return { w, h, rgba, baseX: w / 2, baseY: L.bottom };
 }
 
-/** The trunk: 16 px wide so it fits its tile, with a ground shadow in the last rows. Static. */
+/** The trunk: 16 px wide so it fits its tile. The renderer lays its contact shadow. Static. */
 export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
   const pal = PALETTES[variant];
   const w = 16, h = variant === 'pine' ? 30 : 28, baseY = h - 4, cx = 7.5;
   const rgba = new Uint8Array(w * h * 4);
   const baseHalf = variant === 'oak' ? 2.7 : variant === 'pine' ? 2.1 : 1.9;
-
-  // ground shadow first, so the trunk draws over it
-  for (let y = h - 4; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const dx = (x - cx) / 7.2, dy = (y - (h - 2.5)) / 2.2;
-      if (dx * dx + dy * dy <= 1) put(rgba, w, x, y, SHADOW, SHADOW_ALPHA);
-    }
-  }
 
   const solid = new Uint8Array(w * h);
   const centre = (y: number) => cx + Math.sin(y * 0.22 + shape * 1.7) * 0.7 * (variant === 'pine' ? 0.4 : 1);

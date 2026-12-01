@@ -2,7 +2,7 @@
 // tiles (flat tones, light from the top left, a dark outline), and the living ones move: flowers and tufts sway, the fire
 // flickers and throws sparks. Pure: no Pixi.
 
-import { PAL, SHADOW, SHADOW_ALPHA } from './palette';
+import { PAL } from './palette';
 import { Pix, hash3, type Rgb } from './pix';
 
 const { grass: GR, wood: WD, pubWood: PW, stone: ST, water: WA, brick: BR, swatch: SW, light: LT, outline: OL } = PAL;
@@ -10,21 +10,10 @@ const G = { sprout: GR.highlight, light: GR.highlight, mid: GR.shadow, dark: GR.
 const B = { pale: WD.highlight, light: WD.mid, mid: WD.mid, base: WD.shadow, dark: WD.deep, darkest: WD.deep };
 const S = { dark: ST.deep, mid: ST.shadow, light: ST.mid, pale: ST.highlight };
 
-/** A soft ellipse of shadow on the ground. */
-function shadow(p: Pix, cx: number, cy: number, rx: number, ry: number) {
-  for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
-    for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
-      const dx = (x - cx) / rx, dy = (y - cy) / ry;
-      if (dx * dx + dy * dy <= 1) p.set(x, y, SHADOW, SHADOW_ALPHA);
-    }
-  }
-}
-
 // ---- seats
 /** A stump seat: pale top with growth rings, a ridged bark side, a shadow under it. */
 export function logSeat(): Pix {
   const p = new Pix(16, 16);
-  shadow(p, 8, 13, 7.2, 2.3);
   // bark side: a lower ellipse and the band between it and the top
   p.ball(8, 10.5, 6.6, 4, [B.mid, B.base, B.base, B.dark]);
   for (let y = 7; y <= 10; y++) {
@@ -52,7 +41,6 @@ export function logSeat(): Pix {
 /** A round-topped stool on three legs. */
 export function stool(): Pix {
   const p = new Pix(16, 16);
-  shadow(p, 8, 14, 6, 1.8);
   for (const [lx, h] of [[4, 6], [11, 6], [7.5, 7]] as const) {
     for (let y = 8; y <= 8 + h; y++) p.set(lx, y, B.base).set(lx + 1, y, B.dark);
     p.set(lx, 8, B.mid);
@@ -65,7 +53,6 @@ export function stool(): Pix {
 /** A bench: a backrest of two slats, a plank seat, two legs. */
 export function bench(): Pix {
   const p = new Pix(16, 16);
-  shadow(p, 8, 14, 7.4, 1.8);
   for (const lx of [2, 12]) {
     p.rect(lx, 10, 2, 5, B.base);
     p.vline(lx, 10, 5, B.mid);
@@ -156,8 +143,6 @@ export function campfire(frame: number): Pix {
   const p = new Pix(CAMPFIRE_W, CAMPFIRE_H);
   const a = (Math.PI * 2 * frame) / CAMPFIRE_FRAMES;
   const cx = 8, cy = 23;
-
-  shadow(p, cx, cy + 3, 9, 4);
 
   // stones around the fire
   const stones = 10;

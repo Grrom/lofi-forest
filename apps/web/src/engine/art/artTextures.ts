@@ -31,6 +31,7 @@ export function clearArtTextures(): void {
 
 /** Every generated texture the world draws, by what it is. Each is made on first use and kept. */
 export const art = {
+  zzzGlyph: () => textureOf('zzzGlyph', () => icons.zzzGlyph()),
   grass: (v: number) => textureOf(`grass:${v}`, () => tiles.grass(v)),
   grassFlowers: (v: number) => textureOf(`grassFlowers:${v}`, () => tiles.grassFlowers(v)),
   dirt: (v: number) => textureOf(`dirt:${v}`, () => tiles.dirt(v)),

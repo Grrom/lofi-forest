@@ -111,6 +111,14 @@ describe('world art on the starter map', () => {
     }
   });
 
+  it('lays contact shadows on the ground, above the tufts and below whatever stands', () => {
+    const { layers } = build();
+    const top = layers.groundDecorLayer.children.at(-1)!;
+    expect(top.label).toBe('contactShadows');
+    // the shadow under the north log seat at tile (60, 30)
+    expect(top.getBounds().containsPoint(60 * 16 + 8, 30 * 16 + 13)).toBe(true);
+  });
+
   it('keeps the water in step with itself: every water tile shows the same frame of the swell', () => {
     const { renderer } = build();
     renderer.update(WATER_FRAME_MS * 3 + 5);

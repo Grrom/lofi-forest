@@ -4,8 +4,8 @@
 
 > **Status:** Being applied in phases. The code that draws the art is described in [`GENERATED_ART.md`](GENERATED_ART.md).
 >
-> - **Done:** generated sprites and tiles use the Section 4 palette.
-> - **To do:** contact shadows and the atmosphere overlay; the `32×32` grid, `32×48` characters and `640×360` viewport.
+> - **Done:** generated sprites and tiles use the Section 4 palette and are fully opaque; contact shadows, particles and the atmosphere overlay follow Sections 2, 3 and 5.
+> - **To do:** the `32×32` grid, `32×48` characters and `640×360` viewport; trees built from a static trunk and 12–18 leaf clump layers.
 >
 > The game still uses 16px tiles. Never mix 16×16 and 32×32 densities.
 

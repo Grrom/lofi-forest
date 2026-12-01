@@ -1,5 +1,5 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { EMOTE_HOLD_MS, type EmoteId } from '@lofi/shared';
+import { ART_PALETTE, EMOTE_HOLD_MS, type EmoteId } from '@lofi/shared';
 import { assetLoader } from '../engine/assets/AssetLoader';
 import { animFrameAt, type IconAnim } from '../engine/art/artTextures';
 
@@ -64,19 +64,18 @@ export class EmoteBubble extends Container {
     this.bg = new Graphics();
     this.bg.label = 'emoteBubbleBg';
 
-    // Rounded rectangle with room for a 16 x 16 icon drawn at its own size (no resampling)
-    this.bg.roundRect(-10, -10, 20, 18, 3);
-    this.bg.fill({ color: 0xfffaeb });
-    this.bg.stroke({ color: 0x211509, width: 1 });
-
-    // Downward pointer tail
-    this.bg.poly([
-      { x: -2, y: 8 },
-      { x: 2, y: 8 },
-      { x: 0, y: 11 },
-    ]);
-    this.bg.fill({ color: 0xfffaeb });
-    this.bg.stroke({ color: 0x211509, width: 1 });
+    // Hard pixel edges with room for a 16 x 16 icon drawn at its own size (no resampling)
+    const line = ART_PALETTE.wood.deep;
+    const fill = ART_PALETTE.swatch.cream;
+    this.bg
+      .rect(-9, -11, 18, 20).fill({ color: line })
+      .rect(-11, -9, 22, 16).fill({ color: line })
+      .rect(-10, -10, 20, 18).fill({ color: fill })
+      // stepped tail
+      .rect(-3, 9, 6, 1).fill({ color: line })
+      .rect(-2, 10, 4, 1).fill({ color: line })
+      .rect(-1, 11, 2, 1).fill({ color: line })
+      .rect(-2, 8, 4, 2).fill({ color: fill });
 
     this.addChild(this.bg);
 

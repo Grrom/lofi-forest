@@ -1,4 +1,4 @@
-import { Sprite } from 'pixi.js';
+import { Sprite, Graphics } from 'pixi.js';
 import type { ZoneId } from '@lofi/shared';
 import { TILE_SIZE, MAP_WIDTH_TILES, MAP_HEIGHT_TILES } from '@lofi/shared';
 import type { WorldLayers } from './layers';
@@ -15,6 +15,7 @@ import {
 } from './trees/treeArt';
 import { getTreeTextures, type TreeTextureSet } from './trees/treeTextures';
 import { WorldArt, type TileLayerName } from './worldArt';
+import { drawContactShadow } from './shadow';
 
 // -------------------------------------------------------------
 // Pure parse types and step (No Pixi dependencies)
@@ -445,6 +446,15 @@ export interface TiledMapRenderer {
   update(nowMs?: number): void;
 }
 
+/** Contact shadows by tile: radii, and the centre's height within the tile. */
+const SHADOWS: Partial<Record<number, { rx: number; ry: number; y: number }>> = {
+  [GID.TREE_TRUNK]: { rx: 7, ry: 2, y: 13 },
+  [GID.LOG_SEAT]: { rx: 7, ry: 2, y: 13 },
+  [GID.STOOL]: { rx: 6, ry: 2, y: 14 },
+  [GID.BENCH]: { rx: 7, ry: 2, y: 14 },
+  [GID.CAMPFIRE]: { rx: 9, ry: 4, y: 12 },
+};
+
 /** How far a canopy's foliage reaches down over the top of its trunk, in px. */
 const CANOPY_OVERLAP: Record<TreeVariant, number> = { oak: 4, pine: 6, birch: 3 };
 
@@ -547,6 +557,18 @@ export function renderTiledMap(
 
   // 4. canopy -> canopyLayer
   renderLayer(map.canopy, layers.canopyLayer, 'canopy', false, true);
+
+  // Added last so shadows lie over path fringes and tufts, under everything that stands
+  const shadows = new Graphics();
+  shadows.label = 'contactShadows';
+  map.entities.forEach((gid, i) => {
+    const spec = SHADOWS[gid];
+    if (!spec) return;
+    const x = (i % map.width) * map.tileWidth + map.tileWidth / 2;
+    const y = Math.floor(i / map.width) * map.tileHeight + spec.y;
+    drawContactShadow(shadows, x, y, spec.rx, spec.ry);
+  });
+  layers.groundDecorLayer.addChild(shadows);
 
   return {
     waterSprites: worldArt.waterSprites,

@@ -10,7 +10,3 @@ export const PAL = Object.fromEntries(
     Object.fromEntries(Object.entries(tones).map(([tone, hex]) => [tone, parseInt((hex as string).slice(1), 16)])),
   ])
 ) as unknown as Numbers<typeof ART_PALETTE>;
-
-/** The one translucent colour a sprite may carry: the contact shadow, rgba(15, 18, 30, 0.35). */
-export const SHADOW = 0x0f121e;
-export const SHADOW_ALPHA = 89;

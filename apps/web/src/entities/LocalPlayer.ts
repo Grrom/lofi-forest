@@ -7,6 +7,7 @@ import type {
   PomoBadge,
   ZoneId,
 } from '@lofi/shared';
+import { ART_PALETTE } from '@lofi/shared';
 import { PLAYER_JUMP_MS, PLAYER_RUN_SPEED_PX_S, PLAYER_SPEED_PX_S, TILE_SIZE } from '@lofi/shared';
 import type { WorldLayers } from '../engine/layers';
 import type { Camera } from '../engine/camera';
@@ -242,9 +243,8 @@ export class LocalPlayer {
     container.visible = false;
 
     const bg = new Graphics();
-    bg.roundRect(-8, -8, 16, 16, 3);
-    bg.fill({ color: 0x211509, alpha: 0.9 });
-    bg.stroke({ color: 0xfffaeb, width: 1 });
+    bg.rect(-8, -8, 16, 16).fill({ color: ART_PALETTE.swatch.cream });
+    bg.rect(-7, -7, 14, 14).fill({ color: ART_PALETTE.wood.deep });
 
     const label = new Text({
       text: 'E',
@@ -252,7 +252,7 @@ export class LocalPlayer {
         fontFamily: 'monospace',
         fontSize: 10,
         fontWeight: 'bold',
-        fill: 0xfffaeb,
+        fill: ART_PALETTE.swatch.cream,
       },
     });
     label.anchor.set(0.5, 0.5);
