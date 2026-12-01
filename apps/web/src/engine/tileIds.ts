@@ -1,0 +1,21 @@
+/** Tile GIDs used by the starter map and the renderer. */
+export const GID = {
+  EMPTY: 0,
+  GRASS_0: 1,
+  GRASS_1: 2,
+  DIRT_PATH: 3,
+  WATER_0: 4,
+  WATER_1: 5,
+  WOODEN_FLOOR: 6,
+  WALL: 7,
+  DOOR: 8,
+  TREE_TRUNK: 9,
+  TREE_CANOPY: 10,
+  LOG_SEAT: 11,
+  STOOL: 12,
+  BENCH: 13,
+  CAMPFIRE: 14,
+  PIER_PLANKS: 15,
+  RUG: 16,
+  FLOWER: 17,
+} as const;

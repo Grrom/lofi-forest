@@ -102,8 +102,8 @@ describe('AssetLoader and Placeholders', () => {
       const tex = getHatPlaceholder(hatId);
       expect(tex).toBeDefined();
       expect(tex).toBeInstanceOf(Texture);
-      expect(tex!.width).toBe(16);
-      expect(tex!.height).toBe(16);
+      expect(tex!.width).toBe(32);
+      expect(tex!.height).toBe(48);
     }
     // Each hat id in the manifest must resolve to its own distinct placeholder texture
     expect(new Set(hatIds.map((id) => getHatPlaceholder(id))).size).toBe(hatIds.length);
@@ -173,20 +173,15 @@ describe('AssetLoader and Placeholders', () => {
       const tex = getPlaceholderTexture(key);
       expect(tex).toBeDefined();
       expect(tex).toBeInstanceOf(Texture);
-      if (key === 'tree_canopy') {
-        expect(tex.width).toBe(32);
-        expect(tex.height).toBe(32);
-      } else {
-        expect(tex.width).toBe(16);
-        expect(tex.height).toBe(16);
-      }
+      expect(tex.width).toBe(32);
+      expect(tex.height).toBe(key === 'tree_trunk' ? 64 : 32);
     }
 
     // Character base
     const charBase = getPlaceholderTexture('char_base');
     expect(charBase).toBeDefined();
-    expect(charBase.width).toBe(16);
-    expect(charBase.height).toBe(16);
+    expect(charBase.width).toBe(32);
+    expect(charBase.height).toBe(48);
 
     // Status icons (book, coffee cup)
     const book = getPlaceholderTexture('book');

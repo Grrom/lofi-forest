@@ -1,6 +1,15 @@
 import { Container, Graphics, Sprite, Text } from 'pixi.js';
-import type { EmoteId, Facing, Outfit, PlayerAction } from '@lofi/shared';
+import {
+  ART_PALETTE,
+  CHAR_HEIGHT_PX,
+  type EmoteId,
+  type Facing,
+  type Outfit,
+  type PlayerAction,
+} from '@lofi/shared';
 import { assetLoader } from '../engine/assets/AssetLoader';
+import { ANIMATIONS, poseFrame } from '../engine/assets/pixel/poses';
+import { drawContactShadow } from '../engine/shadow';
 import { StorageManager } from '../systems/StorageManager';
 import { ProceduralAnimator, type AnimationSample } from './ProceduralAnimator';
 import {
@@ -10,6 +19,10 @@ import {
 } from './EmoteBubble';
 
 export { showEmote, type EmoteBubble } from './EmoteBubble';
+
+const HEAD_Y = -(CHAR_HEIGHT_PX - 16);
+const NAMEPLATE_Y = -(CHAR_HEIGHT_PX - 2);
+const STATUS_Y = -(CHAR_HEIGHT_PX + 18);
 
 export interface PlayerAvatarOptions {
   outfit?: Outfit;
@@ -22,6 +35,8 @@ export interface PlayerAvatarOptions {
 
 interface Particle {
   sprite: Sprite;
+  x: number;
+  y: number;
   vx: number;
   vy: number;
   alpha: number;
@@ -38,9 +53,9 @@ export function resolveBaseTextureKey(baseId?: string): string {
  *
  * Layers (in container order):
  * 1. ellipse drop shadow (Graphics)
- * 2. base sprite (`char_base`, mirrored by facing)
+ * 2. base sprite (`char_base`, one 32×48 frame per facing and pose)
  * 3. hat layer at head anchor (Sprite)
- * 4. clothing layer with `outfit.colorHex` tint (Sprite)
+ * 4. clothing layer in the `outfit.colorHex` palette swatch (Sprite)
  * + nameplate text (pixel font, toggled by showNames)
  * + floating status icon (book for focus, coffee for break)
  * + particles (drifting Zzz during sleep, sparkle/heart burst on celebrate)
@@ -69,6 +84,7 @@ export class PlayerAvatar extends Container {
   public readonly particlesContainer: Container;
 
   private previousAction: PlayerAction = 'idle';
+  private frame = 0;
   private celebrateStartTime = 0;
   private lastZzzSpawnTime = 0;
   private particles: Particle[] = [];
@@ -90,12 +106,13 @@ export class PlayerAvatar extends Container {
     // 1. Ellipse drop shadow
     this.shadow = new Graphics();
     this.shadow.label = 'shadow';
-    this.shadow.ellipse(0, 0, 6, 2.5);
-    this.shadow.fill({ color: 0x000000, alpha: 0.25 });
+    drawContactShadow(this.shadow, 0, 0, 11, 4);
     this.addChild(this.shadow);
 
-    // 2. Base sprite (char_base, mirrored by facing)
-    const baseTexture = assetLoader.getTextureSync(resolveBaseTextureKey(this.outfit.baseId));
+    // 2. Base sprite
+    const baseTexture = assetLoader.getCharacterTextureSync(
+      resolveBaseTextureKey(this.outfit.baseId)
+    );
     this.baseSprite = new Sprite(baseTexture);
     this.baseSprite.label = 'baseSprite';
     this.baseSprite.anchor.set(0.5, 1.0);
@@ -112,13 +129,10 @@ export class PlayerAvatar extends Container {
     this.addChild(this.hatLayer);
 
     // 4. Clothing layer (tinted with outfit.colorHex)
-    const clothingTexture = assetLoader.getTextureSync('char_clothing');
+    const clothingTexture = assetLoader.getClothingTextureSync(this.outfit.colorHex);
     this.clothingLayer = new Sprite(clothingTexture);
     this.clothingLayer.label = 'clothingLayer';
     this.clothingLayer.anchor.set(0.5, 1.0);
-    if (this.outfit.colorHex) {
-      this.clothingLayer.tint = this.outfit.colorHex;
-    }
     this.clothingSprite = this.clothingLayer;
     this.addChild(this.clothingLayer);
 
@@ -128,21 +142,21 @@ export class PlayerAvatar extends Container {
       style: {
         fontFamily: 'monospace',
         fontSize: 10,
-        fill: 0xfffaeb,
-        stroke: { color: 0x211509, width: 2 },
+        fill: ART_PALETTE.swatch.cream,
+        stroke: { color: ART_PALETTE.outline.character, width: 2 },
         align: 'center',
       },
     });
     this.nameplate.label = 'nameplate';
     this.nameplate.anchor.set(0.5, 1.0);
-    this.nameplate.position.set(0, -18);
+    this.nameplate.position.set(0, NAMEPLATE_Y);
     this.nameplate.visible = Boolean(this.playerName && this.showNames);
     this.addChild(this.nameplate);
 
     // Status icon container & sprite
     this.statusContainer = new Container();
     this.statusContainer.label = 'statusContainer';
-    this.statusContainer.position.set(0, -30);
+    this.statusContainer.position.set(0, STATUS_Y);
     this.statusContainer.visible = this.status !== 'none';
 
     this.statusSprite = new Sprite(
@@ -176,29 +190,32 @@ export class PlayerAvatar extends Container {
 
   public setOutfit(outfit: Outfit): void {
     this.outfit = { ...outfit };
+    this.hatLayer.visible = Boolean(outfit.hatId && outfit.hatId !== 'none');
+    this.refreshTextures();
+  }
 
-    // Update hat layer
-    if (outfit.hatId && outfit.hatId !== 'none') {
-      this.hatLayer.texture = assetLoader.getHatTextureSync(outfit.hatId);
-      this.hatLayer.visible = true;
-    } else {
-      this.hatLayer.texture = assetLoader.getHatTextureSync('none');
-      this.hatLayer.visible = false;
-    }
-
-    // Update clothing layer tint
-    if (outfit.colorHex) {
-      this.clothingLayer.tint = outfit.colorHex;
-    }
-
-    // Update base sprite
-    const baseKey = resolveBaseTextureKey(outfit.baseId);
-    this.baseSprite.texture = assetLoader.getTextureSync(baseKey);
+  private refreshTextures(): void {
+    const { baseId, hatId, colorHex } = this.outfit;
+    this.baseSprite.texture = assetLoader.getCharacterTextureSync(
+      resolveBaseTextureKey(baseId),
+      this.facing,
+      this.action,
+      this.frame
+    );
+    this.clothingLayer.texture = assetLoader.getClothingTextureSync(
+      colorHex,
+      this.facing,
+      this.action,
+      this.frame
+    );
+    this.hatLayer.texture = assetLoader.getHatTextureSync(hatId || 'none', this.facing);
   }
 
   public setAction(action: PlayerAction): void {
     if (this.action === action) return;
     this.action = action;
+    this.frame = 0;
+    this.refreshTextures();
 
     if (action !== 'sleep') {
       this.clearZzzParticles();
@@ -206,11 +223,10 @@ export class PlayerAvatar extends Container {
   }
 
   public setFacing(facing: Facing): void {
+    // Each facing has its own art so the key light stays top left (no mirroring)
+    if (this.facing === facing) return;
     this.facing = facing;
-    const facingSign = facing === 'left' ? -1 : 1;
-    this.baseSprite.scale.x = facingSign * Math.abs(this.baseSprite.scale.x || 1);
-    this.clothingLayer.scale.x = facingSign * Math.abs(this.clothingLayer.scale.x || 1);
-    this.hatLayer.scale.x = facingSign * Math.abs(this.hatLayer.scale.x || 1);
+    this.refreshTextures();
   }
 
   public setName(name: string | null): void {
@@ -261,13 +277,15 @@ export class PlayerAvatar extends Container {
         : assetLoader.getEmoteTextureSync('heart');
       const sprite = new Sprite(tex);
       sprite.anchor.set(0.5, 0.5);
-      sprite.scale.set(0.6 + Math.random() * 0.4);
-      sprite.position.set((Math.random() - 0.5) * 8, -14);
+      const x = Math.round((Math.random() - 0.5) * 16);
+      sprite.position.set(x, HEAD_Y);
       this.particlesContainer.addChild(sprite);
       this.particles.push({
         sprite,
-        vx: (Math.random() - 0.5) * 40,
-        vy: -25 - Math.random() * 30,
+        x,
+        y: HEAD_Y,
+        vx: (Math.random() - 0.5) * 80,
+        vy: -50 - Math.random() * 60,
         alpha: 1,
         life: 0,
         maxLife: 1.2 + Math.random() * 0.6,
@@ -297,10 +315,16 @@ export class PlayerAvatar extends Container {
     const tMs = this.action === 'celebrate' ? now - this.celebrateStartTime : now;
     const anim: AnimationSample = ProceduralAnimator.sample(this.action, tMs);
 
-    const facingSign = this.facing === 'left' ? -1 : 1;
-    const sx = facingSign * anim.scaleX;
+    const frame = poseFrame(this.action, tMs);
+    if (frame !== this.frame) {
+      this.frame = frame;
+      this.refreshTextures();
+    }
+    const pose = ANIMATIONS[this.action].frames[frame];
+
+    const sx = anim.scaleX;
     const sy = anim.scaleY;
-    const oy = anim.offsetY;
+    const oy = Math.round(anim.offsetY);
     const rot = anim.rotation;
 
     // Apply procedural transforms to visible layers
@@ -312,34 +336,38 @@ export class PlayerAvatar extends Container {
     this.clothingLayer.scale.set(sx, sy);
     this.clothingLayer.rotation = rot;
 
-    this.hatLayer.position.set(this.headAnchor.x, this.headAnchor.y + oy);
+    this.hatLayer.position.set(
+      this.headAnchor.x + pose.dx,
+      this.headAnchor.y + pose.dy + oy
+    );
     this.hatLayer.scale.set(sx, sy);
     this.hatLayer.rotation = rot;
 
     // Nameplate offset with animation
-    this.nameplate.position.set(0, -18 + oy);
+    this.nameplate.position.set(0, NAMEPLATE_Y + oy);
 
     // Floating status icon bobbing
     if (this.status !== 'none') {
-      const bob = Math.sin((now / 500) * Math.PI) * 2;
-      this.statusContainer.position.set(0, -30 + oy + bob);
+      const bob = Math.round(Math.sin((now / 500) * Math.PI) * 2);
+      this.statusContainer.position.set(0, STATUS_Y + oy + bob);
     }
 
     // Sleep Zzz particles emission
     if (this.action === 'sleep') {
       if (now - this.lastZzzSpawnTime >= 900) {
         this.lastZzzSpawnTime = now;
-        const tex = assetLoader.getEmoteTextureSync('zzz');
+        const tex = assetLoader.getZzzTextureSync();
         const sprite = new Sprite(tex);
         sprite.label = 'zzzParticle';
         sprite.anchor.set(0.5, 0.5);
-        sprite.scale.set(0.6);
-        sprite.position.set(2, -14);
+        sprite.position.set(6, HEAD_Y);
         this.particlesContainer.addChild(sprite);
         this.particles.push({
           sprite,
-          vx: 5 + (Math.random() - 0.5) * 4,
-          vy: -12,
+          x: 6,
+          y: HEAD_Y,
+          vx: 10 + (Math.random() - 0.5) * 8,
+          vy: -24,
           alpha: 0.9,
           life: 0,
           maxLife: 1.8,
@@ -356,8 +384,9 @@ export class PlayerAvatar extends Container {
         this.particles.splice(i, 1);
         continue;
       }
-      p.sprite.x += p.vx * dt;
-      p.sprite.y += p.vy * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.sprite.position.set(Math.round(p.x), Math.round(p.y));
       p.sprite.alpha = Math.max(0, p.alpha * (1 - p.life / p.maxLife));
     }
   }

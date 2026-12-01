@@ -1,39 +1,40 @@
 import {
-  TILE_SIZE,
+  VIRTUAL_WIDTH_PX,
+  VIRTUAL_HEIGHT_PX,
   WORLD_WIDTH_PX,
   WORLD_HEIGHT_PX,
 } from '@lofi/shared';
 import { StorageManager, type ZoomSetting } from '../systems/StorageManager';
 
-export type ZoomLevel = 2 | 3 | 4;
-
 /**
- * Pure function: picks the largest zoom (4, 3, or 2) that shows at least 24×14 tiles,
- * falling back to 2.
- *
- * 24 tiles = 24 * 16 = 384 px.
- * 14 tiles = 14 * 16 = 224 px.
- * For a viewport of (W, H) at integer zoom Z, the visible world space is (W / Z, H / Z).
- * To show at least 24×14 tiles:
- *   W / (16 * Z) >= 24  ==> W >= 384 * Z
- *   H / (16 * Z) >= 14  ==> H >= 224 * Z
+ * Pure function: the world-to-CSS scale for 'auto' zoom. Picks the largest whole
+ * number of device pixels per art pixel that still fits the 640×360 virtual
+ * viewport (2× at 720p, 3× at 1080p, 4× at 1440p, 6× at 4K), never below 1.
+ * Windows that are not 16:9 show extra world rather than letterboxing.
  */
-export function pickZoom(viewportW: number, viewportH: number): ZoomLevel {
-  const minTileW = 24 * TILE_SIZE; // 384
-  const minTileH = 14 * TILE_SIZE; // 224
+export function pickZoom(viewportW: number, viewportH: number, dpr = 1): number {
+  const deviceScale = Math.floor(
+    Math.min(
+      (viewportW * dpr) / VIRTUAL_WIDTH_PX,
+      (viewportH * dpr) / VIRTUAL_HEIGHT_PX
+    )
+  );
+  return Math.max(1, deviceScale) / dpr;
+}
 
-  for (const z of [4, 3, 2] as const) {
-    if (viewportW >= minTileW * z && viewportH >= minTileH * z) {
-      return z;
-    }
-  }
-  return 2;
+/** A manual zoom choice, snapped to whole device pixels. */
+export function snapZoom(zoom: number, dpr = 1): number {
+  return Math.max(1, Math.round(zoom * dpr)) / dpr;
+}
+
+export function devicePixelRatioNow(): number {
+  return typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
 }
 
 export class Camera {
   public x = 0;
   public y = 0;
-  public zoom: ZoomLevel = 2;
+  public zoom = 2;
   public zoomSetting: ZoomSetting = 'auto';
   public viewportW = 0;
   public viewportH = 0;
@@ -67,9 +68,9 @@ export class Camera {
 
   public recalculateZoom(): void {
     if (this.zoomSetting === 'auto') {
-      this.zoom = pickZoom(this.viewportW, this.viewportH);
+      this.zoom = pickZoom(this.viewportW, this.viewportH, devicePixelRatioNow());
     } else {
-      this.zoom = this.zoomSetting;
+      this.zoom = snapZoom(this.zoomSetting, devicePixelRatioNow());
     }
   }
 

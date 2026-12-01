@@ -3,6 +3,8 @@ import { Container } from 'pixi.js';
 import { createWorldLayers, updateEntityZIndexes } from './layers';
 import { renderTiledMap, parseTiledMap } from './tiled';
 import { generateStarterMap } from './starterMapData';
+import { TREE_CLUMPS } from './ambient';
+import { SEAT_FOOT_OFFSET_PX } from '../entities/LocalPlayer';
 
 describe('World Layers & Tiled Rendering', () => {
   it('creates layers in exact order: groundLayer, groundDecorLayer, entityLayer, canopyLayer, atmosphereLayer, worldUiLayer', () => {
@@ -57,5 +59,44 @@ describe('World Layers & Tiled Rendering', () => {
     // Frame 0 at t = 1000..1499 ms
     renderer.update(1100);
     expect(renderer.currentWaterFrame).toBe(0);
+  });
+});
+
+describe('Starter map depth and shadows', () => {
+  const stage = new Container();
+  const layers = createWorldLayers(stage);
+  const parsed = parseTiledMap(generateStarterMap());
+  const renderer = renderTiledMap(parsed, layers);
+
+  it('builds each tree as a trunk plus leaf clumps sorted by its base', () => {
+    const trees = layers.entityLayer.children.filter((c) => c.label === 'tree');
+    expect(trees).toHaveLength(16);
+    for (const tree of trees) {
+      // trunk + clumps + falling leaves
+      expect(tree.children).toHaveLength(1 + TREE_CLUMPS.length + 2);
+      expect((tree as any).footY % parsed.tileHeight).toBe(0);
+    }
+    expect(layers.canopyLayer.children).toHaveLength(0);
+  });
+
+  it('draws contact shadows beneath the entities', () => {
+    expect(layers.groundDecorLayer.children.some((c) => c.label === 'contactShadows')).toBe(true);
+  });
+
+  it('sorts a seated player in front of the seat and a player north of it behind', () => {
+    const seat = parsed.seats[0];
+    const seatSprite = layers.entityLayer.children.find(
+      (c) => c.x === seat.x && c.y === seat.y
+    ) as any;
+    expect(seat.y + SEAT_FOOT_OFFSET_PX).toBeGreaterThan(seatSprite.footY);
+    expect(seat.y).toBeLessThan(seatSprite.footY);
+  });
+
+  it('keeps clumps on whole pixels while the wind moves them', () => {
+    renderer.update(12345);
+    const tree = layers.entityLayer.children.find((c) => c.label === 'tree')!;
+    for (const child of tree.children) {
+      expect(Number.isInteger(child.x) && Number.isInteger(child.y)).toBe(true);
+    }
   });
 });

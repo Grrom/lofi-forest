@@ -102,19 +102,29 @@ describe('PlayerAvatar', () => {
     avatar.destroy();
   });
 
-  it('setFacing() mirrors base, clothing, and hat layers', () => {
-    const avatar = new PlayerAvatar();
+  it('setFacing() swaps in art for that facing without mirroring', () => {
+    const avatar = new PlayerAvatar({
+      outfit: { baseId: 'char_base', hatId: 'cap', colorHex: '#b85344' },
+    });
+    const layers = [avatar.baseSprite, avatar.clothingLayer, avatar.hatLayer];
 
     avatar.setFacing('left');
-    expect(avatar.baseSprite.scale.x).toBeLessThan(0);
-    expect(avatar.clothingLayer.scale.x).toBeLessThan(0);
-    expect(avatar.hatLayer.scale.x).toBeLessThan(0);
+    const left = layers.map((l) => l.texture);
+    expect(layers.every((l) => l.scale.x > 0)).toBe(true);
 
     avatar.setFacing('right');
-    expect(avatar.baseSprite.scale.x).toBeGreaterThan(0);
-    expect(avatar.clothingLayer.scale.x).toBeGreaterThan(0);
-    expect(avatar.hatLayer.scale.x).toBeGreaterThan(0);
+    layers.forEach((l, i) => expect(l.texture).not.toBe(left[i]));
+    expect(layers.every((l) => l.scale.x > 0)).toBe(true);
 
+    avatar.destroy();
+  });
+
+  it('steps walk pose frames on wall-clock time', () => {
+    const avatar = new PlayerAvatar({ action: 'walk' });
+    avatar.update(0.016, 0);
+    const first = avatar.baseSprite.texture;
+    avatar.update(0.016, 130);
+    expect(avatar.baseSprite.texture).not.toBe(first);
     avatar.destroy();
   });
 

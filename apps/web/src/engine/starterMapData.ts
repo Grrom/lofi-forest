@@ -4,27 +4,9 @@ import {
   TILE_SIZE,
 } from '@lofi/shared';
 import type { TiledMapJson, TiledObject } from './tiled';
+import { GID } from './tileIds';
 
-export const GID = {
-  EMPTY: 0,
-  GRASS_0: 1,
-  GRASS_1: 2,
-  DIRT_PATH: 3,
-  WATER_0: 4,
-  WATER_1: 5,
-  WOODEN_FLOOR: 6,
-  WALL: 7,
-  DOOR: 8,
-  TREE_TRUNK: 9,
-  TREE_CANOPY: 10,
-  LOG_SEAT: 11,
-  STOOL: 12,
-  BENCH: 13,
-  CAMPFIRE: 14,
-  PIER_PLANKS: 15,
-  RUG: 16,
-  FLOWER: 17,
-} as const;
+export { GID };
 
 export function generateStarterMap(): TiledMapJson {
   const width = MAP_WIDTH_TILES; // 128
@@ -339,7 +321,7 @@ export function generateStarterMap(): TiledMapJson {
       properties: [
         { name: 'id', type: 'string', value: 'forest_clearing' },
         { name: 'label', type: 'string', value: 'Forest Clearing' },
-        { name: 'radius', type: 'float', value: 64 },
+        { name: 'radius', type: 'float', value: 128 },
       ],
     },
     {
@@ -353,7 +335,7 @@ export function generateStarterMap(): TiledMapJson {
       properties: [
         { name: 'id', type: 'string', value: 'lakeside_dock' },
         { name: 'label', type: 'string', value: 'Lakeside Dock' },
-        { name: 'radius', type: 'float', value: 48 },
+        { name: 'radius', type: 'float', value: 96 },
       ],
     },
     {
@@ -367,7 +349,7 @@ export function generateStarterMap(): TiledMapJson {
       properties: [
         { name: 'id', type: 'string', value: 'cozy_pub' },
         { name: 'label', type: 'string', value: 'Cozy Pub' },
-        { name: 'radius', type: 'float', value: 64 },
+        { name: 'radius', type: 'float', value: 128 },
       ],
     },
 
@@ -505,8 +487,8 @@ export function generateStarterMap(): TiledMapJson {
         tilecount: 64,
         columns: 8,
         image: '/assets/sprites/tileset_forest.png',
-        imagewidth: 128,
-        imageheight: 128,
+        imagewidth: 8 * TILE_SIZE,
+        imageheight: 8 * TILE_SIZE,
       },
     ],
     layers: [

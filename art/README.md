@@ -2,6 +2,8 @@
 
 Pixelbolt JSON recipes live here. Follow [`docs/art-style.md`](../docs/art-style.md).
 
+There are no recipes yet: the game currently paints placeholder art in code (`apps/web/src/engine/assets/pixel/`).
+
 Use the shared palette in every recipe (path relative to the recipe file):
 
 ```json

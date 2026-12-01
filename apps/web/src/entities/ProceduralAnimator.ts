@@ -14,7 +14,8 @@ export interface AnimationSample {
  * Behaviors:
  * - idle: scaleY 0.98–1.02 over samples
  * - walk: hop
- * - vibe: squash and stretch plus ±0.06 rad tilt
+ * - vibe: squash and stretch (the sway is drawn into the pose frames;
+ *   pixel sprites are never rotated)
  * - sit: gentle breathing
  * - sleep: squish
  * - celebrate: a 3 s bounce arc with squash on landing; neutral (offsetY=0) at t >= 3000 ms
@@ -38,7 +39,7 @@ export function sample(action: PlayerAction, tMs: number): AnimationSample {
     case 'walk': {
       // Walk: rhythmic hop bounce (period 300 ms)
       const phase = (tMs % 300) / 300;
-      const hop = Math.sin(phase * Math.PI) * 3;
+      const hop = Math.sin(phase * Math.PI) * 4;
       const squash = Math.sin(phase * Math.PI) * 0.04;
       return {
         offsetY: -hop,
@@ -51,14 +52,13 @@ export function sample(action: PlayerAction, tMs: number): AnimationSample {
     case 'vibe': {
       // Vibe: squash and stretch plus ±0.06 rad tilt (period 600 ms)
       const phase = (tMs % 600) / 600;
-      const rotation = 0.06 * Math.sin(phase * 2 * Math.PI);
       const squash = 0.08 * Math.sin(phase * 4 * Math.PI);
-      const offsetY = -Math.abs(Math.sin(phase * 2 * Math.PI)) * 2;
+      const offsetY = -Math.abs(Math.sin(phase * 2 * Math.PI)) * 4;
       return {
         offsetY,
         scaleX: 1 - squash,
         scaleY: 1 + squash,
-        rotation,
+        rotation: 0,
       };
     }
 
@@ -79,7 +79,7 @@ export function sample(action: PlayerAction, tMs: number): AnimationSample {
       const phase = (tMs % 2000) / 2000;
       const breath = 0.02 * Math.sin(phase * 2 * Math.PI);
       return {
-        offsetY: 1,
+        offsetY: 2,
         scaleX: 1.08 - breath,
         scaleY: 0.92 + breath,
         rotation: 0,
@@ -102,7 +102,7 @@ export function sample(action: PlayerAction, tMs: number): AnimationSample {
       if (cycle < 700) {
         // Airborne bounce arc
         const p = cycle / 700;
-        const jumpH = Math.sin(p * Math.PI) * 10;
+        const jumpH = Math.sin(p * Math.PI) * 20;
         return {
           offsetY: -jumpH,
           scaleX: 0.95,

@@ -2,7 +2,7 @@ import { Application, Container } from 'pixi.js';
 import { setupPixi } from './pixiSetup';
 import { assetLoader } from './assets/AssetLoader';
 import { createWorldLayers, type WorldLayers } from './layers';
-import { Camera } from './camera';
+import { Camera, devicePixelRatioNow } from './camera';
 import {
   parseTiledMap,
   renderTiledMap,
@@ -16,7 +16,12 @@ import { updateEmoteBubbles } from '../entities/EmoteBubble';
 import { FastTravelSystem, defaultFastTravelSystem } from '../systems/FastTravelSystem';
 import { updateActiveBursts, clearActiveBursts } from './particles';
 import type { AssetManifest, EmoteId, PomoBadge, ZoneId } from '@lofi/shared';
-import { parseSpectatorParams, type SpectatorParams } from '@lofi/shared';
+import {
+  ART_PALETTE,
+  TILE_SIZE,
+  parseSpectatorParams,
+  type SpectatorParams,
+} from '@lofi/shared';
 import { pomodoroController } from '../systems/PomodoroController';
 import { createTransport } from '../net/createTransport';
 import { LocalTransport } from '../net/LocalTransport';
@@ -300,19 +305,17 @@ export class GameEngine {
       });
 
     // 3. Initialize Pixi Application:
-    // antialias:false, roundPixels:true, resolution: Math.min(devicePixelRatio||1, 2), resizes with window
+    // antialias:false, roundPixels:true, resolution matches the display so that
+    // every art pixel covers a whole number of device pixels, resizes with window
     this.app = new Application();
-    const resolution =
-      typeof window !== 'undefined'
-        ? Math.min(window.devicePixelRatio || 1, 2)
-        : 1;
+    const resolution = devicePixelRatioNow();
 
     await this.app.init({
       antialias: false,
       roundPixels: true,
       resolution,
       resizeTo: typeof window !== 'undefined' ? window : undefined,
-      backgroundColor: 0x111b11,
+      backgroundColor: ART_PALETTE.foliage.deep,
       autoDensity: true,
     });
 
@@ -386,18 +389,21 @@ export class GameEngine {
       const worldY = screenY / this.camera.zoom + this.camera.roundedY;
 
       // If near a seat and tapped directly on the seat/prompt, sit on it
-      const seat = this.player.getNearestSeat(24);
+      const seat = this.player.getNearestSeat(TILE_SIZE * 1.5);
       if (
         seat &&
         this.player.action !== 'sit' &&
-        Math.hypot(worldX - seat.x, worldY - seat.y) <= 24
+        Math.hypot(
+          worldX - (seat.x + TILE_SIZE / 2),
+          worldY - (seat.y + TILE_SIZE / 2)
+        ) <= TILE_SIZE
       ) {
         this.player.tapSeat(seat);
         return;
       }
 
-      const tw = this.parsedMap.tileWidth || 16;
-      const th = this.parsedMap.tileHeight || 16;
+      const tw = this.parsedMap.tileWidth || TILE_SIZE;
+      const th = this.parsedMap.tileHeight || TILE_SIZE;
       const tileX = Math.floor(worldX / tw);
       const tileY = Math.floor(worldY / th);
       this.player.walkToTile(tileX, tileY);
@@ -426,6 +432,8 @@ export class GameEngine {
       }
 
       window.addEventListener('resize', () => {
+        this.app.renderer.resolution = devicePixelRatioNow();
+        this.app.renderer.resize(window.innerWidth, window.innerHeight);
         this.camera.updateViewport(window.innerWidth, window.innerHeight);
       });
     }
@@ -465,7 +473,7 @@ export class GameEngine {
 
     // Free-pan debug camera (arrow keys) behind ?debug=1 overrides camera
     if (this.isDebug && this.keysPressed.size > 0) {
-      const PAN_SPEED = 240; // px/s
+      const PAN_SPEED = 480; // px/s
       if (this.keysPressed.has('ArrowLeft')) {
         this.camera.x -= PAN_SPEED * dt;
       }
@@ -490,7 +498,7 @@ export class GameEngine {
       -this.camera.roundedY * zoom
     );
 
-    // Update map animations (water frame swap every 500 ms)
+    // Update map animations (water, flames, wind in the leaves)
     this.mapRenderer?.update(now);
 
     // Update atmosphere (glow flicker, pulse, rain, vignette)

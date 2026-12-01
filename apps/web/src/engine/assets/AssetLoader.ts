@@ -1,6 +1,10 @@
 import { Assets, Texture } from 'pixi.js';
-import type { AssetManifest, EmoteId, HatId } from '@lofi/shared';
+import type { AssetManifest, EmoteId, Facing, HatId, PlayerAction } from '@lofi/shared';
+import { resolveShirtId } from './pixel/character';
 import {
+  getCharacterPlaceholder,
+  getClothingPlaceholder,
+  getZzzPlaceholder,
   getEmotePlaceholder,
   getHatPlaceholder,
   getPlaceholderTexture,
@@ -349,9 +353,36 @@ export class AssetLoader {
   }
 
   // Synchronous convenience getters
-  public getHatTextureSync(id: HatId | string): Texture {
+  public getHatTextureSync(id: HatId | string, facing: Facing = 'down'): Texture {
     const cacheKey = `hat_${id}`;
-    return this.textureCache.get(cacheKey) || getHatPlaceholder(id) || getPlaceholderTexture('none');
+    return (
+      this.textureCache.get(cacheKey) ||
+      getHatPlaceholder(id, facing) ||
+      getPlaceholderTexture('none')
+    );
+  }
+
+  /** A loaded sprite for `key` wins; otherwise the procedural pose frame. */
+  public getCharacterTextureSync(
+    key: string,
+    facing: Facing = 'down',
+    action: PlayerAction = 'idle',
+    frame = 0
+  ): Texture {
+    return this.textureCache.get(key) || getCharacterPlaceholder(facing, action, frame);
+  }
+
+  public getClothingTextureSync(
+    colorHex: string,
+    facing: Facing = 'down',
+    action: PlayerAction = 'idle',
+    frame = 0
+  ): Texture {
+    return getClothingPlaceholder(resolveShirtId(colorHex), facing, action, frame);
+  }
+
+  public getZzzTextureSync(): Texture {
+    return getZzzPlaceholder();
   }
 
   public getEmoteTextureSync(id: EmoteId | string): Texture {

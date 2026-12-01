@@ -2,7 +2,11 @@
 
 **Visual North Star:** Modern, cozy high-density indie pixel art (inspired by *Eastward*, *Hyper Light Drifter*, and *Children of Morta*)—crisp, hand-pixeled silhouettes paired with warm atmospheric lighting and fluid 60 FPS code-driven motion.
 
-> **Status:** This is the target style. Parts of the current code predate it (for example `TILE_SIZE` is still `16`, and `apps/web/src/engine/assets/placeholders.ts` has its own palette). New art follows this guide. Migrating existing code is its own task: never mix 16×16 and 32×32 densities while doing unrelated work.
+> **Status:** The game uses this grid, palette and rendering style. Its art is procedural placeholder pixel art painted in `apps/web/src/engine/assets/pixel/`. Not done yet:
+>
+> - Character poses are drawn in code, not authored as Pixelbolt `poses` recipes.
+> - `RUN` and `JUMP` have no animation because the game has no such player actions.
+> - Windows that are not 16:9 show more of the world around the `640×360` viewport instead of letterboxing.
 
 ---
 

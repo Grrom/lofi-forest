@@ -1,17 +1,14 @@
 import { Container, Graphics } from 'pixi.js';
+import { ART_PALETTE } from '@lofi/shared';
 
 export interface BurstParticle {
-  x: number;
-  y: number;
   vx: number;
   vy: number;
-  color: number;
-  radius: number;
-  rotation: number;
-  rotSpeed: number;
+  color: string;
+  /** Square pixel core: 1×1 or 2×2. */
+  size: number;
   lifeMs: number;
   createdAt: number;
-  isLeaf: boolean;
 }
 
 export class ParticleBurst {
@@ -33,31 +30,25 @@ export class ParticleBurst {
     parent.addChild(this.container);
 
     const colors = [
-      0xffea75, // Golden firefly
-      0xfff59d, // Pale firefly glow
-      0x7ebd52, // Leaf green
-      0x4a7c59, // Forest leaf
-      0xa3e048, // Fresh sprout green
+      ART_PALETTE.light.core,
+      ART_PALETTE.light.inner,
+      ART_PALETTE.foliage.highlight,
+      ART_PALETTE.foliage.mid,
+      ART_PALETTE.grass.highlight,
     ];
 
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-      const speed = 40 + Math.random() * 60;
-      const isLeaf = i % 2 === 0;
+      const speed = 80 + Math.random() * 120;
       const lifeMs = 350 + Math.random() * 250;
 
       this.particles.push({
-        x: 0,
-        y: 0,
         vx: Math.cos(angle) * speed,
         vy: Math.sin(angle) * speed,
         color: colors[i % colors.length],
-        radius: isLeaf ? 3 : 2,
-        rotation: Math.random() * Math.PI,
-        rotSpeed: (Math.random() - 0.5) * 6,
+        size: i % 2 === 0 ? 2 : 1,
         lifeMs,
         createdAt: Date.now(),
-        isLeaf,
       });
     }
   }
@@ -82,20 +73,10 @@ export class ParticleBurst {
       const progress = pElapsed / p.lifeMs;
       const alpha = Math.max(0, 1 - progress);
       const dt = pElapsed / 1000;
-      const curX = p.vx * dt;
-      const curY = p.vy * dt - 12 * dt; // Subtle float upward
+      const curX = Math.round(p.vx * dt);
+      const curY = Math.round(p.vy * dt - 24 * dt); // Subtle float upward
 
-      if (p.isLeaf) {
-        // Render stylized leaf
-        this.graphics
-          .ellipse(curX, curY, p.radius * 1.5, p.radius * 0.8)
-          .fill({ color: p.color, alpha });
-      } else {
-        // Render soft glowing firefly particle
-        this.graphics
-          .circle(curX, curY, p.radius)
-          .fill({ color: p.color, alpha });
-      }
+      this.graphics.rect(curX, curY, p.size, p.size).fill({ color: p.color, alpha });
     }
 
     if (!hasAlive) {

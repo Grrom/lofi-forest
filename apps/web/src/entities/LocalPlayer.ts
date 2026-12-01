@@ -7,7 +7,7 @@ import type {
   PomoBadge,
   ZoneId,
 } from '@lofi/shared';
-import { PLAYER_SPEED_PX_S, TILE_SIZE } from '@lofi/shared';
+import { ART_PALETTE, PLAYER_SPEED_PX_S, TILE_SIZE } from '@lofi/shared';
 import type { WorldLayers } from '../engine/layers';
 import type { Camera } from '../engine/camera';
 import type {
@@ -33,6 +33,9 @@ import { showEmote, type EmoteBubble } from './EmoteBubble';
 import { pomodoroController } from '../systems/PomodoroController';
 
 export { showEmote, type EmoteBubble } from './EmoteBubble';
+
+export const SEAT_RANGE_PX = TILE_SIZE * 1.25;
+export const SEAT_FOOT_OFFSET_PX = TILE_SIZE - 6;
 
 export function getEmoteFromKey(code: string, key?: string): EmoteId | null {
   const k = key || code;
@@ -142,10 +145,11 @@ export class LocalPlayer {
       this.x = options.initialX;
       this.y = options.initialY;
     } else if (map.spawn) {
+      const half = TILE_SIZE / 2;
       this.x =
-        map.spawn.x % TILE_SIZE === 0 ? map.spawn.x + 8 : map.spawn.x;
+        map.spawn.x % TILE_SIZE === 0 ? map.spawn.x + half : map.spawn.x;
       this.y =
-        map.spawn.y % TILE_SIZE === 0 ? map.spawn.y + 8 : map.spawn.y;
+        map.spawn.y % TILE_SIZE === 0 ? map.spawn.y + half : map.spawn.y;
     }
 
     if (options?.initialZone) {
@@ -231,9 +235,8 @@ export class LocalPlayer {
     container.visible = false;
 
     const bg = new Graphics();
-    bg.roundRect(-8, -8, 16, 16, 3);
-    bg.fill({ color: 0x211509, alpha: 0.9 });
-    bg.stroke({ color: 0xfffaeb, width: 1 });
+    bg.rect(-8, -8, 16, 16).fill({ color: ART_PALETTE.swatch.cream });
+    bg.rect(-7, -7, 14, 14).fill({ color: ART_PALETTE.wood.deep });
 
     const label = new Text({
       text: 'E',
@@ -241,7 +244,7 @@ export class LocalPlayer {
         fontFamily: 'monospace',
         fontSize: 10,
         fontWeight: 'bold',
-        fill: 0xfffaeb,
+        fill: ART_PALETTE.swatch.cream,
       },
     });
     label.anchor.set(0.5, 0.5);
@@ -458,12 +461,12 @@ export class LocalPlayer {
   }
 
   public sitNearestSeat(targetSeat?: ParsedSeat | null): boolean {
-    const seat = targetSeat || this.activeSeat || this.getNearestSeat(20);
+    const seat = targetSeat || this.activeSeat || this.getNearestSeat(SEAT_RANGE_PX);
     if (!seat) return false;
 
-    // E snaps the player to the seat, action='sit', foot y +2 px
-    this.x = seat.x;
-    this.y = seat.y + 2;
+    // E snaps the player onto the middle of the seat, just in front of it for Y-sorting
+    this.x = seat.x + TILE_SIZE / 2;
+    this.y = seat.y + SEAT_FOOT_OFFSET_PX;
     this.action = 'sit';
     this.facing = 'down';
     this.currentPath = [];
@@ -473,14 +476,17 @@ export class LocalPlayer {
     return true;
   }
 
-  public getNearestSeat(maxDist = 20): ParsedSeat | null {
+  public getNearestSeat(maxDist = SEAT_RANGE_PX): ParsedSeat | null {
     if (!this.map.seats || this.map.seats.length === 0) return null;
 
     let nearest: ParsedSeat | null = null;
     let minDist = maxDist;
 
     for (const seat of this.map.seats) {
-      const dist = Math.hypot(this.x - seat.x, this.y - seat.y);
+      const dist = Math.hypot(
+        this.x - (seat.x + TILE_SIZE / 2),
+        this.y - (seat.y + TILE_SIZE / 2)
+      );
       if (dist <= minDist) {
         minDist = dist;
         nearest = seat;
@@ -1006,14 +1012,14 @@ export class LocalPlayer {
     // Fast travel landmark check
     this.fastTravelSystem?.checkPosition(this.x, this.y);
 
-    // Seats prompt check: within 20 px of a seat, show [E] prompt
-    this.activeSeat = this.getNearestSeat(20);
+    // Seats prompt check: near a seat, show [E] prompt
+    this.activeSeat = this.getNearestSeat(SEAT_RANGE_PX);
     if (this.promptContainer) {
       if (this.activeSeat) {
         this.promptContainer.visible = true;
         this.promptContainer.position.set(
-          this.activeSeat.x,
-          this.activeSeat.y - 12
+          this.activeSeat.x + TILE_SIZE / 2,
+          this.activeSeat.y - TILE_SIZE / 2
         );
       } else {
         this.promptContainer.visible = false;

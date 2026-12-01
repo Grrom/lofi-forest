@@ -1,6 +1,9 @@
 import { Container, Graphics, Sprite } from 'pixi.js';
-import { EMOTE_HOLD_MS, type EmoteId } from '@lofi/shared';
+import { ART_PALETTE, CHAR_HEIGHT_PX, EMOTE_HOLD_MS, type EmoteId } from '@lofi/shared';
 import { assetLoader } from '../engine/assets/AssetLoader';
+
+/** Distance from the avatar's feet to the bubble center. */
+export const EMOTE_BUBBLE_OFFSET_Y = CHAR_HEIGHT_PX + 30;
 
 export type ClockFn = () => number;
 
@@ -55,37 +58,28 @@ export class EmoteBubble extends Container {
     this.clock = clock;
     this.startTime = this.clock();
 
-    // Pivot at center of the 16x16 bubble
     this.pivot.set(0, 0);
 
-    // 1. Bubble Background: 16x16 box with tail
+    // 1. Bubble background: 24×22 box with a stepped tail, hard pixel edges only
+    const { cream } = ART_PALETTE.swatch;
+    const line = ART_PALETTE.wood.deep;
     this.bg = new Graphics();
     this.bg.label = 'emoteBubbleBg';
-
-    // Rounded rectangle centered around (0, -1) so bounding box fits 16x16
-    this.bg.roundRect(-8, -8, 16, 14, 3);
-    this.bg.fill({ color: 0xfffaeb });
-    this.bg.stroke({ color: 0x211509, width: 1 });
-
-    // Downward pointer tail
-    this.bg.poly([
-      { x: -2, y: 5 },
-      { x: 2, y: 5 },
-      { x: 0, y: 8 },
-    ]);
-    this.bg.fill({ color: 0xfffaeb });
-    this.bg.stroke({ color: 0x211509, width: 1 });
-
+    this.bg
+      .rect(-11, -12, 22, 22).fill({ color: line })
+      .rect(-12, -11, 24, 20).fill({ color: line })
+      .rect(-11, -11, 22, 20).fill({ color: cream })
+      .rect(-3, 10, 6, 2).fill({ color: line })
+      .rect(-1, 12, 2, 2).fill({ color: line })
+      .rect(-2, 9, 4, 2).fill({ color: cream });
     this.addChild(this.bg);
 
-    // 2. Emote Icon Sprite
+    // 2. Emote icon at its native 16×16 scale
     const texture = assetLoader.getEmoteTextureSync(emoteId);
     this.icon = new Sprite(texture);
     this.icon.label = 'emoteBubbleIcon';
     this.icon.anchor.set(0.5, 0.5);
     this.icon.position.set(0, -1);
-    this.icon.width = 12;
-    this.icon.height = 12;
     this.addChild(this.icon);
 
     // Add to targetLayer
@@ -121,7 +115,7 @@ export class EmoteBubble extends Container {
     const headY = (this.avatar as any).headAnchor?.y ?? 0;
     this.position.set(
       Math.round(this.avatar.x + headX),
-      Math.round(this.avatar.y - 28 + headY)
+      Math.round(this.avatar.y - EMOTE_BUBBLE_OFFSET_Y + headY)
     );
 
     // 1. Pop-in overshoot tween: 0 -> 1.2 -> 1 over 200 ms

@@ -1,19 +1,24 @@
 import React, { useState, useEffect } from 'react';
 import { StorageManager, usePrefs } from '../systems/StorageManager';
 import { assetLoader } from '../engine/assets/AssetLoader';
-import { HAT_IDS, PUBLIC_ROOM_CODE, sanitizeName, type HatId } from '@lofi/shared';
+import { SHIRTS, resolveShirtId } from '../engine/assets/pixel/character';
+import {
+  ART_PALETTE,
+  HAT_IDS,
+  PUBLIC_ROOM_CODE,
+  sanitizeName,
+  type HatId,
+} from '@lofi/shared';
 import { parseRoomParam } from '../net/createTransport';
 import { gameEngine } from '../engine/game';
 
 export const PALETTE_PRESETS = [
-  '#ffffff', // Classic White
-  '#4a7c59', // Forest Pine
-  '#c2410c', // Cozy Amber
-  '#3b82f6', // Lake Blue
-  '#8b5cf6', // Lavender Purple
-  '#ec4899', // Blossom Pink
-  '#eab308', // Autumn Gold
-  '#475569', // Slate Gray
+  ART_PALETTE.shirt.base,
+  ART_PALETTE.swatch.rust,
+  ART_PALETTE.swatch.mustard,
+  ART_PALETTE.swatch.sage,
+  ART_PALETTE.swatch.berry,
+  ART_PALETTE.swatch.cream,
 ] as const;
 
 export interface WardrobePanelProps {
@@ -46,7 +51,8 @@ export function WardrobePanel({
     assetLoader.getManifest()?.sprites?.hats?.map((h) => h.id) ?? HAT_IDS;
 
   const currentHat = prefs.profile.outfit.hatId;
-  const currentColor = prefs.profile.outfit.colorHex;
+  // Older saved colors highlight the swatch they now render as
+  const currentColor = SHIRTS[resolveShirtId(prefs.profile.outfit.colorHex)].base;
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
@@ -211,12 +217,12 @@ export function WardrobePanel({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
+            gridTemplateColumns: 'repeat(3, 1fr)',
             gap: '6px',
           }}
         >
           {PALETTE_PRESETS.map((color) => {
-            const isSelected = currentColor.toLowerCase() === color.toLowerCase();
+            const isSelected = currentColor === color;
             return (
               <button
                 key={color}

@@ -1,4 +1,4 @@
-import { sanitizeName, type Outfit } from '@lofi/shared';
+import { ART_PALETTE, sanitizeName, type Outfit } from '@lofi/shared';
 import { useSyncExternalStore } from 'react';
 
 export const STORAGE_KEY = 'lofi-forest:v1';
@@ -53,7 +53,7 @@ export function deepFreeze<T>(obj: T): T {
 export const DEFAULT_OUTFIT: Outfit = {
   baseId: 'default',
   hatId: 'none',
-  colorHex: '#ffffff',
+  colorHex: ART_PALETTE.shirt.base,
 };
 
 export const DEFAULT_PREFERENCES: StoragePrefs = deepFreeze({

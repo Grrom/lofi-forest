@@ -5,6 +5,7 @@ import {
   getEmoteScale,
   clearAllEmoteBubbles,
   getActiveEmoteBubble,
+  EMOTE_BUBBLE_OFFSET_Y,
 } from './EmoteBubble';
 import { PlayerAvatar } from './PlayerAvatar';
 import { EMOTE_HOLD_MS } from '@lofi/shared';
@@ -204,14 +205,14 @@ describe('EmoteBubble and showEmote', () => {
     const bubble = showEmote(avatar, 'zzz', worldUiLayer, clock);
 
     expect(bubble.x).toBe(50);
-    expect(bubble.y).toBe(80 - 28);
+    expect(bubble.y).toBe(80 - EMOTE_BUBBLE_OFFSET_Y);
 
     // Avatar moves to (120, 160)
     avatar.position.set(120, 160);
     bubble.update(mockTime + 50);
 
     expect(bubble.x).toBe(120);
-    expect(bubble.y).toBe(160 - 28);
+    expect(bubble.y).toBe(160 - EMOTE_BUBBLE_OFFSET_Y);
 
     avatar.destroy();
   });

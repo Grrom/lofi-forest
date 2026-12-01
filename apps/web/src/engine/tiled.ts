@@ -1,7 +1,10 @@
-import { Sprite } from 'pixi.js';
+import { Container, Graphics, Sprite } from 'pixi.js';
 import type { ZoneId } from '@lofi/shared';
-import { TILE_SIZE, MAP_WIDTH_TILES, MAP_HEIGHT_TILES } from '@lofi/shared';
-import type { WorldLayers } from './layers';
+import { ART_PALETTE, TILE_SIZE } from '@lofi/shared';
+import { updateEntityZIndexes, type WorldLayers } from './layers';
+import { TREE_CLUMPS, ember, fallingLeaf, leafOffset } from './ambient';
+import { drawContactShadow } from './shadow';
+import { GID } from './tileIds';
 import { assetLoader, type AssetLoader } from './assets/AssetLoader';
 
 // -------------------------------------------------------------
@@ -226,7 +229,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
     } else if (type === 'landmark') {
       const id = String(getPropValue(obj.properties, 'id') || obj.name);
       const label = String(getPropValue(obj.properties, 'label') || id);
-      const radius = Number(getPropValue(obj.properties, 'radius') || 48);
+      const radius = Number(getPropValue(obj.properties, 'radius') || TILE_SIZE * 3);
       landmarks.push({
         id,
         label,
@@ -418,6 +421,18 @@ export interface TiledMapRenderer {
   update(nowMs?: number): void;
 }
 
+/** Contact shadow size and, for low seats, how far above the tile bottom they sort. */
+const PROPS: Partial<Record<number, { rx: number; ry: number; sortLift: number }>> = {
+  [GID.LOG_SEAT]: { rx: 14, ry: 5, sortLift: 10 },
+  [GID.STOOL]: { rx: 11, ry: 4, sortLift: 10 },
+  [GID.BENCH]: { rx: 15, ry: 4, sortLift: 10 },
+  [GID.CAMPFIRE]: { rx: 15, ry: 5, sortLift: 0 },
+};
+
+const FLAME_FRAME_MS = 125; // 8 FPS
+const EMBERS_PER_FIRE = 6;
+const LEAVES_PER_TREE = 2;
+
 export function renderTiledMap(
   map: ParsedTiledMap,
   layers: WorldLayers,
@@ -425,53 +440,135 @@ export function renderTiledMap(
 ): TiledMapRenderer {
   const waterSprites: Sprite[] = [];
   let currentWaterFrame = 0;
+  const { tileWidth: tw, tileHeight: th } = map;
 
-  const renderLayer = (
-    data: number[],
-    targetContainer: import('pixi.js').Container,
-    isEntityLayer = false
-  ) => {
-    for (let y = 0; y < map.height; y++) {
-      for (let x = 0; x < map.width; x++) {
-        const gid = data[y * map.width + x];
-        if (gid <= 0) continue;
+  const shadows = new Graphics();
+  shadows.label = 'contactShadows';
+  const clumps: Array<{ sprite: Sprite; x: number; y: number; worldX: number }> = [];
+  const leaves: Array<{ sprite: Graphics; seed: number }> = [];
+  const embers: Array<{ sprite: Graphics; seed: number; x: number; y: number }> = [];
+  const fires: Array<{ sprite: Sprite; kind: 'campfire' | 'hearth' }> = [];
 
-        // Tile GIDs 1-indexed to placeholders
-        // GID 4 is water_0, GID 5 is water_1
-        const texture = loader.getTileTextureSync(gid - 1);
-        const sprite = new Sprite(texture);
-        sprite.x = x * map.tileWidth;
-        sprite.y = y * map.tileHeight;
-        sprite.width = map.tileWidth;
-        sprite.height = map.tileHeight;
+  const at = (data: number[], x: number, y: number): number =>
+    x >= 0 && y >= 0 && x < map.width && y < map.height ? data[y * map.width + x] : 0;
 
-        if (isEntityLayer) {
-          const footY = (y + 1) * map.tileHeight;
-          (sprite as any).footY = footY;
-          sprite.zIndex = Math.round(footY);
-        }
+  const makeSprite = (key: string | number, x: number, y: number): Sprite => {
+    const sprite = new Sprite(loader.getTileTextureSync(key));
+    sprite.position.set(x, y);
+    return sprite;
+  };
 
-        if (gid === 4 || gid === 5) {
-          waterSprites.push(sprite);
-        }
+  const speck = (size: number, color: string): Graphics =>
+    new Graphics().rect(0, 0, size, size).fill(color);
 
-        targetContainer.addChild(sprite);
+  /** A tree is a static trunk plus swaying leaf clumps, sorted by its base. */
+  const addTree = (tileX: number, tileY: number): void => {
+    const baseX = tileX * tw + tw / 2;
+    const baseY = (tileY + 1) * th;
+    const tree = new Container();
+    tree.label = 'tree';
+    tree.position.set(baseX, baseY);
+    tree.addChild(makeSprite('tree_trunk', -tw / 2, -th * 2));
+    for (const clump of TREE_CLUMPS) {
+      const x = clump.x - tw / 2;
+      const y = clump.y - th / 2;
+      const sprite = makeSprite(`leaf_clump_${clump.variant}`, x, y);
+      tree.addChild(sprite);
+      clumps.push({ sprite, x, y, worldX: baseX + clump.x });
+    }
+    for (let i = 0; i < LEAVES_PER_TREE; i++) {
+      const sprite = speck(2, ART_PALETTE.foliage.highlight);
+      sprite.visible = false;
+      tree.addChild(sprite);
+      leaves.push({ sprite, seed: tileX * 3 + tileY * 5 + i * 11 });
+    }
+    (tree as any).footY = baseY;
+    tree.zIndex = baseY;
+    layers.entityLayer.addChild(tree);
+    drawContactShadow(shadows, baseX, baseY - 3, 28, 9);
+  };
+
+  const addEntity = (gid: number, x: number, y: number): void => {
+    if (gid === GID.TREE_TRUNK) {
+      addTree(x, y);
+      return;
+    }
+    const indoors = at(map.ground, x, y) === GID.WOODEN_FLOOR;
+    const fireKind = indoors ? 'hearth' : 'campfire';
+    const key = gid === GID.CAMPFIRE ? (indoors ? 'hearth_0' : 'campfire') : gid - 1;
+    const sprite = makeSprite(key, x * tw, y * th);
+    const prop = PROPS[gid];
+    // Doors are walked onto, so they sort behind whoever stands in them
+    const footY = gid === GID.DOOR ? y * th : (y + 1) * th - (prop?.sortLift ?? 0);
+    (sprite as any).footY = footY;
+    sprite.zIndex = Math.round(footY);
+    layers.entityLayer.addChild(sprite);
+    if (prop) drawContactShadow(shadows, x * tw + tw / 2, (y + 1) * th - 4, prop.rx, prop.ry);
+
+    if (gid === GID.CAMPFIRE) {
+      fires.push({ sprite, kind: fireKind });
+      for (let i = 0; i < EMBERS_PER_FIRE; i++) {
+        const spark = speck(1, ART_PALETTE.light.ember);
+        const origin = { x: x * tw + tw / 2, y: y * th + th / 2 - 6 };
+        (spark as any).footY = footY + 1;
+        spark.zIndex = footY + 1;
+        layers.entityLayer.addChild(spark);
+        embers.push({ sprite: spark, seed: i + x, ...origin });
       }
     }
   };
 
-  // Render tile layers in order:
-  // 1. ground -> groundLayer
-  renderLayer(map.ground, layers.groundLayer);
+  const EDGES: Array<[string, number, number]> = [
+    ['n', 0, -1],
+    ['s', 0, 1],
+    ['e', 1, 0],
+    ['w', -1, 0],
+  ];
+  const isGrass = (gid: number): boolean => gid === GID.GRASS_0 || gid === GID.GRASS_1;
 
-  // 2. decor -> groundDecorLayer
-  renderLayer(map.decor, layers.groundDecorLayer);
-
-  // 3. entities -> entityLayer (sortable by zIndex = Math.round(footY))
-  renderLayer(map.entities, layers.entityLayer, true);
-
-  // 4. canopy -> canopyLayer
-  renderLayer(map.canopy, layers.canopyLayer);
+  // Layers in order: ground (+ soft path edges), decor, shadows, entities, canopy
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      const gid = at(map.ground, x, y);
+      if (gid <= 0) continue;
+      const sprite = makeSprite(gid - 1, x * tw, y * th);
+      if (gid === GID.WATER_0 || gid === GID.WATER_1) waterSprites.push(sprite);
+      layers.groundLayer.addChild(sprite);
+      if (gid === GID.DIRT_PATH) {
+        for (const [side, dx, dy] of EDGES) {
+          if (isGrass(at(map.ground, x + dx, y + dy))) {
+            layers.groundLayer.addChild(makeSprite(`dirt_edge_${side}`, x * tw, y * th));
+          }
+        }
+      }
+    }
+  }
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      const gid = at(map.decor, x, y);
+      if (gid <= 0) continue;
+      layers.groundDecorLayer.addChild(makeSprite(gid - 1, x * tw, y * th));
+      if (gid === GID.RUG) {
+        for (const [side, dx, dy] of EDGES) {
+          if (at(map.decor, x + dx, y + dy) !== GID.RUG) {
+            layers.groundDecorLayer.addChild(makeSprite(`rug_edge_${side}`, x * tw, y * th));
+          }
+        }
+      }
+    }
+  }
+  layers.groundDecorLayer.addChild(shadows);
+  for (let y = 0; y < map.height; y++) {
+    for (let x = 0; x < map.width; x++) {
+      const gid = at(map.entities, x, y);
+      if (gid > 0) addEntity(gid, x, y);
+      const above = at(map.canopy, x, y);
+      // Tree canopies are drawn with their tree so they depth-sort with it
+      if (above > 0 && above !== GID.TREE_CANOPY) {
+        layers.canopyLayer.addChild(makeSprite(above - 1, x * tw, y * th));
+      }
+    }
+  }
 
   return {
     waterSprites,
@@ -489,14 +586,27 @@ export function renderTiledMap(
         }
       }
 
-      // Update entity layer z-indices
-      for (const child of layers.entityLayer.children) {
-        const footY = (child as any).footY;
-        if (typeof footY === 'number') {
-          child.zIndex = Math.round(footY);
-        }
+      const flame = Math.floor(nowMs / FLAME_FRAME_MS) % 3;
+      for (const fire of fires) {
+        const key =
+          fire.kind === 'hearth' ? `hearth_${flame}` : flame ? `campfire_${flame}` : 'campfire';
+        fire.sprite.texture = loader.getTileTextureSync(key);
       }
-      layers.entityLayer.sortChildren();
+      for (const e of embers) {
+        const offset = ember(e.seed, nowMs);
+        e.sprite.position.set(e.x + offset.x, e.y + offset.y);
+      }
+      for (const c of clumps) {
+        const offset = leafOffset(c.worldX + c.y, nowMs);
+        c.sprite.position.set(c.x + offset.x, c.y + offset.y);
+      }
+      for (const leaf of leaves) {
+        const position = fallingLeaf(leaf.seed, nowMs);
+        leaf.sprite.visible = position !== null;
+        if (position) leaf.sprite.position.set(position.x, position.y);
+      }
+
+      updateEntityZIndexes(layers.entityLayer);
     },
   };
 }

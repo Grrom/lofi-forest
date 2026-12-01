@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { LocalPlayer } from './LocalPlayer';
+import { LocalPlayer, SEAT_FOOT_OFFSET_PX } from './LocalPlayer';
 import { gameEvents } from '../engine/events';
 import { Camera } from '../engine/camera';
 import { PLAYER_SPEED_PX_S, TILE_SIZE, type ZoneId } from '@lofi/shared';
@@ -124,8 +124,8 @@ describe('LocalPlayer', () => {
     expect(player.zone).toBe('forest');
     expect(zoneChangedListener).not.toHaveBeenCalled();
 
-    // Step across boundary into 'lake' (x >= 15 * 16 = 240)
-    player.x = 260;
+    // Step across boundary into 'lake' (x >= 15 * 32 = 480)
+    player.x = 520;
     player.y = 50;
     player.update(0.016);
 
@@ -135,7 +135,7 @@ describe('LocalPlayer', () => {
     expect(zoneChangedListener).toHaveBeenCalledWith({ zone: 'lake' });
 
     // Subsequent updates within the same zone MUST NOT emit again
-    player.x = 270;
+    player.x = 540;
     player.y = 55;
     player.update(0.016);
     expect(zoneChangedListener).toHaveBeenCalledTimes(1);
@@ -163,8 +163,8 @@ describe('LocalPlayer', () => {
 
     const camera = new Camera();
     const player = new LocalPlayer(map, camera, undefined, {
-      initialX: 10 * TILE_SIZE + 8,
-      initialY: 14 * TILE_SIZE + 8,
+      initialX: 10 * TILE_SIZE + TILE_SIZE / 2,
+      initialY: 14 * TILE_SIZE + TILE_SIZE / 2,
       skipPixi: true,
     });
 
@@ -172,8 +172,8 @@ describe('LocalPlayer', () => {
     gameEvents.on('teleported', teleportListener);
 
     // Step onto door_exterior at (10, 12)
-    player.x = 10 * TILE_SIZE + 8;
-    player.y = 12 * TILE_SIZE + 8;
+    player.x = 10 * TILE_SIZE + TILE_SIZE / 2;
+    player.y = 12 * TILE_SIZE + TILE_SIZE / 2;
     player.update(0.016);
 
     // Target door is door_interior at (10, 10).
@@ -182,8 +182,8 @@ describe('LocalPlayer', () => {
     // one tile outward is North of (10, 10), which is (10, 9)!
     const expectedTileX = 10;
     const expectedTileY = 9;
-    const expectedPxX = expectedTileX * TILE_SIZE + 8;
-    const expectedPxY = expectedTileY * TILE_SIZE + 8;
+    const expectedPxX = expectedTileX * TILE_SIZE + TILE_SIZE / 2;
+    const expectedPxY = expectedTileY * TILE_SIZE + TILE_SIZE / 2;
 
     expect(player.x).toBe(expectedPxX);
     expect(player.y).toBe(expectedPxY);
@@ -201,14 +201,14 @@ describe('LocalPlayer', () => {
   });
 
   // Acceptance criterion:
-  // Test: E within 20 px of a seat gives action='sit' at the seat position; a movement key afterwards gives action='walk'.
-  it("E within 20 px of a seat gives action='sit' at the seat position; a movement key afterwards gives action='walk'", () => {
+  // Test: E near a seat gives action='sit' on the seat; a movement key afterwards gives action='walk'.
+  it("E near a seat gives action='sit' on the seat; a movement key afterwards gives action='walk'", () => {
     const map = createMockMap();
     // Seat is at (100, 100)
     const seat = map.seats[0];
     const camera = new Camera();
 
-    // Place player at (108, 100), distance 8 px <= 20 px
+    // Place player at (108, 100), within reach of the seat tile center
     const player = new LocalPlayer(map, camera, undefined, {
       initialX: 108,
       initialY: 100,
@@ -220,10 +220,10 @@ describe('LocalPlayer', () => {
     // Press E
     player.handleKeyDown('KeyE');
 
-    // Gives action='sit' at the seat position (foot y + 2 px)
+    // Gives action='sit' in the middle of the seat, just in front of it
     expect(player.action).toBe('sit');
-    expect(player.x).toBe(seat.x);
-    expect(player.y).toBe(seat.y + 2);
+    expect(player.x).toBe(seat.x + TILE_SIZE / 2);
+    expect(player.y).toBe(seat.y + SEAT_FOOT_OFFSET_PX);
 
     // A movement key afterwards gives action='walk'
     player.handleKeyDown('KeyW');
@@ -232,7 +232,7 @@ describe('LocalPlayer', () => {
     // Update with movement key down moves the player
     player.update(0.016);
     expect(player.action).toBe('walk');
-    expect(player.y).toBeLessThan(seat.y + 2); // Moved up
+    expect(player.y).toBeLessThan(seat.y + SEAT_FOOT_OFFSET_PX); // Moved up
   });
 
   // Acceptance criterion:
@@ -298,8 +298,8 @@ describe('LocalPlayer', () => {
     expect(player.isAutoStroll).toBe(false);
     expect(strollStateDuringEmit).toBe(false);
     expect(player.action).toBe('sit');
-    expect(player.x).toBe(seat.x);
-    expect(player.y).toBe(seat.y + 2);
+    expect(player.x).toBe(seat.x + TILE_SIZE / 2);
+    expect(player.y).toBe(seat.y + SEAT_FOOT_OFFSET_PX);
     expect(localInputListener).toHaveBeenCalled();
   });
 
@@ -428,14 +428,14 @@ describe('LocalPlayer', () => {
     while (player.currentPath.length > 0) {
       player.update(0.1);
     }
-    expect(player.getNearestSeat(20)).not.toBeNull();
+    expect(player.getNearestSeat()).not.toBeNull();
 
     // 5. Sit on stool
     player.handleKeyDown('KeyE');
     expect(player.action).toBe('sit');
     const stool = starterMap.seats.find((s) => s.tileX === 113 && s.tileY === 21)!;
-    expect(player.x).toBe(stool.x);
-    expect(player.y).toBe(stool.y + 2);
+    expect(player.x).toBe(stool.x + TILE_SIZE / 2);
+    expect(player.y).toBe(stool.y + SEAT_FOOT_OFFSET_PX);
 
     // 6. Movement key stands up
     player.handleKeyDown('KeyS');
@@ -480,8 +480,8 @@ describe('LocalPlayer', () => {
     gameEvents.on('teleported', teleportSpy);
 
     // Pub landmark location
-    const destX = 115 * TILE_SIZE + 8;
-    const destY = 17 * TILE_SIZE + 8;
+    const destX = 115 * TILE_SIZE + TILE_SIZE / 2;
+    const destY = 17 * TILE_SIZE + TILE_SIZE / 2;
 
     // Start teleport (wall-clock animated)
     const teleportPromise = player.teleport(destX, destY);
