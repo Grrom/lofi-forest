@@ -5,6 +5,7 @@ This repository is a pnpm monorepo organized into apps and shared packages:
 - `packages/shared` (`@lofi/shared`): Pure shared domain types, constants, protocol messages, and validators. No runtime UI or networking dependencies.
 - `apps/web`: Vite + React + TypeScript + PixiJS v8 web client. Includes Trystero WebRTC peer-to-peer transport, Web Audio sound system, and Cloudflare static deployment configuration.
 - `apps/public-server`: Node 22 + `ws` server providing the `/health` endpoint and persistent WebSocket lobby server.
+- `art`: Pixelbolt source recipes and the shared palette preset (`art/palette.json`).
 
 ## Common Commands
 From repository root:
@@ -40,3 +41,14 @@ Workspace-specific commands:
 
 7. **Every behavior change needs a Vitest test**:
    Any new behavior, bug fix, or logic change must be accompanied by a Vitest unit or component test covering the acceptance criteria.
+
+## Art Style
+
+Read [`docs/art-style.md`](docs/art-style.md) before creating or changing any sprite, tile, animation, particle, lighting effect or renderer setting. It is the full specification; these rules apply to all such work:
+
+- **One pixel density:** `32×32` tiles, `32×48` characters, `640×360` virtual viewport, integer scaling only. The current code still uses 16px tiles (see `docs/GENERATED_ART.md`); do not mix the two densities, and only migrate when the task asks for it.
+- **View and depth:** 3/4 oblique (~50°), Y-sorted by ground contact point, with a contact shadow under every character, tree and prop.
+- **Sprites:** fully opaque pixels, 3-4 tone cel-shaded ramps, top-left light, 1px hue-shifted outlines. No gradients, blur, translucency or random noise; glows, tints and vignettes go on the atmosphere overlay layer.
+- **Colors:** take them from `ART_PALETTE` / `ATMOSPHERE_COLORS` in `@lofi/shared`, or `art/palette.json` in Pixelbolt recipes. Don't invent new hex values; if one is needed, add it to both files and the guide.
+- **Motion:** sprite poses at 6-12 FPS; movement and camera at 60 FPS.
+
