@@ -324,13 +324,17 @@ function ellipsoid(c0: V3, R: M3, r0: V3, part: number, mat: MatId) {
 // a hat is built on the head's own frame (x forward, y up, z to the near side), so it turns and bobs with it
 function drawHat(head: Frame3, hat: HatShape) {
   const at = (x: number, y: number, z: number) => add(head.t, mv(head.R, [x * HS, y * HS, z * HS]));
+  // at the larger size the hair shows through a snug hat, so the crown is drawn a little roomier
+  const fit = K >= 1 ? 1.12 : 1;
+  const crown = (c: V3, r: V3, part: number, mat: MatId) => ellipsoid(c, head.R, mul(r, fit), part, mat);
   if (hat === 'beanie') {
-    ellipsoid(at(-0.4, 2.5, 0), head.R, [7.00, 5.46, 6.86], PART.hat, MAT.hat);
+    crown(at(-0.4, 2.5, 0), [7.00, 5.46, 6.86], PART.hat, MAT.hat);
     // the folded cuff round the brow
-    ellipsoid(at(-0.3, 1.5, 0), head.R, [7.28, 2.24, 7.14], PART.hatBrim, MAT.accent);
+    crown(at(-0.3, 1.5, 0), [7.28, 2.24, 7.14], PART.hatBrim, MAT.accent);
     sphere(at(-0.5, 7.4, 0), 2.38, PART.hatTrim, MAT.trim);
   } else if (hat === 'cap') {
-    ellipsoid(at(-0.5, 2.3, 0), head.R, [6.86, 4.90, 6.72], PART.hat, MAT.hat);
+    // pulled forward and up at the larger size, so the fringe stays under it
+    crown(K >= 1 ? at(0.2, 2.9, 0) : at(-0.5, 2.3, 0), [6.86, 4.90, 6.72], PART.hat, MAT.hat);
     // the visor sticks out the front
     ellipsoid(at(4.7, 1.3, 0), head.R, [5.04, 1.05, 4.34], PART.hatBrim, MAT.accent);
     sphere(at(-0.5, 5.7, 0), 1.26, PART.hatTrim, MAT.trim);
@@ -428,13 +432,15 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
 
   // eyes: on the face, wherever it's turned to the viewer
   const { B, q } = S, head = B.head;
+  // a bigger drawing (the 32×48 character) gets a taller eye so the face keeps its proportions
+  const eyeRows = K >= 1 ? [0, 1, 2] : [0, 1];
   for (const side of [1, -1]) {
     const local: V3 = [6.6, -1.2, side * 2.9];
     const n = unit(mv(head.R, [0.9, 0.05, side * 0.55]));
     if (n[2] < 0.12) continue;
     const p = mul(add(head.t, mv(head.R, local)), K);
     const px = Math.round(p[0]), py = Math.round(p[1]);
-    for (const dy of q.eyesClosed ? [1] : [0, 1])
+    for (const dy of q.eyesClosed ? [1] : eyeRows)
       for (const dx of [0, side > 0 ? -1 : 1]) {
         const i = (OY - (py - dy)) * BW + (OX + px + dx);
         if (Part[i] !== PART.face) continue;
@@ -460,8 +466,14 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
       const xs = [px, px - side].sort((a, b) => a - b);
       for (let x = xs[0] - 1; x <= xs[1] + 1; x++) {
         put(x, py + 1);
-        put(x, py - 2);
+        put(x, py - eyeRows.length);
       }
+      // at the larger size the lenses need sides to read as glasses
+      if (K >= 1)
+        for (let y = py; y > py - eyeRows.length; y--) {
+          put(xs[0] - 1, y);
+          put(xs[1] + 1, y);
+        }
     }
     if (lenses.length === 2) put(Math.round((lenses[0][0] + lenses[1][0]) / 2), lenses[0][1]);
   }

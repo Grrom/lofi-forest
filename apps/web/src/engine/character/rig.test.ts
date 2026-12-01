@@ -47,6 +47,12 @@ describe('character rig', () => {
     expect(sit.crown[1]).toBeGreaterThan(stand.crown[1]);
   });
 
+  it('draws taller eyes on the larger 32×48 figure', () => {
+    const eyePixels = (scale: number) =>
+      Array.from(renderPose(poseFor('idle', 'front', 0), look, scale).color).filter((c) => c === look.eye || c === look.eyeLight).length;
+    expect(eyePixels(1.3)).toBeGreaterThan(eyePixels(0.74));
+  });
+
   it('renders the same pixels for the same pose', () => {
     const a = renderPose(poseFor('walk', 'front', 3), look, RIG_SCALE);
     const b = renderPose(poseFor('walk', 'front', 3), look, RIG_SCALE);
