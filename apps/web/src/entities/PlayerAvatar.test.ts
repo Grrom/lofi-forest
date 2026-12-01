@@ -227,4 +227,14 @@ describe('PlayerAvatar', () => {
 
     avatar.destroy();
   });
+
+  it('keeps the status icon and emote bubble above the nameplate', () => {
+    const avatar = new PlayerAvatar({ status: 'focus', name: 'Wanderer', showNames: true });
+    avatar.update(0.016, 0);
+    const nameTop = avatar.nameplate.y - 12;
+    // 16 px status icon (plus 2 px of bobbing) and the bubble, whose tail ends 11 px below its centre
+    expect(avatar.statusContainer.y + 8).toBeLessThanOrEqual(nameTop + 2);
+    expect(-28 + avatar.headAnchor.y + 11).toBeLessThanOrEqual(nameTop);
+    avatar.destroy();
+  });
 });

@@ -52,10 +52,10 @@ export function isRiggedBase(baseId?: string): boolean {
 
 // Where things sit relative to the feet on the rigged body (it's taller than the old 16 px sprite)
 const RIG_NAMEPLATE_Y = -27;
-const RIG_STATUS_Y = -36;
-// Emote bubbles sit relative to `headAnchor`: the top of the rigged head, nudged down this far, and up again by
-// HAT_CLEARANCE when there's a hat to clear
-const BUBBLE_ANCHOR_DROP = 11;
+const RIG_STATUS_Y = -48;
+// Emote bubbles sit relative to `headAnchor`: the top of the rigged head, nudged this far so the bubble clears the
+// nameplate, and up again by HAT_CLEARANCE when there's a hat
+const BUBBLE_ANCHOR_DROP = -1;
 const HAT_CLEARANCE = 4;
 
 /** Both jumps lift the whole figure off its shadow. */
