@@ -1,11 +1,11 @@
-// The ground and building tiles, drawn from code: 16 x 16, a few flat tones per material, light from the top left. Some
+// The ground and building tiles, drawn from code: 32 x 32, a few flat tones per material, light from the top left. Some
 // are plain; some know their neighbours (a shoreline where water meets land, a grass lip where a path meets the meadow,
 // a pier's edge beams, a rug's border); water moves. Pure: no Pixi.
 
 import { PAL } from './palette';
 import { Pix, hash3, type Rgb } from './pix';
 
-export const TILE = 16;
+export const TILE = 32;
 
 // ---- palette
 const { grass: GR, dirt: DT, water: WA, stone: ST, wood: WD, pubWood: PW, brick: BR, swatch: SW, light: LT } = PAL;
@@ -18,22 +18,23 @@ export const MASKS = 16;
 // ---- grass
 export const GRASS_VARIANTS = 4;
 
-/** Meadow: two close greens in clumps, a few blades. `variant` shuffles it so a field isn't a stamp. */
+/** Meadow: mostly the mid green in soft clumps, with a few tufts. `variant` shuffles it so a field isn't a stamp. */
 export function grass(variant: number): Pix {
   const p = new Pix(TILE, TILE);
   for (let y = 0; y < TILE; y++) {
     for (let x = 0; x < TILE; x++) {
-      const n = hash3(x >> 1, y >> 1, 100 + variant);
-      p.set(x, y, n < 0.07 ? GR.shadow : G.base);
+      const n = hash3(x >> 2, y >> 1, 100 + variant);
+      p.set(x, y, n < 0.05 ? GR.shadow : G.base);
     }
   }
-  for (let k = 0; k < 3; k++) {
-    const bx = 2 + Math.floor(hash3(variant, k, 1) * 12), by = 3 + Math.floor(hash3(variant, k, 2) * 10);
+  for (let k = 0; k < 5; k++) {
+    const bx = 3 + Math.floor(hash3(variant, k, 1) * 25), by = 5 + Math.floor(hash3(variant, k, 2) * 21);
     const lean = hash3(variant, k, 3) < 0.5 ? -1 : 1;
-    p.set(bx, by, G.light).set(bx + lean, by, G.light).set(bx, by + 1, G.mid).set(bx, by + 2, G.mid);
-  }
-  for (let k = 0; k < 2; k++) {
-    p.set(Math.floor(hash3(variant, k, 4) * 16), Math.floor(hash3(variant, k, 5) * 16), G.mid);
+    // three short blades from one root
+    p.vline(bx, by, 4, G.light).set(bx + lean, by - 1, G.light);
+    p.vline(bx - 2, by + 1, 3, G.light).set(bx - 3, by, G.light);
+    p.vline(bx + 2, by + 2, 2, G.light);
+    p.hline(bx - 2, by + 4, 5, G.mid);
   }
   return p;
 }
@@ -44,11 +45,13 @@ export const GRASS_FLOWER_VARIANTS = 2;
 export function grassFlowers(variant: number): Pix {
   const p = grass(variant + 7);
   for (let k = 0; k < 2; k++) {
-    const cx = 3 + Math.floor(hash3(variant, k, 11) * 10), cy = 3 + Math.floor(hash3(variant, k, 12) * 10);
-    p.set(cx - 1, cy, SW.cream).set(cx + 1, cy, SW.cream).set(cx, cy - 1, SW.cream).set(cx, cy + 1, ST.highlight).set(cx, cy, SW.mustard);
+    const cx = 6 + Math.floor(hash3(variant, k, 11) * 20), cy = 6 + Math.floor(hash3(variant, k, 12) * 20);
+    p.rect(cx - 3, cy - 1, 2, 2, SW.cream).rect(cx + 1, cy - 1, 2, 2, SW.cream);
+    p.rect(cx - 1, cy - 3, 2, 2, SW.cream).rect(cx - 1, cy + 1, 2, 2, ST.highlight);
+    p.rect(cx - 1, cy - 1, 2, 2, SW.mustard);
   }
-  const lx = 2 + Math.floor(hash3(variant, 3, 13) * 11), ly = 2 + Math.floor(hash3(variant, 3, 14) * 11);
-  p.set(lx, ly, G.light).set(lx + 1, ly, G.light).set(lx, ly + 1, G.light).set(lx + 1, ly + 1, G.light);
+  const lx = 4 + Math.floor(hash3(variant, 3, 13) * 22), ly = 4 + Math.floor(hash3(variant, 3, 14) * 22);
+  for (const [dx, dy] of [[0, 0], [3, 0], [1, 3]]) p.rect(lx + dx, ly + dy, 2, 2, G.light).set(lx + dx + 1, ly + dy + 1, G.mid);
   return p;
 }
 
@@ -60,17 +63,17 @@ export function dirt(variant: number): Pix {
   const p = new Pix(TILE, TILE);
   for (let y = 0; y < TILE; y++) {
     for (let x = 0; x < TILE; x++) {
-      const n = hash3(x >> 1, y >> 1, 300 + variant), m = hash3(x, y, 310 + variant);
+      const n = hash3(x >> 2, y >> 1, 300 + variant), m = hash3(x >> 1, y >> 1, 310 + variant);
       let c: Rgb = DT.mid;
-      if (n < 0.09) c = DT.shadow;
-      else if (n > 0.94) c = DT.highlight;
-      if (m < 0.03) c = DT.shadow;
+      if (n < 0.07) c = DT.shadow;
+      else if (n > 0.95) c = DT.highlight;
+      if (m < 0.015) c = DT.shadow;
       p.set(x, y, c);
     }
   }
-  for (let k = 0; k < 3; k++) {
-    const px = 1 + Math.floor(hash3(variant, k, 21) * 13), py = 1 + Math.floor(hash3(variant, k, 22) * 12);
-    p.set(px, py, ST.highlight).set(px + 1, py, ST.mid).set(px, py + 1, DT.deep).set(px + 1, py + 1, DT.deep);
+  for (let k = 0; k < 4; k++) {
+    const px = 2 + Math.floor(hash3(variant, k, 21) * 25), py = 2 + Math.floor(hash3(variant, k, 22) * 25);
+    p.hline(px + 1, py, 2, ST.highlight).hline(px, py + 1, 4, ST.mid).hline(px, py + 2, 4, DT.deep);
   }
   return p;
 }
@@ -82,20 +85,20 @@ export function dirt(variant: number): Pix {
 export function dirtFringe(mask: number, variant = 0): Pix {
   const p = new Pix(TILE, TILE);
   const put = (side: number, i: number, d: number, c: Rgb) => {
-    const a = 255;
-    if (side === SIDE.N) p.set(i, d, c, a);
-    else if (side === SIDE.S) p.set(i, TILE - 1 - d, c, a);
-    else if (side === SIDE.W) p.set(d, i, c, a);
-    else p.set(TILE - 1 - d, i, c, a);
+    if (side === SIDE.N) p.set(i, d, c);
+    else if (side === SIDE.S) p.set(i, TILE - 1 - d, c);
+    else if (side === SIDE.W) p.set(d, i, c);
+    else p.set(TILE - 1 - d, i, c);
   };
   for (const side of [SIDE.N, SIDE.E, SIDE.S, SIDE.W]) {
     if (!(mask & side)) continue;
     for (let i = 0; i < TILE; i++) {
-      const r = hash3(i, side, 400 + variant);
-      const depth = 1 + (r < 0.5 ? 1 : 0) + (r < 0.14 ? 1 : 0);
-      for (let d = 0; d < depth; d++) put(side, i, d, d === 0 && r >= 0.3 ? G.base : d === 0 ? G.mid : G.light);
+      // clusters two pixels wide
+      const r = hash3(i >> 1, side, 400 + variant);
+      const depth = 2 + (r < 0.55 ? 1 : 0) + (r < 0.2 ? 2 : 0);
+      for (let d = 0; d < depth; d++) put(side, i, d, d === depth - 1 ? G.light : r < 0.3 && d === 0 ? G.mid : G.base);
       put(side, i, depth, DT.deep);
-      if (r > 0.9) put(side, i, depth + 1, G.mid);
+      if (r > 0.9) put(side, i, depth + 2, G.mid);
     }
   }
   return p;
@@ -114,8 +117,8 @@ export const WATER_FRAME_MS = 220;
 export function waterBand(x: number, y: number, frame: number): { ripple: number; breakup: number } {
   const a = Math.PI * 2;
   return {
-    ripple: Math.sin(a * ((2 * y) / TILE - frame / WATER_FRAMES + 0.12 * Math.sin((a * x) / TILE))),
-    breakup: Math.sin(a * (x / TILE + y / TILE + frame / WATER_FRAMES)),
+    ripple: Math.sin(a * ((3 * y) / TILE - frame / WATER_FRAMES + 0.12 * Math.sin((a * x) / TILE))),
+    breakup: Math.sin(a * ((2 * x) / TILE + y / TILE + frame / WATER_FRAMES)),
   };
 }
 
@@ -126,16 +129,16 @@ export function water(variant: number, frame: number): Pix {
     for (let x = 0; x < TILE; x++) {
       const { ripple, breakup } = waterBand(x, y, frame);
       let c: Rgb = WA.mid;
-      if (ripple > 0.93 && breakup > 0.25) c = WA.shimmer;
-      else if (ripple > 0.74 && breakup > -0.3) c = WA.shallow;
-      else if (ripple < -0.86 && breakup < 0.35) c = WA.deep;
+      if (ripple > 0.97 && breakup > 0.35) c = WA.shimmer;
+      else if (ripple > 0.82 && breakup > -0.2) c = WA.shallow;
+      else if (ripple < -0.93 && breakup < 0.25) c = WA.deep;
       p.set(x, y, c);
     }
   }
   for (let k = 0; k < 2; k++) {
-    const sx = 1 + Math.floor(hash3(variant, k, 31) * 14), sy = 1 + Math.floor(hash3(variant, k, 32) * 14);
+    const sx = 2 + Math.floor(hash3(variant, k, 31) * 27), sy = 2 + Math.floor(hash3(variant, k, 32) * 27);
     const start = Math.floor(hash3(variant, k, 33) * WATER_FRAMES);
-    if (frame === start) p.set(sx, sy, WA.shimmer);
+    if (frame === start) p.hline(sx - 1, sy, 3, WA.shimmer);
     else if (frame === (start + 1) % WATER_FRAMES) p.set(sx, sy, WA.shimmer);
   }
   return p;
@@ -153,11 +156,13 @@ export function shore(mask: number, frame: number): Pix {
   for (const side of [SIDE.N, SIDE.E, SIDE.S, SIDE.W]) {
     if (!(mask & side)) continue;
     for (let i = 0; i < TILE; i++) {
-      const wave = Math.sin(Math.PI * 2 * ((i * 2) / TILE - frame / WATER_FRAMES + side * 0.13));
+      const wave = Math.sin(Math.PI * 2 * ((i * 3) / TILE - frame / WATER_FRAMES + side * 0.13));
       put(side, i, 0, WA.deep);
-      put(side, i, 1, WA.shimmer);
-      if (wave > 0.15) put(side, i, 2, WA.shimmer);
-      if (wave > 0.7) put(side, i, 3, WA.shallow);
+      put(side, i, 1, WA.deep);
+      put(side, i, 2, WA.shimmer);
+      if (wave > 0.15) put(side, i, 3, WA.shimmer);
+      if (wave > 0.4) put(side, i, 4, WA.shallow);
+      if (wave > 0.75) put(side, i, 6, WA.shallow);
     }
   }
   return p;
@@ -166,26 +171,24 @@ export function shore(mask: number, frame: number): Pix {
 // ---- floors and walls
 export const FLOOR_VARIANTS = 2;
 
-/** Pub floorboards: four rows of planks, joints staggered, each plank its own tone, a nail at each end. */
+/** Pub floorboards: four long planks, joints staggered, a nail at each side of a joint. */
 export function woodenFloor(variant = 0): Pix {
   const p = new Pix(TILE, TILE);
-  const tones: Rgb[] = [PW.mid, PW.mid, PW.shadow];
   for (let row = 0; row < 4; row++) {
-    const joint = (row * 6 + variant * 3 + 5) % TILE;
-    for (let y = row * 4; y < row * 4 + 4; y++) {
-      for (let x = 0; x < TILE; x++) {
-        const seg = x < joint ? 0 : 1;
-        let c = tones[Math.floor(hash3(row, seg, 500 + variant) * 3)];
-        const ly = y - row * 4;
-        if (ly === 0) c = PW.highlight;
-        else if (ly === 3) c = PW.deep;
-        else if (hash3(x, y, 510 + variant) < 0.07) c = PW.shadow;
-        else if (ly === 1 && hash3(x >> 2, row, 520 + variant) < 0.4) c = PW.mid;
-        p.set(x, y, c);
-      }
+    const top = row * 8, joint = (row * 13 + variant * 7 + 5) % TILE;
+    const tone: Rgb = hash3(row, 0, 500 + variant) < 0.65 ? PW.mid : PW.shadow;
+    p.rect(0, top, TILE, 8, tone);
+    p.hline(0, top, TILE, PW.deep).hline(0, top + 1, TILE, PW.mid).hline(0, top + 7, TILE, PW.shadow);
+    // grain
+    for (let x = 0; x < TILE; x++) {
+      if (hash3(x >> 3, row, 510 + variant) < 0.3) p.set(x, top + 3, PW.shadow);
+      if (hash3(x >> 2, row, 520 + variant) < 0.12) p.set(x, top + 5, PW.highlight);
     }
-    for (let y = row * 4; y < row * 4 + 4; y++) p.set(joint, y, PW.deep);
-    p.set(joint + 1, row * 4 + 1, ST.shadow).set((joint + TILE - 2) % TILE, row * 4 + 1, ST.shadow);
+    // only every other plank ends inside the tile, so boards read as long
+    if (row % 2 === variant % 2) {
+      p.vline(joint, top + 1, 7, PW.deep);
+      p.set((joint + 2) % TILE, top + 4, ST.shadow).set((joint + TILE - 2) % TILE, top + 4, ST.shadow);
+    }
   }
   return p;
 }
@@ -195,19 +198,18 @@ export const WALL_VARIANTS = 2;
 /** A log wall: four round logs stacked, lit from above, with bark streaks and the odd knot. */
 export function wall(variant = 0): Pix {
   const p = new Pix(TILE, TILE);
-  const ramp = [PW.highlight, PW.mid, PW.shadow, PW.deep];
+  const ramp = [PW.deep, PW.highlight, PW.highlight, PW.mid, PW.mid, PW.mid, PW.shadow, PW.deep];
   for (let log = 0; log < 4; log++) {
-    for (let ly = 0; ly < 4; ly++) {
+    for (let ly = 0; ly < 8; ly++) {
       for (let x = 0; x < TILE; x++) {
         let c: Rgb = ramp[ly];
-        if (ly === 0 && hash3(x >> 1, log, 600 + variant) < 0.3) c = PW.highlight;
-        if (ly > 0 && ly < 3 && hash3(x, log * 4 + ly, 610 + variant) < 0.12) c = ly === 1 ? PW.shadow : PW.deep;
-        p.set(x, log * 4 + ly, c);
+        if (ly > 1 && ly < 6 && hash3(x >> 2, log * 8 + ly, 610 + variant) < 0.12) c = PW.shadow;
+        p.set(x, log * 8 + ly, c);
       }
     }
     if (hash3(log, variant, 620) < 0.55) {
-      const kx = 2 + Math.floor(hash3(log, variant, 621) * 11);
-      p.set(kx, log * 4 + 1, PW.deep).set(kx + 1, log * 4 + 1, PW.shadow).set(kx, log * 4 + 2, PW.shadow);
+      const kx = 4 + Math.floor(hash3(log, variant, 621) * 22);
+      p.rect(kx, log * 8 + 3, 3, 2, PW.deep).hline(kx, log * 8 + 5, 3, PW.shadow);
     }
   }
   return p;
@@ -216,28 +218,18 @@ export function wall(variant = 0): Pix {
 /** A plank door with iron straps and a brass handle, in a dark frame. */
 export function door(): Pix {
   const p = new Pix(TILE, TILE);
-  const planks = [PW.mid, PW.mid, PW.mid];
-  for (let y = 0; y < TILE; y++) {
-    for (let x = 0; x < TILE; x++) {
-      const frame = x <= 1 || x >= 14 || y <= 1;
-      if (frame) {
-        p.set(x, y, x === 1 || x === 14 || y === 1 ? PW.shadow : PW.deep);
-        continue;
-      }
-      const board = Math.floor((x - 2) / 4);
-      let c: Rgb = planks[board % 3];
-      const lx = (x - 2) % 4;
-      if (lx === 0) c = PW.highlight;
-      else if (lx === 3) c = PW.deep;
-      else if (hash3(x, y, 700) < 0.08) c = PW.shadow;
-      p.set(x, y, c);
-    }
+  p.rect(0, 0, TILE, TILE, PW.deep);
+  p.rect(2, 2, TILE - 4, TILE - 2, PW.shadow);
+  for (let board = 0; board < 3; board++) {
+    const x = 4 + board * 8;
+    p.rect(x, 4, 8, TILE - 4, PW.mid).vline(x, 4, TILE - 4, PW.highlight).vline(x + 7, 4, TILE - 4, PW.deep);
+    for (let y = 6; y < TILE; y++) if (hash3(x, y >> 2, 700) < 0.2) p.set(x + 3, y, PW.shadow);
   }
-  for (const sy of [4, 11]) {
-    p.hline(2, sy, 12, ST.deep).hline(2, sy + 1, 12, ST.shadow);
-    p.set(3, sy, ST.mid).set(12, sy, ST.mid);
+  for (const sy of [8, 22]) {
+    p.hline(4, sy, 24, ST.mid).hline(4, sy + 1, 24, ST.shadow).hline(4, sy + 2, 24, ST.deep);
+    p.set(6, sy + 1, ST.highlight).set(25, sy + 1, ST.highlight);
   }
-  p.set(11, 8, LT.inner).set(12, 8, SW.mustard).set(11, 9, SW.mustard).set(12, 9, WD.highlight);
+  p.rect(22, 15, 4, 4, SW.mustard).rect(22, 15, 2, 2, LT.inner).hline(23, 19, 3, WD.deep);
   return p;
 }
 
@@ -245,26 +237,21 @@ export function door(): Pix {
 /** Boards across a pier, with beams on the sides (mask) that look out over water. */
 export function pier(mask: number): Pix {
   const p = new Pix(TILE, TILE);
-  const tones: Rgb[] = [WD.mid, WD.mid, WD.highlight, WD.mid];
   for (let x = 0; x < TILE; x++) {
-    const board = x >> 2, tone = tones[Math.floor(hash3(board, 0, 800) * 4)], lx = x & 3;
+    const board = x >> 3, tone: Rgb = hash3(board, 0, 800) < 0.75 ? WD.mid : WD.shadow, lx = x & 7;
     for (let y = 0; y < TILE; y++) {
-      let c = lx === 0 ? WD.deep : lx === 1 ? WD.highlight : tone;
-      if (lx > 1 && hash3(x, y, 810) < 0.07) c = WD.shadow;
+      let c: Rgb = lx === 0 ? WD.deep : lx === 1 ? WD.highlight : lx === 7 ? WD.shadow : tone;
+      if (lx > 2 && lx < 7 && hash3(x, y >> 2, 810) < 0.09) c = WD.shadow;
       p.set(x, y, c);
     }
-    if (lx === 2) p.set(x, 2, ST.deep).set(x, 13, ST.deep);
+    if (lx === 4) p.rect(x - 1, 6, 2, 2, ST.deep).rect(x - 1, 25, 2, 2, ST.deep);
   }
-  if (mask & SIDE.N) {
-    p.hline(0, 0, TILE, WD.highlight).hline(0, 1, TILE, WD.mid).hline(0, 2, TILE, WD.shadow);
-  }
-  if (mask & SIDE.S) {
-    p.hline(0, 11, TILE, WD.shadow);
-    p.hline(0, 12, TILE, WD.highlight).hline(0, 13, TILE, WD.mid).hline(0, 14, TILE, WD.shadow).hline(0, 15, TILE, WD.deep);
-  }
-  if (mask & SIDE.W) {
-    p.vline(0, 0, TILE, WD.highlight).vline(1, 0, TILE, WD.mid).vline(2, 0, TILE, WD.shadow);
-  }
+  const beam = [WD.highlight, WD.highlight, WD.mid, WD.mid, WD.shadow, WD.deep];
+  beam.forEach((c, d) => {
+    if (mask & SIDE.N) p.hline(0, d, TILE, c);
+    if (mask & SIDE.S) p.hline(0, TILE - 6 + d, TILE, c);
+    if (mask & SIDE.W) p.vline(d, 0, TILE, c);
+  });
   return p;
 }
 
@@ -276,37 +263,39 @@ export function rug(mask: number): Pix {
   const p = new Pix(TILE, TILE);
   for (let y = 0; y < TILE; y++) {
     for (let x = 0; x < TILE; x++) {
-      let c: Rgb = (x + y) % 2 === 0 ? RUG.base : RUG.weave;
-      if (y % 8 === 3 || y % 8 === 4) c = (x + y) % 2 === 0 ? RUG.stripe : RUG.weave;
+      const check = ((x >> 1) + (y >> 1)) % 2 === 0;
+      let c: Rgb = check ? RUG.base : RUG.weave;
+      if (y % 16 >= 6 && y % 16 <= 9) c = check ? RUG.stripe : RUG.weave;
       p.set(x, y, c);
     }
   }
-  const edge = (side: number, d: number) => {
-    if (!(mask & side)) return;
-    const col = d === 0 ? RUG.border : d === 1 ? RUG.gold : d === 2 ? RUG.border : RUG.weave;
-    for (let i = 0; i < TILE; i++) {
-      if (side === SIDE.N) p.set(i, d, col);
-      else if (side === SIDE.S) p.set(i, TILE - 1 - d, col);
-      else if (side === SIDE.W) p.set(d, i, col);
-      else p.set(TILE - 1 - d, i, col);
+  const bands = [RUG.border, RUG.border, RUG.gold, RUG.gold, RUG.border, RUG.border, RUG.weave];
+  bands.forEach((col, d) => {
+    for (const side of [SIDE.N, SIDE.E, SIDE.S, SIDE.W]) {
+      if (!(mask & side)) continue;
+      for (let i = 0; i < TILE; i++) {
+        if (side === SIDE.N) p.set(i, d, col);
+        else if (side === SIDE.S) p.set(i, TILE - 1 - d, col);
+        else if (side === SIDE.W) p.set(d, i, col);
+        else p.set(TILE - 1 - d, i, col);
+      }
     }
-  };
-  for (let d = 0; d < 3; d++) for (const s of [SIDE.N, SIDE.E, SIDE.S, SIDE.W]) edge(s, d);
+  });
   // the centre tile of a rug carries a diamond
   if (mask === 0) {
     for (let y = 0; y < TILE; y++) {
       for (let x = 0; x < TILE; x++) {
-        const d = Math.abs(x - 7.5) + Math.abs(y - 7.5);
-        if (d <= 3) p.set(x, y, RUG.cream);
-        else if (d <= 5) p.set(x, y, RUG.border);
-        else if (d <= 6) p.set(x, y, RUG.gold);
+        const d = Math.abs(x - 15.5) + Math.abs(y - 15.5);
+        if (d <= 7) p.set(x, y, RUG.cream);
+        else if (d <= 11) p.set(x, y, RUG.border);
+        else if (d <= 13) p.set(x, y, RUG.gold);
       }
     }
   }
   // fringe: tassels hanging off the top and bottom edges
-  for (const [side, y] of [[SIDE.N, 0], [SIDE.S, TILE - 1]] as const) {
+  for (const [side, y] of [[SIDE.N, 0], [SIDE.S, TILE - 2]] as const) {
     if (!(mask & side)) continue;
-    for (let x = 1; x < TILE; x += 2) p.set(x, y, RUG.cream);
+    for (let x = 1; x < TILE; x += 4) p.rect(x, y, 2, 2, RUG.cream);
   }
   return p;
 }

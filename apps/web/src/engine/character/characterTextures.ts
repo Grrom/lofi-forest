@@ -5,12 +5,13 @@ import { poseFor, type RigView } from './poses';
 import { lookFor } from './look';
 
 /** Every frame sits in the same box with the feet at the same spot, so frames swap without jitter. */
-export const FRAME_W = 24;
-export const FRAME_H = 30;
-export const FEET_X = 12;
-export const FEET_Y = 27;
-/** Rig scale: about 22 px tall, a bit over a tile, with a head a third of that. */
-export const RIG_SCALE = 0.74;
+// The character stands inside 32 x 48; the frame is larger so jumps, raised arms and long strides never clip.
+export const FRAME_W = 64;
+export const FRAME_H = 64;
+export const FEET_X = 32;
+export const FEET_Y = 58;
+/** Rig scale: about 45 px tall standing, with a head a third of that. */
+export const RIG_SCALE = 1.3;
 
 export interface CharacterFrame {
   texture: Texture;

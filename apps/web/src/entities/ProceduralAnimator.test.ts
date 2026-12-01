@@ -56,6 +56,6 @@ describe('ProceduralAnimator', () => {
     const sleepSample = sample('sleep', 500);
     expect(sleepSample.scaleY).toBeLessThan(1.0);
     expect(sleepSample.scaleX).toBeGreaterThan(1.0);
-    expect(sleepSample.offsetY).toBe(1);
+    expect(sleepSample.offsetY).toBe(2);
   });
 });

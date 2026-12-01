@@ -39,7 +39,7 @@ export class ParticleBurst {
 
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.4;
-      const speed = 40 + Math.random() * 60;
+      const speed = 80 + Math.random() * 120;
       const lifeMs = 350 + Math.random() * 250;
 
       this.particles.push({
@@ -74,7 +74,7 @@ export class ParticleBurst {
       const alpha = Math.max(0, 1 - progress);
       const dt = pElapsed / 1000;
       const curX = Math.round(p.vx * dt);
-      const curY = Math.round(p.vy * dt - 12 * dt); // Subtle float upward
+      const curY = Math.round(p.vy * dt - 24 * dt); // Subtle float upward
 
       this.graphics.rect(curX, curY, p.size, p.size).fill({ color: p.color, alpha });
     }

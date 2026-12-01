@@ -18,7 +18,15 @@ export const SWAY_FRAME_MS = 380;
 /** 0 = calm, 1 = a gust passing through. */
 export type WindLevel = 0 | 1;
 export const WIND_LEVELS = 2;
-const AMPLITUDE: Record<WindLevel, number> = { 0: 1.1, 1: 2.2 };
+const AMPLITUDE: Record<WindLevel, number> = { 0: 1.5, 1: 3 };
+/** Layouts are designed on a half-size grid and drawn at the game's 32 px density. */
+const DETAIL = 2;
+/** Canopy canvases, in multiples of the 32 px grid. */
+const CANVAS: Record<TreeVariant, { w: number; h: number }> = {
+  oak: { w: 128, h: 96 },
+  pine: { w: 96, h: 128 },
+  birch: { w: 96, h: 96 },
+};
 
 export interface TreePixels {
   w: number;
@@ -138,12 +146,21 @@ interface CanopyLayout {
   bottom: number;
 }
 
-function finishLayout(w: number, h: number, raw: { x: number; y: number; r: number }[], rng: () => number): CanopyLayout {
+function finishLayout(
+  variant: TreeVariant,
+  designW: number,
+  designH: number,
+  design: { x: number; y: number; r: number }[],
+  rng: () => number
+): CanopyLayout {
+  const { w, h } = CANVAS[variant];
+  const padX = (w - designW * DETAIL) / 2, padY = (h - designH * DETAIL) / 2;
+  const raw = design.map((b) => ({ x: b.x * DETAIL + padX, y: b.y * DETAIL + padY, r: b.r * DETAIL }));
   const ys = raw.map((b) => b.y);
   const yMin = Math.min(...ys), yMax = Math.max(...ys), span = Math.max(1, yMax - yMin);
   const blobs = raw.map((b) => ({
     ...b,
-    z: b.y * 0.1 + rng() * 0.5,
+    z: b.y * 0.1 + rng() * 0.5 * DETAIL,
     up: (yMax - b.y) / span,
     phase: rng() * 1.2,
   }));
@@ -164,7 +181,7 @@ function layoutFor(variant: TreeVariant, shape: number): CanopyLayout {
     ];
     // shape 0 is round, 1 a broad low crown leaning one way, 2 a taller, narrower one
     const sx = [1, 1.06, 0.9][shape] ?? 1, sy = [1, 0.88, 1.08][shape] ?? 1, lean = [0, 2, -1.5][shape] ?? 0;
-    return finishLayout(52, 47, spec.map(([dx, dy, r]) => ({
+    return finishLayout(variant, 52, 47, spec.map(([dx, dy, r]) => ({
       x: CX + dx * sx + jit(1.5) + lean * (dy < 0 ? 1 : 0.3),
       y: CY + 1 + dy * sy + jit(1.5),
       r: r + jit(0.8) + (shape === 1 && dx > 0 ? 0.8 : 0),
@@ -180,7 +197,7 @@ function layoutFor(variant: TreeVariant, shape: number): CanopyLayout {
       [-3, -11, 5.5], [4, -10, 5],
     ];
     const sx = [1, 1.1, 0.85][shape] ?? 1, sy = [1, 0.9, 1.06][shape] ?? 1;
-    return finishLayout(40, 44, spec.map(([dx, dy, r]) => ({
+    return finishLayout(variant, 40, 44, spec.map(([dx, dy, r]) => ({
       x: CX + dx * sx + jit(1.4) + (shape === 2 ? 1 : 0),
       y: CY + dy * sy + jit(1.4),
       r: r + jit(0.7),
@@ -202,7 +219,7 @@ function layoutFor(variant: TreeVariant, shape: number): CanopyLayout {
       });
     }
   });
-  return finishLayout(44, 60, raw, rng);
+  return finishLayout(variant, 44, 60, raw, rng);
 }
 
 /** Pixel rows the foliage reaches down to, and the sprite size, for placing a canopy over its trunk. */
@@ -250,11 +267,11 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
         if (z <= Z[i]) continue;
         const lit = (ddx / r) * LIGHT[0] + (ddy / r) * LIGHT[1] + (dz / r) * LIGHT[2];
         const lx = x - ox, ly = y - oy;
-        const fine = hash3(lx, ly, id), clump = hash3(lx >> 1, ly >> 1, id + 41);
+        const fine = hash3(lx >> 1, ly >> 1, id), clump = hash3(lx >> 2, ly >> 2, id + 41);
         Z[i] = z;
         ID[i] = id;
         V[i] = lit + (fine - 0.5) * 0.3 + (clump - 0.5) * 0.3;
-        SH[i] = hash3(lx * 7 + 3, ly * 5 + 1, id + 31);
+        SH[i] = hash3((lx >> 1) * 7 + 3, (ly >> 1) * 5 + 1, id + 31);
       }
     }
   });
@@ -274,7 +291,7 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
       if (ID[i] < 0) continue;
       for (const j of [x + 1 < w ? i + 1 : -1, y + 1 < h ? i + w : -1]) {
         if (j < 0 || ID[j] < 0 || ID[j] === ID[i]) continue;
-        if (Math.abs(Z[i] - Z[j]) > 1.4) tone[Z[i] < Z[j] ? i : j] = 3;
+        if (Math.abs(Z[i] - Z[j]) > 1.4 * DETAIL) tone[Z[i] < Z[j] ? i : j] = 3;
       }
     }
   }
@@ -294,17 +311,17 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
   return { w, h, rgba, baseX: w / 2, baseY: L.bottom };
 }
 
-/** The trunk: 16 px wide so it fits its tile. The renderer lays its contact shadow. Static. */
+/** The trunk: 32 px wide so it fits its tile. The renderer lays its contact shadow. Static. */
 export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
   const pal = PALETTES[variant];
-  const w = 16, h = variant === 'pine' ? 30 : 28, baseY = h - 4, cx = 7.5;
+  const w = 32, h = variant === 'pine' ? 60 : 56, baseY = h - 8, cx = 15.5;
   const rgba = new Uint8Array(w * h * 4);
-  const baseHalf = variant === 'oak' ? 2.7 : variant === 'pine' ? 2.1 : 1.9;
+  const baseHalf = variant === 'oak' ? 5.4 : variant === 'pine' ? 4.2 : 3.8;
 
   const solid = new Uint8Array(w * h);
-  const centre = (y: number) => cx + Math.sin(y * 0.22 + shape * 1.7) * 0.7 * (variant === 'pine' ? 0.4 : 1);
+  const centre = (y: number) => cx + Math.sin(y * 0.11 + shape * 1.7) * 1.4 * (variant === 'pine' ? 0.4 : 1);
   for (let y = 0; y <= baseY; y++) {
-    const flare = y > baseY - 4 ? (y - (baseY - 4)) * 0.4 : 0;
+    const flare = y > baseY - 8 ? (y - (baseY - 8)) * 0.4 : 0;
     const half = baseHalf + flare;
     const c = centre(y);
     for (let x = Math.floor(c - half - 1); x <= Math.ceil(c + half + 1); x++) {
@@ -313,12 +330,12 @@ export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
       if (Math.abs(t) > 1) continue;
       let tn = t < -0.45 ? 0 : t < 0.2 ? 1 : t < 0.7 ? 2 : 3;
       // bark: streaks running up the trunk
-      const streak = hash3(x, y >> 1, 53 + shape);
-      if (streak < 0.2 || ((x * 3 + shape) % 5 === 0 && streak < 0.55)) tn = Math.min(3, tn + 1);
-      if (y > baseY - 2) tn = Math.min(3, tn + 1); // roots in the shade
+      const streak = hash3(x >> 1, y >> 2, 53 + shape);
+      if (streak < 0.2 || (((x >> 1) * 3 + shape) % 5 === 0 && streak < 0.55)) tn = Math.min(3, tn + 1);
+      if (y > baseY - 4) tn = Math.min(3, tn + 1); // roots in the shade
       let colour = pal.bark[tn];
       // birch: dark marks across the white bark
-      if (variant === 'birch' && hash3(y, shape, 61) < 0.22 && Math.abs(t) < 0.75 && y % 2 === 0) colour = pal.barkInk;
+      if (variant === 'birch' && hash3(y >> 1, shape, 61) < 0.22 && Math.abs(t) < 0.75 && (y >> 1) % 2 === 0) colour = pal.barkInk;
       put(rgba, w, x, y, colour);
       solid[y * w + x] = 1;
     }

@@ -2,12 +2,12 @@
 
 **Visual North Star:** Modern, cozy high-density indie pixel art (inspired by *Eastward*, *Hyper Light Drifter*, and *Children of Morta*)—crisp, hand-pixeled silhouettes paired with warm atmospheric lighting and fluid 60 FPS code-driven motion.
 
-> **Status:** Being applied in phases. The code that draws the art is described in [`GENERATED_ART.md`](GENERATED_ART.md).
+> **Status:** Applied. The code that draws the art is described in [`GENERATED_ART.md`](GENERATED_ART.md). Known differences:
 >
-> - **Done:** generated sprites and tiles use the Section 4 palette and are fully opaque; contact shadows, particles and the atmosphere overlay follow Sections 2, 3 and 5.
-> - **To do:** the `32×32` grid, `32×48` characters and `640×360` viewport; trees built from a static trunk and 12–18 leaf clump layers.
->
-> The game still uses 16px tiles. Never mix 16×16 and 32×32 densities.
+> - Emote and status icons are `16×16` (allowed by Section 1). The character stands within `32×48` but is drawn in a `64×64` frame so jumps, raised arms, hats and long strides never clip.
+> - Character poses come from the code rig, not Pixelbolt `poses` recipes.
+> - Trees sway as pre-drawn canopy frames over a static trunk, not as 12–18 separate clump layers.
+> - Windows that are not `16:9` show more of the world around the `640×360` viewport instead of letterboxing.
 
 ---
 

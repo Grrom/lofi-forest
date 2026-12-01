@@ -24,6 +24,8 @@ import {
   TUFT_VARIANTS,
 } from './art/props';
 
+export const SEAT_SORT_LIFT_PX = 10;
+
 export type TileLayerName = 'ground' | 'decor' | 'entities';
 
 interface Swayer {
@@ -164,7 +166,9 @@ export class WorldArt {
       default:
         return null;
     }
-    const footY = (y + 1) * m.tileHeight;
+    // low seats sort above their bottom edge so whoever sits on them is drawn in front
+    const lift = gid === GID.LOG_SEAT || gid === GID.STOOL || gid === GID.BENCH ? SEAT_SORT_LIFT_PX : 0;
+    const footY = (y + 1) * m.tileHeight - lift;
     (sprite as any).footY = footY;
     sprite.zIndex = Math.round(footY);
     return sprite;

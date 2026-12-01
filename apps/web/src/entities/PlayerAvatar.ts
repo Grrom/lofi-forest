@@ -51,12 +51,12 @@ export function isRiggedBase(baseId?: string): boolean {
 }
 
 // Where things sit relative to the feet on the rigged body (it's taller than the old 16 px sprite)
-const RIG_NAMEPLATE_Y = -27;
-const RIG_STATUS_Y = -48;
+const RIG_NAMEPLATE_Y = -52;
+const RIG_STATUS_Y = -76;
 // Emote bubbles sit relative to `headAnchor`: the top of the rigged head, nudged this far so the bubble clears the
 // nameplate, and up again by HAT_CLEARANCE when there's a hat
-const BUBBLE_ANCHOR_DROP = -1;
-const HAT_CLEARANCE = 4;
+const BUBBLE_ANCHOR_DROP = -8;
+const HAT_CLEARANCE = 8;
 
 /** Both jumps lift the whole figure off its shadow. */
 const isJump = (a: PlayerAction) => a === 'jump' || a === 'runjump';
@@ -126,7 +126,7 @@ export class PlayerAvatar extends Container {
     // 1. Ellipse drop shadow
     this.shadow = new Graphics();
     this.shadow.label = 'shadow';
-    drawContactShadow(this.shadow, 0, 0, 7, 3);
+    drawContactShadow(this.shadow, 0, 0, 12, 4);
     this.addChild(this.shadow);
 
     // 2. Base sprite (char_base, mirrored by facing)
@@ -266,7 +266,7 @@ export class PlayerAvatar extends Container {
     this.rigCrown = frame.crown;
   }
 
-  private rigCrown = { x: 0, y: -22 };
+  private rigCrown = { x: 0, y: -44 };
 
   /** Particles (Zzz, celebrate burst) start around the head. */
   private get particleOriginY(): number {
@@ -350,15 +350,15 @@ export class PlayerAvatar extends Container {
       const sprite = new Sprite(tex);
       sprite.anchor.set(0.5, 0.5);
       // drawn at native size: scaled pixels would not match the rest of the world
-      const x = Math.round((Math.random() - 0.5) * 8);
+      const x = Math.round((Math.random() - 0.5) * 16);
       sprite.position.set(x, this.particleOriginY);
       this.particlesContainer.addChild(sprite);
       this.particles.push({
         sprite,
         x,
         y: this.particleOriginY,
-        vx: (Math.random() - 0.5) * 40,
-        vy: -25 - Math.random() * 30,
+        vx: (Math.random() - 0.5) * 80,
+        vy: -50 - Math.random() * 60,
         alpha: 1,
         life: 0,
         maxLife: 1.2 + Math.random() * 0.6,
@@ -391,7 +391,7 @@ export class PlayerAvatar extends Container {
 
     // The shadow stays on the ground and shrinks as the figure rises
     const lift = isJump(this.action) ? -ProceduralAnimator.sample('jump', now - this.actionStartTime).offsetY : 0;
-    this.shadow.scale.set(1 - Math.min(0.4, lift / 30));
+    this.shadow.scale.set(1 - Math.min(0.4, lift / 60));
 
     // 2. Procedural animation sampling
     const tMs =
@@ -470,8 +470,8 @@ export class PlayerAvatar extends Container {
           sprite,
           x: 2,
           y: this.particleOriginY,
-          vx: 5 + (Math.random() - 0.5) * 4,
-          vy: -12,
+          vx: 10 + (Math.random() - 0.5) * 8,
+          vy: -24,
           alpha: 0.9,
           life: 0,
           maxLife: 1.8,

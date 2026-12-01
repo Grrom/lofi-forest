@@ -23,27 +23,27 @@ export const DEFAULT_LANDMARKS: Landmark[] = [
   {
     id: 'forest_clearing',
     label: 'Forest Clearing',
-    radius: 64,
-    x: 60 * TILE_SIZE, // 960
-    y: 32 * TILE_SIZE, // 512
+    radius: 128,
+    x: 60 * TILE_SIZE, // 1920
+    y: 32 * TILE_SIZE, // 1024
     tileX: 60,
     tileY: 32,
   },
   {
     id: 'lakeside_dock',
     label: 'Lakeside Dock',
-    radius: 48,
-    x: 4 * TILE_SIZE, // 64
-    y: 32 * TILE_SIZE, // 512
+    radius: 96,
+    x: 4 * TILE_SIZE, // 128
+    y: 32 * TILE_SIZE, // 1024
     tileX: 4,
     tileY: 32,
   },
   {
     id: 'cozy_pub',
     label: 'Cozy Pub',
-    radius: 64,
-    x: 115 * TILE_SIZE, // 1840
-    y: 17 * TILE_SIZE, // 272
+    radius: 128,
+    x: 115 * TILE_SIZE, // 3680
+    y: 17 * TILE_SIZE, // 544
     tileX: 115,
     tileY: 17,
   },

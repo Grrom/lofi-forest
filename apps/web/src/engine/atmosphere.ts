@@ -9,6 +9,8 @@ import {
   ART_PALETTE,
   ATMOSPHERE_COLORS,
   TILE_SIZE,
+  VIRTUAL_HEIGHT_PX,
+  VIRTUAL_WIDTH_PX,
   WORLD_WIDTH_PX,
   WORLD_HEIGHT_PX,
 } from '@lofi/shared';
@@ -18,7 +20,7 @@ import type { ParsedCampfire } from './tiled';
 
 export type WeatherType = 'auto' | 'clear' | 'rain';
 
-const GLOW_SIZE_PX = 64;
+const GLOW_SIZE_PX = 128;
 const VIGNETTE_SIZE_PX = 64;
 const RAIN_LENGTH_PX = 3;
 
@@ -118,10 +120,10 @@ export class Atmosphere {
   private initRainParticles(): void {
     for (let i = 0; i < this.MAX_RAIN_PARTICLES; i++) {
       this.rainParticles.push({
-        x: Math.random() * 800,
-        y: Math.random() * 600,
+        x: Math.random() * VIRTUAL_WIDTH_PX,
+        y: Math.random() * VIRTUAL_HEIGHT_PX,
         length: RAIN_LENGTH_PX,
-        speed: 250 + Math.random() * 100,
+        speed: 500 + Math.random() * 200,
       });
     }
   }
@@ -217,7 +219,7 @@ export class Atmosphere {
     if (dtSec <= 0) return;
     for (const p of this.rainParticles) {
       p.y += p.speed * dtSec;
-      p.x += 30 * dtSec; // Falls downwind, with the gusts in the trees
+      p.x += 60 * dtSec; // Falls downwind, with the gusts in the trees
 
       // Wrap around camera view
       if (p.y > camY + viewH) {

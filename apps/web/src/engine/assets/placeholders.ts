@@ -1,59 +1,15 @@
 import { BufferImageSource, Texture } from 'pixi.js';
 import type { EmoteId, HatId } from '@lofi/shared';
-import { art, emoteAnim, hatOverlay, statusAnim, type IconAnim } from '../art/artTextures';
+import { art, emoteAnim, hatOverlay, statusAnim, textureOf, type IconAnim } from '../art/artTextures';
+import { Pix } from '../art/pix';
+import * as tiles from '../art/tiles';
+import * as props from '../art/props';
+import { renderCanopy, renderTrunk, type TreePixels } from '../trees/treeArt';
+import { getCharacterFrame } from '../character/characterTextures';
+
+const TILE = tiles.TILE;
 
 export type RGBA = [number, number, number, number];
-
-export const TRANSPARENT: RGBA = [0, 0, 0, 0];
-
-// Cozy palette definitions
-export const PALETTE = {
-  // Deep greens
-  greenDarkest: [20, 42, 22, 255] as RGBA,
-  greenDark: [30, 63, 32, 255] as RGBA,
-  greenBase: [45, 90, 39, 255] as RGBA,
-  greenMid: [62, 125, 52, 255] as RGBA,
-  greenLight: [86, 158, 70, 255] as RGBA,
-  greenSprout: [123, 198, 98, 255] as RGBA,
-
-  // Warm browns
-  brownDarkest: [33, 21, 9, 255] as RGBA,
-  brownDark: [52, 35, 17, 255] as RGBA,
-  brownBase: [74, 51, 25, 255] as RGBA,
-  brownMid: [110, 76, 39, 255] as RGBA,
-  brownLight: [140, 98, 57, 255] as RGBA,
-  brownPale: [181, 131, 81, 255] as RGBA,
-
-  // Lantern orange & warm lights
-  orangeDark: [194, 65, 12, 255] as RGBA,
-  orangeBase: [234, 88, 12, 255] as RGBA,
-  orangeBright: [255, 152, 0, 255] as RGBA,
-  orangeLight: [255, 204, 128, 255] as RGBA,
-  warmWhite: [255, 250, 235, 255] as RGBA,
-
-  // Water blues
-  waterDeep: [35, 68, 96, 255] as RGBA,
-  waterBase: [59, 111, 158, 255] as RGBA,
-  waterLight: [86, 145, 200, 255] as RGBA,
-  waterFoam: [175, 215, 245, 255] as RGBA,
-
-  // Stone & neutrals
-  stoneDark: [45, 45, 50, 255] as RGBA,
-  stoneMid: [75, 75, 82, 255] as RGBA,
-  stoneLight: [120, 120, 130, 255] as RGBA,
-
-  // Emote accents
-  heartRed: [217, 56, 72, 255] as RGBA,
-  heartLight: [248, 113, 113, 255] as RGBA,
-  starGold: [247, 183, 49, 255] as RGBA,
-  starLight: [254, 240, 138, 255] as RGBA,
-  musicPurple: [136, 84, 208, 255] as RGBA,
-  musicLight: [192, 132, 252, 255] as RGBA,
-  zzzLavender: [153, 128, 250, 255] as RGBA,
-  skinTone: [245, 205, 121, 255] as RGBA,
-  skinShadow: [224, 168, 92, 255] as RGBA,
-  blushRed: [231, 127, 103, 255] as RGBA,
-};
 
 export function createProceduralTexture(
   width: number,
@@ -80,123 +36,34 @@ export function createProceduralTexture(
   return new Texture({ source });
 }
 
-// 9. Tree trunk
-function makeTreeTrunk(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    if (x < 3 || x > 12) return TRANSPARENT;
-    if (x === 3 || x === 12) return PALETTE.brownDarkest;
-    if (x === 6 || x === 10) return PALETTE.brownDark;
-    if (x === 7) return PALETTE.brownPale;
-    return PALETTE.brownBase;
+/** One tile of a tree, cut from the middle of the generated trunk or crown. */
+function makeTreeTile(key: string, tree: () => TreePixels): Texture {
+  return textureOf(key, () => {
+    const t = tree(), whole = new Pix(t.w, t.h);
+    whole.data.set(t.rgba);
+    return whole.crop((t.w - TILE) >> 1, (t.h - TILE) >> 1, TILE, TILE);
   });
 }
 
-// 10. Tree canopy (32×32 crisp leafy treetop)
-function makeTreeCanopy(): Texture {
-  return createProceduralTexture(32, 32, (x, y) => {
-    const cx = 15.5;
-    const cy = 15.5;
-    const dx = x - cx;
-    const dy = y - cy;
-    const distSq = dx * dx + dy * dy;
+const makeTreeTrunk = () => makeTreeTile('placeholder:trunk', () => renderTrunk('oak', 0));
+const makeTreeCanopy = () => makeTreeTile('placeholder:canopy', () => renderCanopy('oak', 0, 0, 0));
 
-    // Radius ~ 14 with bumpy foliage outline
-    const angle = Math.atan2(dy, dx);
-    const wobble = Math.sin(angle * 7) * 1.5;
-    const maxR = 13.5 + wobble;
+const makeCharBase = () => getCharacterFrame(undefined, 'none', 'idle', 'front', 0).texture;
+/** The rigged body bakes its clothes in; custom bases get an empty layer on the character grid. */
+const makeCharClothing = () => textureOf('placeholder:clothing', () => new Pix(32, 48));
 
-    if (distSq > maxR * maxR) return TRANSPARENT;
-    if (distSq > (maxR - 1.5) * (maxR - 1.5)) return PALETTE.greenDarkest;
-    if (distSq > (maxR - 3.5) * (maxR - 3.5)) return PALETTE.greenDark;
-
-    // Top-left highlight, bottom-right shadow
-    if (dx + dy < -6 && distSq < 9 * 9) return PALETTE.greenSprout;
-    if (dx + dy < 0) return PALETTE.greenLight;
-    if (dx + dy > 8) return PALETTE.greenDark;
-    return PALETTE.greenBase;
-  });
-}
-
-// 18. Character Base (16×16 cute chibi sprite)
-function makeCharBase(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Head (y: 2..8, x: 4..11)
-    if (y >= 2 && y <= 8 && x >= 4 && x <= 11) {
-      // Hair outline
-      if (y === 2 || ((x === 4 || x === 11) && y <= 5)) return PALETTE.brownDarkest;
-      // Eyes at (6, 5) and (9, 5)
-      if (y === 5 && (x === 6 || x === 9)) return PALETTE.brownDarkest;
-      // Cheeks at (5, 6) and (10, 6)
-      if (y === 6 && (x === 5 || x === 10)) return PALETTE.blushRed;
-      return PALETTE.skinTone;
-    }
-    // Body / Tunic (y: 9..12, x: 4..11)
-    if (y >= 9 && y <= 12 && x >= 4 && x <= 11) {
-      if (x === 4 || x === 11 || y === 12) return PALETTE.greenDark;
-      return PALETTE.greenBase;
-    }
-    // Boots (y: 13..15, x: 5..6 & 9..10)
-    if (y >= 13 && y <= 15 && ((x >= 5 && x <= 6) || (x >= 9 && x <= 10))) {
-      return PALETTE.brownDarkest;
-    }
-    return TRANSPARENT;
-  });
-}
-
-// 18b. Character Clothing Layer (16×16 white tunic ready for tinting)
-function makeCharClothing(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    // Body / Tunic (y: 9..12, x: 4..11)
-    if (y >= 9 && y <= 12 && x >= 4 && x <= 11) {
-      if (x === 4 || x === 11 || y === 12) return [200, 200, 200, 255];
-      return [255, 255, 255, 255];
-    }
-    return TRANSPARENT;
-  });
-}
-
-function makeEmoteSmile(): Texture {
-  return createProceduralTexture(16, 16, (x, y) => {
-    const dx = x - 7.5;
-    const dy = y - 7.5;
-    if (dx * dx + dy * dy <= 6 * 6) {
-      // Outline edge
-      if (dx * dx + dy * dy >= 5 * 5) return PALETTE.orangeDark;
-      // Eyes
-      if ((x === 5 || x === 10) && (y === 6 || y === 7)) return PALETTE.brownDarkest;
-      // Blush
-      if ((x === 4 || x === 11) && y === 8) return PALETTE.blushRed;
-      // Smile curve
-      if (y === 10 && x >= 6 && x <= 9) return PALETTE.brownDarkest;
-      if (y === 9 && (x === 5 || x === 10)) return PALETTE.brownDarkest;
-      return PALETTE.starGold;
-    }
-    return TRANSPARENT;
-  });
-}
-
-// Tileset forest placeholder (compiled 64×64 texture of tiles)
+/** The first sixteen map tiles on a 4 x 4 sheet. */
 function makeTilesetForest(): Texture {
-  return createProceduralTexture(64, 64, (x, y) => {
-    // 4x4 grid of 16x16 tiles
-    const tileCol = Math.floor(x / 16);
-    const tileRow = Math.floor(y / 16);
-    const tx = x % 16;
-    const ty = y % 16;
-
-    if (tileRow === 0 && tileCol === 0) {
-      return (tx + ty * 7) % 11 === 0 ? PALETTE.greenLight : PALETTE.greenBase;
-    }
-    if (tileRow === 0 && tileCol === 1) {
-      return (tx * 7 + ty * 13) % 19 === 0 ? PALETTE.brownPale : PALETTE.brownMid;
-    }
-    if (tileRow === 1 && tileCol === 0) {
-      return (tx + ty) % 6 === 0 ? PALETTE.waterDeep : PALETTE.waterBase;
-    }
-    if (tileRow === 1 && tileCol === 1) {
-      return ty % 4 === 0 ? PALETTE.brownDarkest : PALETTE.brownMid;
-    }
-    return (tx + ty) % 2 === 0 ? PALETTE.greenBase : PALETTE.brownMid;
+  return textureOf('placeholder:tileset', () => {
+    const sheet = new Pix(TILE * 4, TILE * 4);
+    const painters = [
+      () => tiles.grass(0), () => tiles.grassFlowers(0), () => tiles.dirt(0), () => tiles.water(0, 0),
+      () => tiles.water(0, 4), () => tiles.woodenFloor(0), () => tiles.wall(0), () => tiles.door(),
+      () => tiles.dirt(1), () => tiles.grass(1), () => props.logSeat(), () => props.stool(),
+      () => props.bench(), () => tiles.grass(2), () => tiles.pier(0), () => tiles.rug(0),
+    ];
+    painters.forEach((paint, i) => sheet.stamp(paint(), (i % 4) * TILE, Math.floor(i / 4) * TILE));
+    return sheet;
   });
 }
 
@@ -206,7 +73,7 @@ const GENERAL_FACTORIES: Record<string, TextureFactory> = {
   char_base: makeCharBase,
   char_clothing: makeCharClothing,
   tileset_forest: makeTilesetForest,
-  smile: makeEmoteSmile,
+  smile: () => emoteAnim('sparkle').textures[0],
 };
 
 // The world's art is drawn in engine/art; these are the still versions (first frame) that stand in for a sprite the

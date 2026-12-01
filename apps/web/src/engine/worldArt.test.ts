@@ -6,7 +6,7 @@ import { GID, generateStarterMap } from './starterMapData';
 import { art } from './art/artTextures';
 import { SIDE, WATER_FRAME_MS } from './art/tiles';
 import { CAMPFIRE_FRAME_MS, CAMPFIRE_H, SWAY_FRAME_MS_SMALL } from './art/props';
-import { WorldArt } from './worldArt';
+import { SEAT_SORT_LIFT_PX, WorldArt } from './worldArt';
 
 function build() {
   const stage = new Container();
@@ -16,7 +16,7 @@ function build() {
   return { layers, map, renderer };
 }
 
-const spriteAt = (c: Container, x: number, y: number, tile = 16) =>
+const spriteAt = (c: Container, x: number, y: number, tile = 32) =>
   c.children.filter((s): s is Sprite => s instanceof Sprite && s.x === x * tile && s.y === y * tile);
 
 describe('world art on the starter map', () => {
@@ -61,32 +61,32 @@ describe('world art on the starter map', () => {
 
   it('the campfire is a tall sprite that sorts by the tile it stands on and flickers', () => {
     const { layers, renderer } = build();
-    const fire = layers.entityLayer.children.find((c) => c instanceof Sprite && c.x === 60 * 16 && c.y === 33 * 16 - CAMPFIRE_H) as Sprite;
+    const fire = layers.entityLayer.children.find((c) => c instanceof Sprite && c.x === 60 * 32 && c.y === 33 * 32 - CAMPFIRE_H) as Sprite;
     expect(fire).toBeDefined();
     expect(fire.height).toBe(CAMPFIRE_H);
-    expect((fire as any).footY).toBe(33 * 16);
-    expect(fire.zIndex).toBe(33 * 16);
+    expect((fire as any).footY).toBe(33 * 32);
+    expect(fire.zIndex).toBe(33 * 32);
 
     renderer.update(0);
     const first = fire.texture;
     renderer.update(CAMPFIRE_FRAME_MS * 2 + 5);
     expect(fire.texture).not.toBe(first);
     // and it's still sorted by its feet
-    expect(fire.zIndex).toBe(33 * 16);
+    expect(fire.zIndex).toBe(33 * 32);
   });
 
   it('seats, stools and the bench are drawn, and sort by their feet', () => {
     const { layers } = build();
     const seat = spriteAt(layers.entityLayer, 60, 30)[0];
     expect(seat.texture).toBe(art.logSeat());
-    expect(seat.zIndex).toBe(31 * 16);
+    expect(seat.zIndex).toBe(31 * 32 - SEAT_SORT_LIFT_PX);
     expect(spriteAt(layers.entityLayer, 113, 21)[0].texture).toBe(art.stool());
     expect(spriteAt(layers.entityLayer, 4, 31)[0].texture).toBe(art.bench());
   });
 
   it('flowers keep their kind and sway on wall-clock time; the foot stays put', () => {
     const { layers, renderer } = build();
-    const flower = spriteAt(layers.groundDecorLayer, 52, 28).find((s) => s.texture !== undefined && s.y === 28 * 16)!;
+    const flower = spriteAt(layers.groundDecorLayer, 52, 28).find((s) => s.texture !== undefined && s.y === 28 * 32)!;
     expect(flower).toBeDefined();
     const seen = new Set<unknown>();
     for (let t = 0; t < SWAY_FRAME_MS_SMALL * 8; t += SWAY_FRAME_MS_SMALL) {
@@ -104,7 +104,7 @@ describe('world art on the starter map', () => {
     });
     expect(tuftSprites.length).toBeGreaterThan(100);
     for (const s of tuftSprites) {
-      const x = s.x / 16, y = s.y / 16, i = y * map.width + x;
+      const x = s.x / 32, y = s.y / 32, i = y * map.width + x;
       expect(map.ground[i]).toBe(GID.GRASS_0);
       expect(map.entities[i]).toBe(0);
       expect(map.decor[i]).toBe(0);
@@ -116,7 +116,7 @@ describe('world art on the starter map', () => {
     const top = layers.groundDecorLayer.children.at(-1)!;
     expect(top.label).toBe('contactShadows');
     // the shadow under the north log seat at tile (60, 30)
-    expect(top.getBounds().containsPoint(60 * 16 + 8, 30 * 16 + 13)).toBe(true);
+    expect(top.getBounds().containsPoint(60 * 32 + 16, 30 * 32 + 26)).toBe(true);
   });
 
   it('keeps the water in step with itself: every water tile shows the same frame of the swell', () => {

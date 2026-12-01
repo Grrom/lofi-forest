@@ -48,19 +48,19 @@ describe('InterpolationBuffer', () => {
   it('interpolates in 2D with y coordinates', () => {
     const buffer = new InterpolationBuffer();
     buffer.push({ t: 0, x: 0, y: 0 });
-    buffer.push({ t: 100, x: 100, y: 200 });
+    buffer.push({ t: 100, x: 200, y: 400 });
 
     // renderTime = 190 - 140 = 50 ms (alpha = 0.5)
-    // Distance = hypot(100, 200) = ~223 > 128 -> snaps!
+    // Distance = hypot(200, 400) = ~447 > 256 -> snaps!
     const snapped = buffer.sample(190);
-    expect(snapped).toEqual({ x: 100, y: 200 });
+    expect(snapped).toEqual({ x: 200, y: 400 });
 
-    // Within snap limit: dx=60, dy=80 -> dist=100 <= 128
+    // Within snap limit: dx=120, dy=160 -> dist=200 <= 256
     const smallBuffer = new InterpolationBuffer();
     smallBuffer.push({ t: 0, x: 0, y: 0 });
-    smallBuffer.push({ t: 100, x: 60, y: 80 });
+    smallBuffer.push({ t: 100, x: 120, y: 160 });
     const interpolated = smallBuffer.sample(190);
-    expect(interpolated).toEqual({ x: 30, y: 40 });
+    expect(interpolated).toEqual({ x: 60, y: 80 });
   });
 
   it('supports clear() and add() alias', () => {

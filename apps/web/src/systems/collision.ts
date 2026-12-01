@@ -1,6 +1,6 @@
 import { TILE_SIZE } from '@lofi/shared';
 
-export const PLAYER_COLLISION_RADIUS = 5;
+export const PLAYER_COLLISION_RADIUS = 10;
 
 export interface CollisionMap {
   width: number;

@@ -49,6 +49,9 @@ export function getEmoteFromKey(code: string, key?: string): EmoteId | null {
 }
 
 const JUMP_BUFFER_MS = 150;
+export const SEAT_RANGE_PX = TILE_SIZE * 1.25;
+/** A seated player's feet sit just inside the seat tile, in front of it for Y-sorting. */
+export const SEAT_FOOT_OFFSET_PX = TILE_SIZE - 6;
 
 export interface LocalPlayerOptions {
   initialX?: number;
@@ -152,10 +155,11 @@ export class LocalPlayer {
       this.x = options.initialX;
       this.y = options.initialY;
     } else if (map.spawn) {
+      const half = TILE_SIZE / 2;
       this.x =
-        map.spawn.x % TILE_SIZE === 0 ? map.spawn.x + 8 : map.spawn.x;
+        map.spawn.x % TILE_SIZE === 0 ? map.spawn.x + half : map.spawn.x;
       this.y =
-        map.spawn.y % TILE_SIZE === 0 ? map.spawn.y + 8 : map.spawn.y;
+        map.spawn.y % TILE_SIZE === 0 ? map.spawn.y + half : map.spawn.y;
     }
 
     if (options?.initialZone) {
@@ -506,12 +510,12 @@ export class LocalPlayer {
   }
 
   public sitNearestSeat(targetSeat?: ParsedSeat | null): boolean {
-    const seat = targetSeat || this.activeSeat || this.getNearestSeat(20);
+    const seat = targetSeat || this.activeSeat || this.getNearestSeat(SEAT_RANGE_PX);
     if (!seat) return false;
 
     // E snaps the player to the seat, action='sit', foot y +2 px
-    this.x = seat.x;
-    this.y = seat.y + 2;
+    this.x = seat.x + TILE_SIZE / 2;
+    this.y = seat.y + SEAT_FOOT_OFFSET_PX;
     this.action = 'sit';
     this.facing = 'down';
     this.currentPath = [];
@@ -521,14 +525,17 @@ export class LocalPlayer {
     return true;
   }
 
-  public getNearestSeat(maxDist = 20): ParsedSeat | null {
+  public getNearestSeat(maxDist = SEAT_RANGE_PX): ParsedSeat | null {
     if (!this.map.seats || this.map.seats.length === 0) return null;
 
     let nearest: ParsedSeat | null = null;
     let minDist = maxDist;
 
     for (const seat of this.map.seats) {
-      const dist = Math.hypot(this.x - seat.x, this.y - seat.y);
+      const dist = Math.hypot(
+        this.x - (seat.x + TILE_SIZE / 2),
+        this.y - (seat.y + TILE_SIZE / 2)
+      );
       if (dist <= minDist) {
         minDist = dist;
         nearest = seat;
@@ -1059,13 +1066,13 @@ export class LocalPlayer {
     this.fastTravelSystem?.checkPosition(this.x, this.y);
 
     // Seats prompt check: within 20 px of a seat, show [E] prompt
-    this.activeSeat = this.getNearestSeat(20);
+    this.activeSeat = this.getNearestSeat(SEAT_RANGE_PX);
     if (this.promptContainer) {
       if (this.activeSeat) {
         this.promptContainer.visible = true;
         this.promptContainer.position.set(
-          this.activeSeat.x,
-          this.activeSeat.y - 12
+          this.activeSeat.x + TILE_SIZE / 2,
+          this.activeSeat.y - TILE_SIZE / 2
         );
       } else {
         this.promptContainer.visible = false;

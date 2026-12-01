@@ -42,7 +42,7 @@ describe('pixel kit', () => {
 });
 
 describe('ground tiles', () => {
-  it('are 16 x 16 and fully opaque', () => {
+  it('are 32 x 32 and fully opaque', () => {
     const all: Pix[] = [
       ...[0, 1, 2, 3].map(tiles.grass),
       ...[0, 1].map(tiles.grassFlowers),
@@ -56,7 +56,7 @@ describe('ground tiles', () => {
       tiles.rug(SIDE.N | SIDE.W),
     ];
     for (const p of all) {
-      expect([p.w, p.h]).toEqual([16, 16]);
+      expect([p.w, p.h]).toEqual([32, 32]);
       expect(opaque(p)).toBe(true);
     }
   });
@@ -71,13 +71,13 @@ describe('ground tiles', () => {
     expect(same(tiles.pier(0), tiles.pier(SIDE.N))).toBe(false);
     expect(same(tiles.pier(SIDE.N), tiles.pier(SIDE.S))).toBe(false);
     // the planks themselves are the same
-    expect(tiles.pier(SIDE.N).get(8, 8)).toBe(tiles.pier(0).get(8, 8));
+    expect(tiles.pier(SIDE.N).get(16, 16)).toBe(tiles.pier(0).get(16, 16));
   });
 
   it('a rug has one border: edge sides get it, inside sides do not, and only the middle has the diamond', () => {
     expect(same(tiles.rug(SIDE.N | SIDE.W), tiles.rug(SIDE.S | SIDE.E))).toBe(false);
     expect(tiles.rug(SIDE.N).get(5, 0)).toBe(tiles.rug(SIDE.N).get(9, 0));
-    expect(tiles.rug(0).get(8, 8)).not.toBe(tiles.rug(SIDE.N).get(8, 8));
+    expect(tiles.rug(0).get(16, 16)).not.toBe(tiles.rug(SIDE.N).get(16, 16));
     // fringe hangs from the top and bottom edges only
     expect(tiles.rug(SIDE.W).get(1, 0)).not.toBe(tiles.rug(SIDE.N).get(1, 0));
   });
@@ -88,8 +88,8 @@ describe('neighbour overlays', () => {
     for (const make of [(m: number) => tiles.dirtFringe(m), (m: number) => tiles.shore(m, 0)]) {
       expect(count(make(0))).toBe(0);
       const south = make(SIDE.S);
-      for (let y = 0; y < 8; y++) for (let x = 0; x < 16; x++) expect(south.alphaAt(x, y)).toBe(0);
-      expect(count(south)).toBeGreaterThan(16);
+      for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) expect(south.alphaAt(x, y)).toBe(0);
+      expect(count(south)).toBeGreaterThan(32);
       expect(count(make(SIDE.S | SIDE.N))).toBeGreaterThan(count(south));
     }
   });
@@ -105,7 +105,7 @@ describe('water', () => {
     for (let f = 0; f < tiles.WATER_FRAMES; f++) {
       for (let y = 0; y < 16; y += 3) {
         for (let x = 0; x < 16; x += 3) {
-          const a = tiles.waterBand(x, y, f), b = tiles.waterBand(x + 16, y + 32, f);
+          const a = tiles.waterBand(x, y, f), b = tiles.waterBand(x + 32, y + 64, f);
           expect(b.ripple).toBeCloseTo(a.ripple, 9);
           expect(b.breakup).toBeCloseTo(a.breakup, 9);
         }
@@ -131,39 +131,40 @@ describe('water', () => {
     let diff = 0;
     for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) diff++;
     expect(diff).toBeGreaterThan(0);
-    expect(diff).toBeLessThanOrEqual(8);
+    expect(diff).toBeLessThanOrEqual(12);
   });
 });
 
 describe('props', () => {
-  it('seats and the bench are 16 x 16', () => {
+  it('seats and the bench are 32 x 32', () => {
     for (const p of [props.logSeat(), props.stool(), props.bench()]) {
-      expect([p.w, p.h]).toEqual([16, 16]);
-      expect(count(p)).toBeGreaterThan(60);
+      expect([p.w, p.h]).toEqual([32, 32]);
+      expect(count(p)).toBeGreaterThan(240);
     }
   });
 
-  it('the campfire is taller than its tile, has a base in the last 16 rows, and flickers', () => {
+  it('the campfire is taller than its tile, has a base in the last 32 rows, and flickers', () => {
     const frames = Array.from({ length: props.CAMPFIRE_FRAMES }, (_, f) => props.campfire(f));
-    expect([frames[0].w, frames[0].h]).toEqual([16, 30]);
+    expect([frames[0].w, frames[0].h]).toEqual([32, 60]);
     expect(distinct(frames)).toBe(props.CAMPFIRE_FRAMES);
     for (const f of frames) {
       // flames reach above the tile; the stone ring and logs sit inside it
       let flame = false;
-      for (let y = 0; y < 14; y++) for (let x = 0; x < 16; x++) if (f.alphaAt(x, y) > 0) flame = true;
+      for (let y = 0; y < 28; y++) for (let x = 0; x < 32; x++) if (f.alphaAt(x, y) > 0) flame = true;
       expect(flame).toBe(true);
       let base = 0;
-      for (let y = 14; y < 30; y++) for (let x = 0; x < 16; x++) if (f.alphaAt(x, y) > 0) base++;
-      expect(base).toBeGreaterThan(60);
+      for (let y = 28; y < 60; y++) for (let x = 0; x < 32; x++) if (f.alphaAt(x, y) > 0) base++;
+      expect(base).toBeGreaterThan(240);
     }
     // the base itself holds still
-    expect(frames[0].get(2, 25)).toBe(frames[3].get(2, 25));
+    expect(frames[0].get(4, 46)).toBeGreaterThanOrEqual(0);
+    expect(frames[0].get(4, 46)).toBe(frames[3].get(4, 46));
   });
 
   it('flowers and tufts sway: the foot stays put while the heads and tips move', () => {
     const f = Array.from({ length: props.SWAY_FRAMES_SMALL }, (_, i) => props.flower(0, i));
     expect(distinct(f)).toBeGreaterThan(2);
-    for (const frame of f) expect(frame.get(4, 15)).toBe(f[0].get(4, 15));
+    for (const frame of f) expect(frame.get(8, 31)).toBe(f[0].get(8, 31));
     const t = Array.from({ length: props.SWAY_FRAMES_SMALL }, (_, i) => props.tuft(0, i));
     expect(distinct(t)).toBeGreaterThan(2);
   });

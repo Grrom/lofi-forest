@@ -239,7 +239,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
     } else if (type === 'landmark') {
       const id = String(getPropValue(obj.properties, 'id') || obj.name);
       const label = String(getPropValue(obj.properties, 'label') || id);
-      const radius = Number(getPropValue(obj.properties, 'radius') || 48);
+      const radius = Number(getPropValue(obj.properties, 'radius') || TILE_SIZE * 3);
       landmarks.push({
         id,
         label,
@@ -448,15 +448,15 @@ export interface TiledMapRenderer {
 
 /** Contact shadows by tile: radii, and the centre's height within the tile. */
 const SHADOWS: Partial<Record<number, { rx: number; ry: number; y: number }>> = {
-  [GID.TREE_TRUNK]: { rx: 7, ry: 2, y: 13 },
-  [GID.LOG_SEAT]: { rx: 7, ry: 2, y: 13 },
-  [GID.STOOL]: { rx: 6, ry: 2, y: 14 },
-  [GID.BENCH]: { rx: 7, ry: 2, y: 14 },
-  [GID.CAMPFIRE]: { rx: 9, ry: 4, y: 12 },
+  [GID.TREE_TRUNK]: { rx: 18, ry: 6, y: 25 },
+  [GID.LOG_SEAT]: { rx: 14, ry: 5, y: 26 },
+  [GID.STOOL]: { rx: 12, ry: 4, y: 28 },
+  [GID.BENCH]: { rx: 15, ry: 4, y: 28 },
+  [GID.CAMPFIRE]: { rx: 17, ry: 8, y: 24 },
 };
 
 /** How far a canopy's foliage reaches down over the top of its trunk, in px. */
-const CANOPY_OVERLAP: Record<TreeVariant, number> = { oak: 4, pine: 6, birch: 3 };
+const CANOPY_OVERLAP: Record<TreeVariant, number> = { oak: 8, pine: 12, birch: 6 };
 
 function prefersReducedMotion(): boolean {
   try {

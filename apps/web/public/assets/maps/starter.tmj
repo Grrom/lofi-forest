@@ -2,8 +2,8 @@
   "compressionlevel": -1,
   "width": 128,
   "height": 64,
-  "tilewidth": 16,
-  "tileheight": 16,
+  "tilewidth": 32,
+  "tileheight": 32,
   "infinite": false,
   "orientation": "orthogonal",
   "renderorder": "right-down",
@@ -14,13 +14,13 @@
     {
       "firstgid": 1,
       "name": "tileset_forest",
-      "tilewidth": 16,
-      "tileheight": 16,
+      "tilewidth": 32,
+      "tileheight": 32,
       "tilecount": 64,
       "columns": 8,
       "image": "/assets/sprites/tileset_forest.png",
-      "imagewidth": 128,
-      "imageheight": 128
+      "imagewidth": 256,
+      "imageheight": 256
     }
   ],
   "layers": [
@@ -41058,20 +41058,20 @@
           "id": 1,
           "name": "spawn",
           "type": "spawn",
-          "x": 928,
-          "y": 512,
-          "width": 16,
-          "height": 16,
+          "x": 1856,
+          "y": 1024,
+          "width": 32,
+          "height": 32,
           "visible": true
         },
         {
           "id": 10,
           "name": "seat_log_north",
           "type": "seat",
-          "x": 960,
-          "y": 480,
-          "width": 16,
-          "height": 16,
+          "x": 1920,
+          "y": 960,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "seatKind",
@@ -41084,10 +41084,10 @@
           "id": 11,
           "name": "seat_log_south",
           "type": "seat",
-          "x": 960,
-          "y": 544,
-          "width": 16,
-          "height": 16,
+          "x": 1920,
+          "y": 1088,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "seatKind",
@@ -41100,10 +41100,10 @@
           "id": 12,
           "name": "seat_log_east",
           "type": "seat",
-          "x": 992,
-          "y": 512,
-          "width": 16,
-          "height": 16,
+          "x": 1984,
+          "y": 1024,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "seatKind",
@@ -41116,10 +41116,10 @@
           "id": 13,
           "name": "seat_log_west",
           "type": "seat",
-          "x": 896,
-          "y": 512,
-          "width": 16,
-          "height": 16,
+          "x": 1792,
+          "y": 1024,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "seatKind",
@@ -41132,10 +41132,10 @@
           "id": 14,
           "name": "seat_dock_bench",
           "type": "seat",
-          "x": 64,
-          "y": 496,
-          "width": 16,
-          "height": 16,
+          "x": 128,
+          "y": 992,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "seatKind",
@@ -41148,10 +41148,10 @@
           "id": 15,
           "name": "seat_pub_stool_1",
           "type": "seat",
-          "x": 1808,
-          "y": 336,
-          "width": 16,
-          "height": 16,
+          "x": 3616,
+          "y": 672,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "seatKind",
@@ -41164,10 +41164,10 @@
           "id": 16,
           "name": "seat_pub_stool_2",
           "type": "seat",
-          "x": 1840,
-          "y": 336,
-          "width": 16,
-          "height": 16,
+          "x": 3680,
+          "y": 672,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "seatKind",
@@ -41180,10 +41180,10 @@
           "id": 17,
           "name": "seat_pub_stool_3",
           "type": "seat",
-          "x": 1872,
-          "y": 336,
-          "width": 16,
-          "height": 16,
+          "x": 3744,
+          "y": 672,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "seatKind",
@@ -41196,10 +41196,10 @@
           "id": 18,
           "name": "seat_pub_stool_4",
           "type": "seat",
-          "x": 1904,
-          "y": 336,
-          "width": 16,
-          "height": 16,
+          "x": 3808,
+          "y": 672,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "seatKind",
@@ -41212,10 +41212,10 @@
           "id": 20,
           "name": "landmark_forest_clearing",
           "type": "landmark",
-          "x": 960,
-          "y": 512,
-          "width": 16,
-          "height": 16,
+          "x": 1920,
+          "y": 1024,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "id",
@@ -41230,7 +41230,7 @@
             {
               "name": "radius",
               "type": "float",
-              "value": 64
+              "value": 128
             }
           ]
         },
@@ -41238,10 +41238,10 @@
           "id": 21,
           "name": "landmark_lakeside_dock",
           "type": "landmark",
-          "x": 64,
-          "y": 512,
-          "width": 16,
-          "height": 16,
+          "x": 128,
+          "y": 1024,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "id",
@@ -41256,7 +41256,7 @@
             {
               "name": "radius",
               "type": "float",
-              "value": 48
+              "value": 96
             }
           ]
         },
@@ -41264,10 +41264,10 @@
           "id": 22,
           "name": "landmark_cozy_pub",
           "type": "landmark",
-          "x": 1840,
-          "y": 272,
-          "width": 16,
-          "height": 16,
+          "x": 3680,
+          "y": 544,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "id",
@@ -41282,7 +41282,7 @@
             {
               "name": "radius",
               "type": "float",
-              "value": 64
+              "value": 128
             }
           ]
         },
@@ -41292,8 +41292,8 @@
           "type": "zone_trigger",
           "x": 0,
           "y": 0,
-          "width": 448,
-          "height": 1024,
+          "width": 896,
+          "height": 2048,
           "properties": [
             {
               "name": "zone",
@@ -41306,10 +41306,10 @@
           "id": 31,
           "name": "zone_trigger_forest",
           "type": "zone_trigger",
-          "x": 448,
+          "x": 896,
           "y": 0,
-          "width": 1152,
-          "height": 1024,
+          "width": 2304,
+          "height": 2048,
           "properties": [
             {
               "name": "zone",
@@ -41322,10 +41322,10 @@
           "id": 32,
           "name": "zone_trigger_pub",
           "type": "zone_trigger",
-          "x": 1600,
+          "x": 3200,
           "y": 0,
-          "width": 448,
-          "height": 1024,
+          "width": 896,
+          "height": 2048,
           "properties": [
             {
               "name": "zone",
@@ -41338,28 +41338,28 @@
           "id": 40,
           "name": "campfire_clearing",
           "type": "campfire",
-          "x": 960,
-          "y": 512,
-          "width": 16,
-          "height": 16
+          "x": 1920,
+          "y": 1024,
+          "width": 32,
+          "height": 32
         },
         {
           "id": 41,
           "name": "campfire_pub_fireplace",
           "type": "campfire",
-          "x": 1952,
-          "y": 160,
-          "width": 16,
-          "height": 16
+          "x": 3904,
+          "y": 320,
+          "width": 32,
+          "height": 32
         },
         {
           "id": 50,
           "name": "door_pub_exterior",
           "type": "door",
-          "x": 1840,
-          "y": 464,
-          "width": 16,
-          "height": 16,
+          "x": 3680,
+          "y": 928,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "doorId",
@@ -41377,10 +41377,10 @@
           "id": 51,
           "name": "door_pub_interior",
           "type": "door",
-          "x": 1840,
-          "y": 432,
-          "width": 16,
-          "height": 16,
+          "x": 3680,
+          "y": 864,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "doorId",
@@ -41398,10 +41398,10 @@
           "id": 60,
           "name": "camera_focus_forest",
           "type": "camera_focus",
-          "x": 960,
-          "y": 512,
-          "width": 16,
-          "height": 16,
+          "x": 1920,
+          "y": 1024,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "zone",
@@ -41414,10 +41414,10 @@
           "id": 61,
           "name": "camera_focus_lake",
           "type": "camera_focus",
-          "x": 128,
-          "y": 512,
-          "width": 16,
-          "height": 16,
+          "x": 256,
+          "y": 1024,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "zone",
@@ -41430,10 +41430,10 @@
           "id": 62,
           "name": "camera_focus_pub",
           "type": "camera_focus",
-          "x": 1840,
-          "y": 272,
-          "width": 16,
-          "height": 16,
+          "x": 3680,
+          "y": 544,
+          "width": 32,
+          "height": 32,
           "properties": [
             {
               "name": "zone",

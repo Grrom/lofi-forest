@@ -107,7 +107,7 @@ export function sample(action: PlayerAction, tMs: number): AnimationSample {
       const phase = (tMs % 2000) / 2000;
       const breath = 0.02 * Math.sin(phase * 2 * Math.PI);
       return {
-        offsetY: 1,
+        offsetY: 2,
         scaleX: 1.08 - breath,
         scaleY: 0.92 + breath,
         rotation: 0,
@@ -130,7 +130,7 @@ export function sample(action: PlayerAction, tMs: number): AnimationSample {
       if (cycle < 700) {
         // Airborne bounce arc
         const p = cycle / 700;
-        const jumpH = Math.sin(p * Math.PI) * 10;
+        const jumpH = Math.sin(p * Math.PI) * 20;
         return {
           offsetY: -jumpH,
           scaleX: 0.95,

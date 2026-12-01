@@ -436,12 +436,12 @@ describe('Additional protocol and P2P validator tests', () => {
   });
 
   it('verifies all expected constants', () => {
-    expect(TILE_SIZE).toBe(16);
+    expect(TILE_SIZE).toBe(32);
     expect(MAP_WIDTH_TILES).toBe(128);
     expect(MAP_HEIGHT_TILES).toBe(64);
-    expect(WORLD_WIDTH_PX).toBe(2048);
-    expect(WORLD_HEIGHT_PX).toBe(1024);
-    expect(PLAYER_SPEED_PX_S).toBe(80);
+    expect(WORLD_WIDTH_PX).toBe(4096);
+    expect(WORLD_HEIGHT_PX).toBe(2048);
+    expect(PLAYER_SPEED_PX_S).toBe(160);
     expect(NET_SEND_HZ).toBe(10);
     expect(NET_HEARTBEAT_MS).toBe(2000);
     expect(MAX_NAME_LEN).toBe(16);
@@ -449,7 +449,7 @@ describe('Additional protocol and P2P validator tests', () => {
     expect(P2P_MAX_PEERS).toBe(10);
     expect(EMOTE_HOLD_MS).toBe(3500);
     expect(AFK_MS).toBe(300000);
-    expect(TELEPORT_SNAP_PX).toBe(128);
+    expect(TELEPORT_SNAP_PX).toBe(256);
     expect(INTERP_DELAY_MS).toBe(140);
     expect(PUBLIC_ROOM_CODE).toBe('public');
     expect(EMOTE_IDS).toEqual([

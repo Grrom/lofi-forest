@@ -173,20 +173,15 @@ describe('AssetLoader and Placeholders', () => {
       const tex = getPlaceholderTexture(key);
       expect(tex).toBeDefined();
       expect(tex).toBeInstanceOf(Texture);
-      if (key === 'tree_canopy') {
-        expect(tex.width).toBe(32);
-        expect(tex.height).toBe(32);
-      } else {
-        expect(tex.width).toBe(16);
-        expect(tex.height).toBe(16);
-      }
+      expect(tex.width).toBe(32);
+      expect(tex.height).toBe(32);
     }
 
     // Character base
     const charBase = getPlaceholderTexture('char_base');
     expect(charBase).toBeDefined();
-    expect(charBase.width).toBe(16);
-    expect(charBase.height).toBe(16);
+    expect(charBase.width).toBe(64);
+    expect(charBase.height).toBe(64);
 
     // Status icons (book, coffee cup)
     const book = getPlaceholderTexture('book');

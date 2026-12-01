@@ -14,7 +14,7 @@ Read this whole file before adding or changing art. The workflow section is the 
 
 ## 1. The workflow (do this every time)
 
-Pixel art is judged with eyes, not tests. A test can tell you a tile is 16 x 16 and opaque; only looking tells you it
+Pixel art is judged with eyes, not tests. A test can tell you a tile is 32 x 32 and opaque; only looking tells you it
 looks like water.
 
 1. **Write the painter** (a pure function returning a `Pix`; see section 3).
@@ -87,7 +87,7 @@ A **ramp** is four tones, lit to dark. Flat shading with 3 to 4 tones per materi
 - **Tones, not gradients.** 3 to 4 flat tones per material. Shade colours lean warm-dark (`rampOf` mixes toward
   `0x1e1028`), never grey.
 - **A dark outline** on things that stand on the ground (props, characters, trees, icons). Ground tiles have none.
-- **Tiles are 16 x 16**, the map's `TILE_SIZE`. Things taller than a tile (trees, campfire) are separate sprites.
+- **Tiles are 32 x 32**, the map's `TILE_SIZE`. Things taller than a tile (trees, campfire) are separate sprites.
 - **Palette**: only the shared palette (`art/palette.ts`, which mirrors `ART_PALETTE`; see `art-style.md` Section 4).
   No new hex values and no `mix()` in painters; `artPalette.test.ts` enforces it.
 - **Deterministic**: variation comes from `hash3(x, y, seed)`. Same inputs, same pixels, always.
@@ -103,7 +103,7 @@ A **ramp** is four tones, lit to dark. Flat shading with 3 to 4 tones per materi
 ### 4.1 A new static tile
 
 1. Add `export function mossyRock(variant = 0): Pix` to `tiles.ts` (or `props.ts` if it stands on the ground). Fill all
-   256 pixels for a ground tile; leave transparent pixels for props and give them a contact shadow in `SHADOWS` (`tiled.ts`), never in the sprite.
+   1024 pixels for a ground tile; leave transparent pixels for props and give them a contact shadow in `SHADOWS` (`tiled.ts`), never in the sprite.
 2. Give variants a `*_VARIANTS` constant if neighbours shouldn't look identical, and use `hash3(x, y, seed)` to choose.
 3. Add `mossyRock: () => textureOf('mossyRock', () => tiles.mossyRock())` to `art` in `artTextures.ts`.
 4. Add a GID in `starterMapData.ts` (`GID`) and the id in `placeholders.ts` (`TILE_FACTORIES` and the `tileKeys` array,
@@ -115,7 +115,7 @@ A **ramp** is four tones, lit to dark. Flat shading with 3 to 4 tones per materi
 
 - Painter signature `(variant, frame)`. Pick `FRAMES` and `FRAME_MS` constants in the art file (water: 8 frames x 220 ms).
 - **Make motion continuous across tiles.** If the pattern is a function of tile-local coordinates, make it **periodic**
-  over the tile (`sin(2π(x/16 + ...))`) and over the frame loop (`frame / FRAMES`), so tiles join up and the loop closes.
+  over the tile (`sin(2π(x/32 + ...))`) and over the frame loop (`frame / FRAMES`), so tiles join up and the loop closes.
   See `waterBand`. Test both properties.
 - Randomness (sparkles) goes in a separate pass keyed by `variant`, so a lake isn't a repeating stamp.
 - Register the sprites in `WorldArt` (see `water` / `shores`) and advance them in `WorldArt.update(nowMs)` using
@@ -137,9 +137,9 @@ Paint each side with a small helper `put(side, i, depth, colour)` so one loop se
 
 ### 4.4 A prop taller than its tile (campfire-style)
 
-Make the canvas taller (`CAMPFIRE_H = 30`), keep the base in the bottom 16 rows, and place the sprite at
+Make the canvas taller (`CAMPFIRE_H = 60`), keep the base in the bottom 32 rows, and place the sprite at
 `y + 1 - H / tileHeight` with `footY = (y + 1) * tileHeight`. Entities sort by `footY`, so players pass in front of and
-behind it correctly. For a placeholder that must stay 16 x 16 use `.crop(...)` (see `art.campfireTile`).
+behind it correctly. For a placeholder that must stay 32 x 32 use `.crop(...)` (see `art.campfireTile`).
 
 ### 4.5 Swaying plants (flowers, tufts)
 
@@ -184,7 +184,7 @@ be, rendered through a depth buffer into flat tones with an outline.
 - **Colours**: `look.ts` `lookFor(colourHex, hatId)`. The shirt follows the outfit colour.
 - Frames are cached by `colour | hat | action | view | frame` in `characterTextures.ts`. Rendering one frame costs about
   0.1 ms.
-- Size is `RIG_SCALE` (about 22 px tall). All frames share one box with the feet at `(FEET_X, FEET_Y)` so frames swap
+- Size is `RIG_SCALE` (about 45 px tall). All frames share one box with the feet at `(FEET_X, FEET_Y)` so frames swap
   without jitter.
 
 ---
@@ -193,8 +193,8 @@ be, rendered through a depth buffer into flat tones with an outline.
 
 - [ ] Painter is pure and exported.
 - [ ] Texture cache entry (`art.*` in `artTextures.ts`, or the tree/character cache).
-- [ ] Still fallback in `placeholders.ts` where an id exists (sizes are pinned by `AssetLoader.test.ts`: tiles, hats,
-      emotes and status icons are 16 x 16).
+- [ ] Still fallback in `placeholders.ts` where an id exists (sizes are pinned by `AssetLoader.test.ts`: tiles are 32 x 32;
+      hat overlays, emotes and status icons are 16 x 16).
 - [ ] The renderer chooses it (`WorldArt.tile`, `tiled.ts`, `PlayerAvatar`, `EmoteBubble`).
 - [ ] Animation advances from wall-clock time passed in (`update(nowMs)`), only reassigning a texture when the frame
       actually changed.

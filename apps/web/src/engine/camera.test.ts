@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { pickZoom, Camera } from './camera';
+import { pickZoom, snapZoom, Camera } from './camera';
 import { StorageManager } from '../systems/StorageManager';
 import { WORLD_WIDTH_PX, WORLD_HEIGHT_PX } from '@lofi/shared';
 
@@ -16,18 +16,26 @@ describe('Camera & pickZoom', () => {
     expect(cam.zoomSetting).toBe('auto');
   });
 
-  // Acceptance criterion:
-  // Tests for pickZoom: 390×844 → 2, 1280×720 → 3, 2560×1440 → 4.
-  it('Tests for pickZoom: 390×844 → 2, 1280×720 → 3, 2560×1440 → 4', () => {
-    expect(pickZoom(390, 844)).toBe(2);
-    expect(pickZoom(1280, 720)).toBe(3);
+  it('pickZoom integer-scales the 640×360 virtual viewport', () => {
+    expect(pickZoom(390, 844)).toBe(1);
+    expect(pickZoom(1280, 720)).toBe(2);
+    expect(pickZoom(1920, 1080)).toBe(3);
     expect(pickZoom(2560, 1440)).toBe(4);
+    expect(pickZoom(3840, 2160)).toBe(6);
+  });
+
+  it('pickZoom keeps a whole number of device pixels per art pixel', () => {
+    for (const dpr of [1, 1.25, 1.5, 2, 3]) {
+      const deviceScale = pickZoom(1366, 768, dpr) * dpr;
+      expect(deviceScale).toBeCloseTo(Math.round(deviceScale), 10);
+      expect(snapZoom(3, dpr) * dpr).toBeCloseTo(Math.round(3 * dpr), 10);
+    }
   });
 
   it('StorageManager zoom pref overrides auto zoom and cycles auto/2/3/4', () => {
     const cam = new Camera();
-    cam.updateViewport(1280, 720); // In auto, 1280x720 gives zoom 3
-    expect(cam.zoom).toBe(3);
+    cam.updateViewport(1280, 720); // In auto, 1280x720 gives zoom 2
+    expect(cam.zoom).toBe(2);
     expect(cam.zoomSetting).toBe('auto');
 
     // Cycle to 2
@@ -48,7 +56,7 @@ describe('Camera & pickZoom', () => {
     // Cycle back to auto
     expect(cam.cycleZoom()).toBe('auto');
     expect(cam.zoomSetting).toBe('auto');
-    expect(cam.zoom).toBe(3); // Auto picks 3 for 1280x720
+    expect(cam.zoom).toBe(2); // Auto picks 2 for 1280x720
     expect(StorageManager.get().zoom).toBe('auto');
   });
 

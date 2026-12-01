@@ -339,7 +339,7 @@ export function generateStarterMap(): TiledMapJson {
       properties: [
         { name: 'id', type: 'string', value: 'forest_clearing' },
         { name: 'label', type: 'string', value: 'Forest Clearing' },
-        { name: 'radius', type: 'float', value: 64 },
+        { name: 'radius', type: 'float', value: 128 },
       ],
     },
     {
@@ -353,7 +353,7 @@ export function generateStarterMap(): TiledMapJson {
       properties: [
         { name: 'id', type: 'string', value: 'lakeside_dock' },
         { name: 'label', type: 'string', value: 'Lakeside Dock' },
-        { name: 'radius', type: 'float', value: 48 },
+        { name: 'radius', type: 'float', value: 96 },
       ],
     },
     {
@@ -367,7 +367,7 @@ export function generateStarterMap(): TiledMapJson {
       properties: [
         { name: 'id', type: 'string', value: 'cozy_pub' },
         { name: 'label', type: 'string', value: 'Cozy Pub' },
-        { name: 'radius', type: 'float', value: 64 },
+        { name: 'radius', type: 'float', value: 128 },
       ],
     },
 
@@ -505,8 +505,8 @@ export function generateStarterMap(): TiledMapJson {
         tilecount: 64,
         columns: 8,
         image: '/assets/sprites/tileset_forest.png',
-        imagewidth: 128,
-        imageheight: 128,
+        imagewidth: 8 * TILE_SIZE,
+        imageheight: 8 * TILE_SIZE,
       },
     ],
     layers: [
