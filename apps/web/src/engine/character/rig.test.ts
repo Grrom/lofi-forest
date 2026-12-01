@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { PlayerAction } from '@lofi/shared';
 import { renderPose } from './rig';
 import { CLIPS, RIG_VIEWS, frameAt, mirrorOf, poseFor, viewOf } from './poses';
-import { lookFor, parseHex, rampOf } from './look';
+import { lookFor, parseHex, resolveShirt } from './look';
 import { FEET_X, FEET_Y, FRAME_W, RIG_SCALE } from './characterTextures';
 
 const look = lookFor('#4a90e2');
@@ -109,12 +109,10 @@ describe('character look', () => {
     expect(lookFor('nope').shirt).toEqual(lookFor(undefined).shirt);
   });
 
-  it('a ramp runs from light to dark around the base colour', () => {
-    const lum = (c: number) => ((c >> 16) & 255) + ((c >> 8) & 255) + (c & 255);
-    const r = rampOf(0x4a90e2);
-    expect(r[1]).toBe(0x4a90e2);
-    expect(lum(r[0])).toBeGreaterThan(lum(r[1]));
-    expect(lum(r[2])).toBeLessThan(lum(r[1]));
-    expect(lum(r[3])).toBeLessThan(lum(r[2]));
+  it('maps wardrobe colours, old and new, onto palette shirts', () => {
+    expect(resolveShirt('#6b8e78')).toBe('sage');
+    expect(resolveShirt('#c2410c')).toBe('rust');
+    expect(resolveShirt('#23232b')).toBe('default');
+    expect(resolveShirt(undefined)).toBe('default');
   });
 });

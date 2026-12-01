@@ -2,18 +2,20 @@
 // tiles (flat tones, light from the top left, a dark outline), and the living ones move: flowers and tufts sway, the fire
 // flickers and throws sparks. Pure: no Pixi.
 
-import { Pix, hash3, mix, type Rgb } from './pix';
+import { PAL, SHADOW, SHADOW_ALPHA } from './palette';
+import { Pix, hash3, type Rgb } from './pix';
 
-const G = { sprout: 0x7bc662, light: 0x569e46, mid: 0x3e7d34, base: 0x2d5a27, dark: 0x1e3f20 };
-const B = { pale: 0xb58351, light: 0x8c6239, mid: 0x6e4c27, base: 0x4a3319, dark: 0x342311, darkest: 0x211509 };
-const S = { dark: 0x2d2d32, mid: 0x4b4b52, light: 0x787882, pale: 0xa3a3ad };
+const { grass: GR, wood: WD, pubWood: PW, stone: ST, water: WA, brick: BR, swatch: SW, light: LT, outline: OL } = PAL;
+const G = { sprout: GR.highlight, light: GR.highlight, mid: GR.shadow, dark: GR.deep };
+const B = { pale: WD.highlight, light: WD.mid, mid: WD.mid, base: WD.shadow, dark: WD.deep, darkest: WD.deep };
+const S = { dark: ST.deep, mid: ST.shadow, light: ST.mid, pale: ST.highlight };
 
 /** A soft ellipse of shadow on the ground. */
-function shadow(p: Pix, cx: number, cy: number, rx: number, ry: number, a = 60) {
+function shadow(p: Pix, cx: number, cy: number, rx: number, ry: number) {
   for (let y = Math.floor(cy - ry); y <= Math.ceil(cy + ry); y++) {
     for (let x = Math.floor(cx - rx); x <= Math.ceil(cx + rx); x++) {
       const dx = (x - cx) / rx, dy = (y - cy) / ry;
-      if (dx * dx + dy * dy <= 1) p.blend(x, y, 0x000000, a);
+      if (dx * dx + dy * dy <= 1) p.set(x, y, SHADOW, SHADOW_ALPHA);
     }
   }
 }
@@ -40,8 +42,7 @@ export function logSeat(): Pix {
       let c: Rgb = B.pale;
       if (d > 0.88) c = B.light; // the rim
       else if (Math.abs(d - 0.6) < 0.09 || Math.abs(d - 0.32) < 0.09) c = B.light;
-      else if (d < 0.14) c = B.mid;
-      else if (dx + dy < -0.55) c = mix(B.pale, 0xfff4e0, 0.3);
+      else if (d < 0.14) c = B.base;
       p.set(x, y, c);
     }
   }
@@ -56,7 +57,7 @@ export function stool(): Pix {
     for (let y = 8; y <= 8 + h; y++) p.set(lx, y, B.base).set(lx + 1, y, B.dark);
     p.set(lx, 8, B.mid);
   }
-  p.ball(8, 6.5, 6, 3.2, [0xa87a4c, B.light, B.mid, B.base]);
+  p.ball(8, 6.5, 6, 3.2, [PW.highlight, PW.highlight, PW.mid, PW.shadow]);
   p.hline(3, 8, 10, B.base);
   return p.outline(B.darkest);
 }
@@ -83,11 +84,11 @@ export const SWAY_FRAME_MS_SMALL = 260;
 export const FLOWER_KINDS = 5;
 
 const PETALS: [Rgb, Rgb][] = [
-  [0xf26a78, 0xd93848], // red
-  [0xffe27a, 0xf7b731], // yellow
-  [0x8fb4ff, 0x5b8def], // blue
-  [0xf8b8d0, 0xf08ab0], // pink
-  [0xffffff, 0xe8dcc0], // white
+  [BR.highlight, SW.rust], // red
+  [LT.inner, SW.mustard], // yellow
+  [WA.shimmer, WA.shallow], // blue
+  [BR.highlight, SW.berry], // berry
+  [SW.cream, ST.highlight], // white
 ];
 
 /** Three flowers on one tile; the heads sway more than the stems. `kind` picks the colour. */
@@ -112,7 +113,7 @@ export function flower(kind: number, frame: number): Pix {
     const hx = s.x + dx, hy = s.top;
     if (s.big) {
       p.set(hx - 1, hy, base).set(hx + 1, hy, base).set(hx, hy - 1, light).set(hx, hy + 1, base);
-      p.set(hx, hy, kind === 1 ? 0xc2410c : 0xf7b731);
+      p.set(hx, hy, kind === 1 ? BR.mid : SW.mustard);
     } else {
       p.set(hx, hy, base).set(hx, hy - 1, light).set(hx + 1, hy, base);
     }
@@ -156,7 +157,7 @@ export function campfire(frame: number): Pix {
   const a = (Math.PI * 2 * frame) / CAMPFIRE_FRAMES;
   const cx = 8, cy = 23;
 
-  shadow(p, cx, cy + 3, 9, 4, 70);
+  shadow(p, cx, cy + 3, 9, 4);
 
   // stones around the fire
   const stones = 10;
@@ -167,7 +168,7 @@ export function campfire(frame: number): Pix {
     p.set(sx - 1, sy, ramp[0]).set(sx, sy, ramp[1]).set(sx + 1, sy, ramp[1]).set(sx - 1, sy + 1, ramp[1]).set(sx, sy + 1, ramp[2]).set(sx + 1, sy + 1, ramp[2]);
   }
   // the bed of ash
-  p.ball(cx, cy, 5, 2.6, [0x4a3f36, 0x372e27, 0x2a2118, 0x1c150f]);
+  p.ball(cx, cy, 5, 2.6, [WD.shadow, PW.deep, WD.deep, OL.character]);
 
   // two logs crossed over the bed
   const log = (x0: number, y0: number, x1: number, y1: number) => {
@@ -180,7 +181,7 @@ export function campfire(frame: number): Pix {
   // embers pulsing on the logs
   for (let k = 0; k < 6; k++) {
     const ex = 5 + Math.floor(hash3(k, 1, 940) * 7), ey = cy - 1 + Math.floor(hash3(k, 2, 940) * 3);
-    if (p.get(ex, ey) >= 0) p.set(ex, ey, hash3(frame, k, 941) < 0.5 ? 0xff9800 : 0xc2410c);
+    if (p.get(ex, ey) >= 0) p.set(ex, ey, hash3(frame, k, 941) < 0.5 ? LT.outer : LT.ember);
   }
 
   // the fire: tongues, tallest in the middle, each flickering on its own beat
@@ -203,10 +204,10 @@ export function campfire(frame: number): Pix {
         const u = Math.abs(x - (cx + t.dx + wob)) / half;
         if (u > 1) continue;
         let c: Rgb;
-        if (u < 0.32 && k < 0.5) c = k < 0.2 ? 0xfffaeb : 0xfff1b0;
-        else if (u < 0.62 && k < 0.78) c = 0xffcc66;
-        else if (k > 0.86 || u > 0.86) c = 0xea580c;
-        else c = 0xff9800;
+        if (u < 0.32 && k < 0.5) c = LT.core;
+        else if (u < 0.62 && k < 0.78) c = LT.inner;
+        else if (k > 0.86 || u > 0.86) c = LT.ember;
+        else c = LT.outer;
         p.set(x, y, c);
       }
     }
@@ -215,7 +216,7 @@ export function campfire(frame: number): Pix {
   for (let k = 0; k < 4; k++) {
     const age = ((frame + k * 2) % CAMPFIRE_FRAMES) / CAMPFIRE_FRAMES;
     const sx = cx + Math.sin(k * 2.3 + age * 3.4) * 4.5, sy = baseY - 11 - age * 10;
-    p.blend(sx, sy, age < 0.5 ? 0xffe9a0 : 0xffb347, Math.round(255 * (1 - age * 0.9)));
+    p.set(sx, sy, age < 0.5 ? LT.inner : LT.ember);
   }
   return p;
 }

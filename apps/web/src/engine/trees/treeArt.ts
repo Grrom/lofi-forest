@@ -5,6 +5,8 @@
 //
 // Pure module: no Pixi imports, nothing random at draw time (every number comes from the tree's variant and shape).
 
+import { PAL, SHADOW, SHADOW_ALPHA } from '../art/palette';
+
 export type TreeVariant = 'oak' | 'pine' | 'birch';
 export const TREE_VARIANTS: readonly TreeVariant[] = ['oak', 'pine', 'birch'];
 /** Different silhouettes per variant, so a grove isn't a row of clones. */
@@ -37,24 +39,26 @@ interface Palette {
   barkInk: number;
 }
 
+const { foliage: FO, grass: GR, wood: WD, pubWood: PW, stone: ST, swatch: SW } = PAL;
+
 const PALETTES: Record<TreeVariant, Palette> = {
   oak: {
-    leaves: [0x8fd36a, 0x5fa64a, 0x3f7d36, 0x275a2a],
-    leafInk: 0x142a16,
-    bark: [0xb58351, 0x8c6239, 0x6e4c27, 0x4a3319],
-    barkInk: 0x211509,
+    leaves: [FO.highlight, FO.mid, FO.shadow, FO.deep],
+    leafInk: FO.deep,
+    bark: [WD.highlight, WD.mid, WD.shadow, WD.deep],
+    barkInk: WD.deep,
   },
   pine: {
-    leaves: [0x6cb87a, 0x469662, 0x2f7050, 0x1f4a3b],
-    leafInk: 0x0f2a20,
-    bark: [0xa8704a, 0x85553a, 0x663f2b, 0x472a1d],
-    barkInk: 0x23140d,
+    leaves: [SW.sage, GR.shadow, FO.shadow, FO.deep],
+    leafInk: FO.deep,
+    bark: [WD.mid, WD.shadow, PW.deep, WD.deep],
+    barkInk: WD.deep,
   },
   birch: {
-    leaves: [0xc4e374, 0x93c752, 0x69a040, 0x467532],
-    leafInk: 0x1d3a19,
-    bark: [0xf4f0e4, 0xd9d4c4, 0xb4ad9c, 0x7d7666],
-    barkInk: 0x2a2420,
+    leaves: [FO.highlight, GR.highlight, GR.mid, GR.shadow],
+    leafInk: FO.deep,
+    bark: [SW.cream, ST.highlight, ST.mid, ST.shadow],
+    barkInk: ST.deep,
   },
 };
 
@@ -301,7 +305,7 @@ export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
   for (let y = h - 4; y < h; y++) {
     for (let x = 0; x < w; x++) {
       const dx = (x - cx) / 7.2, dy = (y - (h - 2.5)) / 2.2;
-      if (dx * dx + dy * dy <= 1) put(rgba, w, x, y, 0x000000, 70);
+      if (dx * dx + dy * dy <= 1) put(rgba, w, x, y, SHADOW, SHADOW_ALPHA);
     }
   }
 

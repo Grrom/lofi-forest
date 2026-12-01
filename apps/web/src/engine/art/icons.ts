@@ -1,12 +1,17 @@
 // Hats (for bodies that aren't the rigged character), emotes and status icons: 16 x 16, a dark outline, light from the top
 // left. Emotes and the status icons move: each is a short set of frames with a sequence saying which to show when. Pure.
 
-import { Pix, mix, rampOf, type Rgb } from './pix';
+import { PAL } from './palette';
+import { Pix, type Ramp, type Rgb } from './pix';
 
-const B = { pale: 0xb58351, light: 0x8c6239, mid: 0x6e4c27, base: 0x4a3319, dark: 0x342311, darkest: 0x211509 };
-const G = { sprout: 0x7bc662, light: 0x569e46, mid: 0x3e7d34, base: 0x2d5a27, dark: 0x1e3f20 };
-const SKIN = 0xf5cd79;
-const CREAM = 0xfffaeb;
+const { wood: WD, pubWood: PW, foliage: FO, water: WA, stone: ST, brick: BR, swatch: SW, light: LT, skin: SK } = PAL;
+const B = { mid: PW.mid, base: PW.shadow, dark: PW.deep, darkest: PW.deep };
+const G = { light: FO.highlight, mid: FO.mid };
+const CREAM = SW.cream;
+const RUST: Ramp = [BR.highlight, SW.rust, BR.mid, BR.shadow];
+const BERRY: Ramp = [BR.highlight, SW.berry, BR.shadow, BR.deep];
+const SAGE: Ramp = [FO.highlight, SW.sage, FO.mid, FO.shadow];
+const MUSTARD: Ramp = [LT.inner, SW.mustard, WD.highlight, WD.mid];
 
 /** A little animation: frames, which to show in order, and how long each step lasts (wall-clock). */
 export interface IconSet {
@@ -24,41 +29,41 @@ export function iconFrameAt(set: IconSet, nowMs: number, phase = 0): number {
 // ---- hats (overlays on a 16 x 16 body whose head sits at x 4..11, y 2..8)
 export function hatBeanie(): Pix {
   const p = new Pix(16, 16);
-  const wool = rampOf(0xf2780c);
-  p.ball(7.5, 5.6, 4.6, 4.6, wool, (x, y, tone) => (y < 6 && (x + y) % 4 === 0 && tone > 0 && tone < 3 ? mix(wool[tone], wool[0], 0.35) : null));
+  const wool = RUST;
+  p.ball(7.5, 5.6, 4.6, 4.6, wool, (x, y, tone) => (y < 6 && (x + y) % 4 === 0 && tone > 0 && tone < 3 ? wool[0] : null));
   p.erase(0, 6, 16, 10);
   // the folded cuff, ribbed
-  for (let y = 5; y <= 6; y++) for (let x = 3; x <= 12; x++) p.set(x, y, x % 2 === 0 ? 0xc2410c : 0xa8350a);
-  p.hline(3, 5, 10, 0xe0560f);
+  for (let y = 5; y <= 6; y++) for (let x = 3; x <= 12; x++) p.set(x, y, x % 2 === 0 ? BR.mid : BR.shadow);
+  p.hline(3, 5, 10, SW.rust);
   // pom-pom
-  p.ball(7.5, 1.6, 1.9, 1.9, [0xffffff, CREAM, 0xe8dcc0, 0xc9bda0]);
-  return p.outline(0x4a1d08);
+  p.ball(7.5, 1.6, 1.9, 1.9, [CREAM, CREAM, ST.highlight, ST.mid]);
+  return p.outline(BR.deep);
 }
 
 export function hatCap(): Pix {
   const p = new Pix(16, 16);
-  const cloth = rampOf(0x2e7d46);
+  const cloth = SAGE;
   p.ball(7.5, 5.8, 4.4, 3.9, cloth);
   p.erase(0, 6, 16, 10);
-  p.set(7, 2, 0x8fd36a).set(8, 2, 0x8fd36a); // the button
+  p.set(7, 2, FO.highlight).set(8, 2, FO.highlight); // the button
   p.hline(3, 5, 10, cloth[2]);
   // the visor, out to the right
   for (let x = 9; x <= 14; x++) p.set(x, 5, cloth[1]).set(x, 6, x > 12 ? cloth[3] : cloth[2]);
   p.hline(3, 6, 6, cloth[3]);
-  return p.outline(0x0f2a1a);
+  return p.outline(FO.deep);
 }
 
 export function hatFlower(): Pix {
   const p = new Pix(16, 16);
   p.set(9, 5, G.light).set(8, 5, G.mid).set(9, 6, G.mid);
-  const petals: Rgb[] = [0xf8b8d0, 0xf08ab0];
+  const petals: Rgb[] = [BR.highlight, SW.berry];
   p.set(10, 3, petals[0]).set(12, 3, petals[1]).set(11, 2, petals[0]).set(11, 4, petals[1]).set(10, 4, petals[1]).set(12, 4, petals[1]).set(10, 2, petals[0]).set(12, 2, petals[1]);
-  p.set(11, 3, 0xf7b731);
-  return p.outline(0x7a2a4a);
+  p.set(11, 3, SW.mustard);
+  return p.outline(BR.deep);
 }
 
 // ---- emotes
-const HEART_FILL = rampOf(0xd93848);
+const HEART_FILL = RUST;
 
 function heartFrame(s: number, lift: number): Pix {
   const p = new Pix(16, 16), cx = 8, cy = 8.6 + lift;
@@ -71,8 +76,8 @@ function heartFrame(s: number, lift: number): Pix {
       p.set(x, y, HEART_FILL[lit > 0.85 ? 0 : lit > 0.4 ? 1 : lit > -0.05 ? 2 : 3]);
     }
   }
-  p.outline(0x5a1020);
-  p.set(Math.round(cx - s * 0.62), Math.round(cy - s * 0.62), 0xffffff).set(Math.round(cx - s * 0.62) + 1, Math.round(cy - s * 0.62) + 1, 0xffd0d6);
+  p.outline(BR.deep);
+  p.set(Math.round(cx - s * 0.62), Math.round(cy - s * 0.62), CREAM).set(Math.round(cx - s * 0.62) + 1, Math.round(cy - s * 0.62) + 1, BR.highlight);
   return p;
 }
 
@@ -83,18 +88,18 @@ export function heartIcon(): IconSet {
 
 function mugBody(): Pix {
   const p = new Pix(16, 16);
-  const cup = rampOf(0xe8691a);
+  const cup = MUSTARD;
   // body
   for (let y = 7; y <= 12; y++) for (let x = 3; x <= 10; x++) p.set(x, y, x <= 4 ? cup[0] : x <= 7 ? cup[1] : x <= 9 ? cup[2] : cup[3]);
   p.hline(3, 12, 8, cup[3]);
   // the coffee, seen from just above
-  p.ball(6.5, 7, 3.9, 1.6, [0x8a5a32, 0x5a3a1e, 0x4a3319, 0x34220f]);
+  p.ball(6.5, 7, 3.9, 1.6, [WD.highlight, WD.mid, WD.shadow, WD.deep]);
   // handle
   p.set(11, 8, cup[1]).set(12, 8, cup[1]).set(12, 9, cup[2]).set(12, 10, cup[2]).set(11, 11, cup[2]).set(10, 10, cup[2]);
-  p.outline(0x4a1d08);
+  p.outline(WD.deep);
   // saucer
-  for (let x = 2; x <= 12; x++) p.set(x, 13, CREAM).set(x, 14, x < 4 || x > 10 ? 0xc9bda0 : 0xe8dcc0);
-  p.hline(3, 15, 9, 0x8a7d62);
+  for (let x = 2; x <= 12; x++) p.set(x, 13, CREAM).set(x, 14, x < 4 || x > 10 ? ST.mid : ST.highlight);
+  p.hline(3, 15, 9, ST.shadow);
   return p;
 }
 
@@ -104,7 +109,7 @@ function coffeeFrame(frame: number): Pix {
     const bx = k === 0 ? 5 : 8;
     for (let r = 0; r < 5; r++) {
       const x = bx + Math.round(Math.sin(frame * (Math.PI / 2) + r * 1.1 + k * 2.2) * 1.1), y = 5 - r;
-      p.blend(x, y, CREAM, Math.round(230 - r * 38));
+      p.set(x, y, r < 3 ? CREAM : ST.highlight);
     }
   }
   return p;
@@ -116,13 +121,13 @@ export function coffeeIcon(): IconSet {
 }
 
 function noteFrame(dy1: number, dy2: number): Pix {
-  const p = new Pix(16, 16), purple = rampOf(0x8854d0, 0xe0c8ff, 0x1a0e33);
+  const p = new Pix(16, 16), purple = BERRY;
   const head = (cx: number, cy: number) => p.ball(cx, cy, 2.6, 2.1, purple);
   head(4.5, 11.5 + dy1);
   head(10.5, 10 + dy2);
   p.vline(6, 4, 8 + dy1, purple[2]).vline(12, 3, 8 + dy2, purple[2]);
   p.line(6, 4, 12, 3, purple[1]).line(6, 5, 12, 4, purple[2]);
-  return p.outline(0x2e1a52);
+  return p.outline(PAL.outline.characterAlt);
 }
 
 export function musicIcon(): IconSet {
@@ -130,7 +135,7 @@ export function musicIcon(): IconSet {
 }
 
 function handFrame(angleDeg: number): Pix {
-  const p = new Pix(16, 16), skin = rampOf(SKIN, 0xfff4d0, 0x6a3a10);
+  const p = new Pix(16, 16), skin: Ramp = [SK.highlight, SK.base, SK.shadow, SK.shadow];
   const a = (angleDeg * Math.PI) / 180, wrist: [number, number] = [8, 14.5];
   const R = (x: number, y: number): [number, number] => {
     const dx = x - wrist[0], dy = y - wrist[1];
@@ -147,12 +152,12 @@ function handFrame(angleDeg: number): Pix {
   }
   const [tx0, ty0] = R(4.6, 11), [tx1, ty1] = R(2, 8.6);
   p.line(tx0, ty0, tx1, ty1, skin[1]).set(tx1, ty1, skin[0]);
-  p.outline(0x7a4a1f);
+  p.outline(WD.shadow);
   // motion marks on the side it's swinging towards
   const sgn = Math.sign(angleDeg);
   if (sgn !== 0) {
     const mx = sgn > 0 ? 14 : 1;
-    p.set(mx, 5, 0x5691c8).set(mx - sgn, 4, 0x5691c8).set(mx, 7, 0x5691c8).set(mx - sgn, 8, 0x5691c8);
+    p.set(mx, 5, WA.shallow).set(mx - sgn, 4, WA.shallow).set(mx, 7, WA.shallow).set(mx - sgn, 8, WA.shallow);
   }
   return p;
 }
@@ -162,7 +167,7 @@ export function waveIcon(): IconSet {
 }
 
 function zFrame(frame: number): Pix {
-  const p = new Pix(16, 16), fill = 0xb8a4ff, edge = 0x4b3a99;
+  const p = new Pix(16, 16), fill = WA.shimmer, edge = WA.deep;
   const z = (x: number, y: number, n: number) => {
     // a Z of side n, top-left at (x, y)
     p.hline(x, y, n, fill).hline(x, y + n - 1, n, fill);
@@ -191,10 +196,10 @@ function star(p: Pix, cx: number, cy: number, L: number, c1: Rgb, c2: Rgb, c3: R
 
 function sparkleFrame(big: number, small: number, tiny: number): Pix {
   const p = new Pix(16, 16);
-  star(p, 7.5, 8, big, 0xf7b731, 0xfde68a, 0xffffff);
-  if (small > 0) star(p, 13, 3, small, 0xf7b731, 0xfde68a, 0xffffff);
-  if (tiny > 0) star(p, 3, 13, tiny, 0xf7b731, 0xfde68a, 0xffffff);
-  return p.outline(0xb8862a);
+  star(p, 7.5, 8, big, SW.mustard, LT.inner, LT.core);
+  if (small > 0) star(p, 13, 3, small, SW.mustard, LT.inner, LT.core);
+  if (tiny > 0) star(p, 3, 13, tiny, SW.mustard, LT.inner, LT.core);
+  return p.outline(WD.highlight);
 }
 
 export function sparkleIcon(): IconSet {
@@ -206,10 +211,10 @@ function bookFrame(page: number): Pix {
   const p = new Pix(16, 16);
   p.rect(1, 4, 14, 9, B.base).rect(2, 3, 12, 9, B.mid);
   // the pages
-  p.rect(2, 4, 6, 8, CREAM).rect(8, 4, 6, 8, 0xf4ead8);
-  p.vline(7, 4, 8, 0xc9bda0).vline(8, 4, 8, 0xd9ceb4);
+  p.rect(2, 4, 6, 8, CREAM).rect(8, 4, 6, 8, CREAM);
+  p.vline(7, 4, 8, ST.highlight).vline(8, 4, 8, ST.highlight);
   const lines = (x0: number, shift: number) => {
-    for (const y of [6, 8, 10]) for (let x = x0; x < x0 + 4; x++) if ((x + y + shift) % 4 !== 0) p.set(x, y, 0x8a7d62);
+    for (const y of [6, 8, 10]) for (let x = x0; x < x0 + 4; x++) if ((x + y + shift) % 4 !== 0) p.set(x, y, ST.mid);
   };
   lines(3, 0);
   if (page === 0) lines(9, 0);
@@ -217,15 +222,15 @@ function bookFrame(page: number): Pix {
     // a page rising off the right side
     for (let y = 3; y <= 11; y++) {
       const x = 8 + Math.round(Math.sin(((y - 3) / 8) * Math.PI) * 2.6);
-      p.set(x, y, CREAM).set(x + 1, y, 0xd9ceb4);
+      p.set(x, y, CREAM).set(x + 1, y, ST.highlight);
     }
-    p.rect(9, 6, 4, 6, 0xf4ead8);
+    p.rect(9, 6, 4, 6, CREAM);
     lines(10, 1);
   } else {
     // turned: the left page now holds the other side
     lines(3, 2);
     lines(9, 1);
-    p.vline(7, 3, 9, 0xc9bda0);
+    p.vline(7, 3, 9, ST.highlight);
   }
   p.hline(2, 12, 12, B.dark);
   return p.outline(B.darkest);

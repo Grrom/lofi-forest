@@ -2,7 +2,12 @@
 
 **Visual North Star:** Modern, cozy high-density indie pixel art (inspired by *Eastward*, *Hyper Light Drifter*, and *Children of Morta*)—crisp, hand-pixeled silhouettes paired with warm atmospheric lighting and fluid 60 FPS code-driven motion.
 
-> **Status:** This is the target style. The game does not follow it yet: it uses 16px tiles and its own colors, drawn by the code described in [`GENERATED_ART.md`](GENERATED_ART.md). Migrating it is its own task; never mix 16×16 and 32×32 densities while doing unrelated work.
+> **Status:** Being applied in phases. The code that draws the art is described in [`GENERATED_ART.md`](GENERATED_ART.md).
+>
+> - **Done:** generated sprites and tiles use the Section 4 palette.
+> - **To do:** contact shadows and the atmosphere overlay; the `32×32` grid, `32×48` characters and `640×360` viewport.
+>
+> The game still uses 16px tiles. Never mix 16×16 and 32×32 densities.
 
 ---
 

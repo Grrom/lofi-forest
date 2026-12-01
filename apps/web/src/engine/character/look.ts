@@ -1,17 +1,61 @@
+import { ART_PALETTE } from '@lofi/shared';
+import { PAL } from '../art/palette';
 import type { CharacterLook, HatShape, Ramp, RGB } from './rig';
 
-// The character's colours. The shirt follows the outfit colour; everything else is the cozy default.
+// The character's colours, all from the shared palette. The shirt follows the outfit colour.
 
-const SKIN: Ramp = [0xf6cfa6, 0xe3aa80, 0xc47f5c, 0x8f5440];
-const HAIR: Ramp = [0x4a4a66, 0x34344c, 0x23233a, 0x14141f];
-const PANTS: Ramp = [0xc4c6cc, 0xa3a6ae, 0x7f828c, 0x5a5d68]; // grey sweatpants
-const SHOES: Ramp = [0x4a4a56, 0x32323c, 0x22222a, 0x16161c];
-const SOLE: Ramp = [0x3a3a44, 0x2a2a32, 0x1e1e26, 0x14141a];
-const FRAME = 0x2a2a3a;
-export const DEFAULT_SHIRT = 0x23232b; // black tee
-const INK = 0x211509;
-const EYE = 0x2a2230;
-const EYE_LIGHT = 0xf2f6ff;
+const { skin: SK, hair: HR, pants: PA, shirt: SH, wood: WD, foliage: FO, stone: ST, brick: BR, swatch: SW, light: LT, outline: OL } = PAL;
+
+const SKIN: Ramp = [SK.highlight, SK.base, SK.shadow, WD.highlight];
+const HAIR: Ramp = [HR.highlight, HR.base, HR.base, HR.shadow];
+const PANTS: Ramp = [PA.highlight, PA.base, PA.shoes, HR.base]; // grey sweatpants
+const SHOES: Ramp = [PA.shoes, SH.highlight, SH.base, OL.character];
+const SOLE: Ramp = [SH.highlight, SH.base, HR.base, OL.character];
+const FRAME = HR.highlight;
+const INK = OL.character;
+const EYE = OL.characterAlt;
+const EYE_LIGHT = SW.cream;
+
+const RUST: Ramp = [BR.highlight, SW.rust, BR.mid, BR.shadow];
+const CREAM: Ramp = [SW.cream, SW.cream, ST.highlight, ST.mid];
+const BERRY: Ramp = [BR.highlight, SW.berry, BR.shadow, BR.deep];
+const SAGE: Ramp = [FO.highlight, SW.sage, FO.mid, FO.shadow];
+
+/** The wardrobe's shirts, keyed by the colour that is stored in the outfit. */
+export const SHIRT_COLORS = {
+  default: ART_PALETTE.shirt.base,
+  rust: ART_PALETTE.swatch.rust,
+  mustard: ART_PALETTE.swatch.mustard,
+  sage: ART_PALETTE.swatch.sage,
+  berry: ART_PALETTE.swatch.berry,
+  cream: ART_PALETTE.swatch.cream,
+} as const;
+export type ShirtId = keyof typeof SHIRT_COLORS;
+
+const SHIRTS: Record<ShirtId, Ramp> = {
+  default: [SH.highlight, SH.base, SH.shadow, OL.character],
+  rust: RUST,
+  mustard: [LT.inner, SW.mustard, WD.highlight, WD.mid],
+  sage: SAGE,
+  berry: BERRY,
+  cream: CREAM,
+};
+
+/** Colours saved by the earlier wardrobe, mapped onto the closest shirt. */
+const LEGACY_SHIRTS: Record<string, ShirtId> = {
+  '#ffffff': 'cream',
+  '#4a7c59': 'sage',
+  '#c2410c': 'rust',
+  '#eab308': 'mustard',
+  '#8b5cf6': 'berry',
+  '#ec4899': 'berry',
+};
+
+export function resolveShirt(colorHex?: string): ShirtId {
+  const hex = (colorHex ?? '').trim().toLowerCase();
+  const match = (Object.keys(SHIRT_COLORS) as ShirtId[]).find((id) => SHIRT_COLORS[id] === hex);
+  return match ?? LEGACY_SHIRTS[hex] ?? 'default';
+}
 
 export function parseHex(hex: string | undefined): RGB | null {
   if (!hex) return null;
@@ -22,23 +66,11 @@ export function parseHex(hex: string | undefined): RGB | null {
   return parseInt(h, 16);
 }
 
-const mix = (a: RGB, b: RGB, t: number): RGB => {
-  const ch = (s: number) => Math.round(((a >> s) & 255) * (1 - t) + ((b >> s) & 255) * t);
-  return (ch(16) << 16) | (ch(8) << 8) | ch(0);
-};
-
-/** Four tones from one colour: a lit highlight, the colour, and two shades that lean warm-dark rather than grey. */
-export function rampOf(base: RGB, light: RGB = 0xfff4e0, shade: RGB = 0x1e1028): Ramp {
-  // a dark colour keeps a dim highlight: lifting black by the full amount reads as grey patches
-  const lum = (((base >> 16) & 255) * 0.3 + ((base >> 8) & 255) * 0.59 + (base & 255) * 0.11) / 255;
-  return [mix(base, light, 0.28 * Math.min(1, lum * 2.2)), base, mix(base, shade, 0.32), mix(base, shade, 0.58)];
-}
-
 const HATS: Record<HatShape, { main: Ramp; accent: Ramp; trim: Ramp }> = {
   none: { main: SKIN, accent: SKIN, trim: SKIN },
-  beanie: { main: rampOf(0xf2780c), accent: rampOf(0xc2410c), trim: rampOf(0xfffaeb, 0xffffff, 0x6a5a40) },
-  cap: { main: rampOf(0x2e7d46), accent: rampOf(0x1f5a32), trim: rampOf(0x8fd36a) },
-  flower: { main: rampOf(0xf08ab0, 0xffe0ec), accent: rampOf(0xf7b731, 0xfff0a0), trim: rampOf(0x569e46) },
+  beanie: { main: RUST, accent: [BR.mid, BR.shadow, BR.shadow, BR.deep], trim: CREAM },
+  cap: { main: SAGE, accent: [FO.mid, FO.shadow, FO.shadow, FO.deep], trim: [FO.highlight, FO.highlight, SW.sage, FO.mid] },
+  flower: { main: BERRY, accent: [LT.core, LT.inner, SW.mustard, WD.highlight], trim: [FO.highlight, FO.mid, FO.shadow, FO.deep] },
 };
 
 export function isHatShape(id: string | undefined): id is HatShape {
@@ -54,7 +86,7 @@ export function lookFor(colorHex?: string, hatId?: string): CharacterLook {
     hatTrim: HATS[hat].trim,
     skin: SKIN,
     hair: HAIR,
-    shirt: rampOf(parseHex(colorHex) ?? DEFAULT_SHIRT),
+    shirt: SHIRTS[resolveShirt(colorHex)],
     pants: PANTS,
     shoes: SHOES,
     ink: INK,

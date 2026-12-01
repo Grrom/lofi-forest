@@ -62,22 +62,22 @@ describe('WardrobePanel', () => {
     expect(StorageManager.get().profile.name).toBe('Wanderer');
   });
 
-  it('selects from 8 palette presets and updates StorageManager immediately', () => {
+  it('selects from 6 palette presets and updates StorageManager immediately', () => {
     render(<WardrobePanel />);
 
-    expect(PALETTE_PRESETS).toHaveLength(8);
+    expect(PALETTE_PRESETS).toHaveLength(6);
 
-    // Pick forest green '#4a7c59'
-    const colorBtn = screen.getByRole('button', { name: 'Palette: #4a7c59' });
+    // Pick forest green '#6b8e78'
+    const colorBtn = screen.getByRole('button', { name: 'Palette: #6b8e78' });
     fireEvent.click(colorBtn);
 
-    expect(StorageManager.get().profile.outfit.colorHex).toBe('#4a7c59');
+    expect(StorageManager.get().profile.outfit.colorHex).toBe('#6b8e78');
 
-    // Pick cozy amber '#c2410c'
-    const amberBtn = screen.getByRole('button', { name: 'Palette: #c2410c' });
+    // Pick cozy amber '#b85344'
+    const amberBtn = screen.getByRole('button', { name: 'Palette: #b85344' });
     fireEvent.click(amberBtn);
 
-    expect(StorageManager.get().profile.outfit.colorHex).toBe('#c2410c');
+    expect(StorageManager.get().profile.outfit.colorHex).toBe('#b85344');
   });
 
   it('selects hat from manifest hats and updates StorageManager immediately', () => {

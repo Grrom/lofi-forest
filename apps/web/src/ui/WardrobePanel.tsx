@@ -1,20 +1,12 @@
 import React, { useState, useEffect } from 'react';
 import { StorageManager, usePrefs } from '../systems/StorageManager';
 import { assetLoader } from '../engine/assets/AssetLoader';
+import { SHIRT_COLORS, resolveShirt } from '../engine/character/look';
 import { HAT_IDS, PUBLIC_ROOM_CODE, sanitizeName, type HatId } from '@lofi/shared';
 import { parseRoomParam } from '../net/createTransport';
 import { gameEngine } from '../engine/game';
 
-export const PALETTE_PRESETS = [
-  '#23232b', // Classic Black
-  '#4a7c59', // Forest Pine
-  '#c2410c', // Cozy Amber
-  '#3b82f6', // Lake Blue
-  '#8b5cf6', // Lavender Purple
-  '#ec4899', // Blossom Pink
-  '#eab308', // Autumn Gold
-  '#475569', // Slate Gray
-] as const;
+export const PALETTE_PRESETS = Object.values(SHIRT_COLORS);
 
 export interface WardrobePanelProps {
   onClose?: () => void;
@@ -46,7 +38,8 @@ export function WardrobePanel({
     assetLoader.getManifest()?.sprites?.hats?.map((h) => h.id) ?? HAT_IDS;
 
   const currentHat = prefs.profile.outfit.hatId;
-  const currentColor = prefs.profile.outfit.colorHex;
+  // Older saved colours highlight the shirt they now render as
+  const currentColor = SHIRT_COLORS[resolveShirt(prefs.profile.outfit.colorHex)];
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
@@ -211,12 +204,12 @@ export function WardrobePanel({
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(4, 1fr)',
+            gridTemplateColumns: 'repeat(3, 1fr)',
             gap: '6px',
           }}
         >
           {PALETTE_PRESETS.map((color) => {
-            const isSelected = currentColor.toLowerCase() === color.toLowerCase();
+            const isSelected = currentColor === color;
             return (
               <button
                 key={color}

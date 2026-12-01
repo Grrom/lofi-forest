@@ -88,8 +88,8 @@ A **ramp** is four tones, lit to dark. Flat shading with 3 to 4 tones per materi
   `0x1e1028`), never grey.
 - **A dark outline** on things that stand on the ground (props, characters, trees, icons). Ground tiles have none.
 - **Tiles are 16 x 16**, the map's `TILE_SIZE`. Things taller than a tile (trees, campfire) are separate sprites.
-- **Palette**: reuse the colours already in `tiles.ts` / `props.ts` (`G` greens, `B` browns, `W` waters, `S` stones).
-  Grass base is `0x2d5a27`; keep new greens close to it.
+- **Palette**: only the shared palette (`art/palette.ts`, which mirrors `ART_PALETTE`; see `art-style.md` Section 4).
+  No new hex values and no `mix()` in painters; `artPalette.test.ts` enforces it.
 - **Deterministic**: variation comes from `hash3(x, y, seed)`. Same inputs, same pixels, always.
 - **Never scale pixel art by a non-integer** (a 16 px icon shown at 12 px is blurry and drops pixels). Draw at the size
   it will be shown, or scale by 0.5 / 1 / 2.
