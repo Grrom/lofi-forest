@@ -16,7 +16,7 @@ const DOCUMENTED_DEFAULTS = {
     outfit: {
       baseId: 'default',
       hatId: 'none',
-      colorHex: '#ffffff',
+      colorHex: '#23232b',
     },
   },
   unlockedLandmarks: ['forest_clearing'],
@@ -53,7 +53,7 @@ describe('StorageManager', () => {
         outfit: {
           baseId: 'default',
           hatId: 'none',
-          colorHex: '#ffffff',
+          colorHex: '#23232b',
         },
       },
       unlockedLandmarks: ['forest_clearing'],
