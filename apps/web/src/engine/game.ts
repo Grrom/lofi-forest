@@ -191,6 +191,32 @@ export class GameEngine {
     }
   }
 
+  private handleBiomeEntered(biome: BiomeId): void {
+    this.currentBiome = biome;
+    this.atmosphere?.setBiome(biome);
+    const catalog = assetLoader.getCatalog();
+    const toast = handleBiomeDiscovery(biome, {
+      catalog,
+      store: defaultProgressStore,
+    });
+    if (toast) {
+      gameEvents.emit('biomeDiscovered', { biome, toast });
+      processAchievementEvent(
+        {
+          kind: 'biomeDiscovered',
+          biome,
+          catalogBiomes: catalog?.biomes.map((b) => b.id),
+          totalBiomes: catalog?.biomes.length,
+        },
+        {
+          catalog,
+          store: defaultProgressStore,
+          events: gameEvents,
+        }
+      );
+    }
+  }
+
   public async setupSession(params?: SpectatorParams): Promise<void> {
     const p =
       params ??
@@ -291,37 +317,10 @@ export class GameEngine {
 
       this.cabinLayout = loadCabinLayout();
 
-      this.currentBiome = this.player.biome;
-      this.atmosphere?.setBiome(this.player.biome);
-      progressStore.discoverBiome(
-        this.player.biome,
-        assetLoader.getBiomeDef(this.player.biome)
-      );
+      this.handleBiomeEntered(this.player.biome);
 
       this.unsubBiomeChanged = gameEvents.on('biomeChanged', ({ biome }) => {
-        this.currentBiome = biome;
-        this.atmosphere?.setBiome(biome);
-        const catalog = assetLoader.getCatalog();
-        const toast = handleBiomeDiscovery(biome, {
-          catalog,
-          store: defaultProgressStore,
-        });
-        if (toast) {
-          gameEvents.emit('biomeDiscovered', { biome, toast });
-          processAchievementEvent(
-            {
-              kind: 'biomeDiscovered',
-              biome,
-              catalogBiomes: catalog?.biomes.map((b) => b.id),
-              totalBiomes: catalog?.biomes.length,
-            },
-            {
-              catalog,
-              store: defaultProgressStore,
-              events: gameEvents,
-            }
-          );
-        }
+        this.handleBiomeEntered(biome);
       });
 
       this.unsubPlayerSat = gameEvents.on('playerSat', ({ biome, raining }) => {

@@ -348,6 +348,58 @@ describe('GameEngine achievement event wiring', () => {
     localStorage.clear();
   });
 
+  // Acceptance criterion:
+  // "biomes_discovered all earns only when every catalog biome is discovered; count 1 earns on the first."
+  // "An achievement is never granted twice."
+  it('wires spawn biome discovery in setupSession to first_biome and does not grant twice when persisted', async () => {
+    const catalog = buildCatalog(readCatalogInputFiles(ASSETS_DIR));
+    assetLoader.setCatalog(catalog);
+
+    expect(defaultProgressStore.get().discoveredBiomes).toEqual([]);
+    expect(defaultProgressStore.get().achievements).toEqual({});
+
+    const unlocked: string[] = [];
+    const unsub = gameEvents.on('achievementUnlocked', ({ achievement }) => {
+      unlocked.push(achievement.id);
+    });
+
+    const engine = new GameEngine();
+    try {
+      await engine.setupSession({
+        spectator: false,
+        biome: 'forest',
+        hideNames: false,
+        overlay: false,
+        focusMin: 25,
+        breakMin: 5,
+      });
+
+      const firstTimestamp = defaultProgressStore.get().achievements.first_biome;
+      expect(defaultProgressStore.get().discoveredBiomes).toEqual(['forest']);
+      expect(firstTimestamp).toBeTypeOf('number');
+      expect(unlocked).toEqual(['first_biome']);
+
+      // Reload from persisted localStorage and call setupSession again -> never granted twice
+      resetProgressStore();
+      await engine.setupSession({
+        spectator: false,
+        biome: 'forest',
+        hideNames: false,
+        overlay: false,
+        focusMin: 25,
+        breakMin: 5,
+      });
+
+      expect(defaultProgressStore.get().achievements.first_biome).toBe(
+        firstTimestamp
+      );
+      expect(unlocked).toEqual(['first_biome']);
+    } finally {
+      unsub();
+      engine.destroy();
+    }
+  });
+
   it('wires seat sit action + Atmosphere.isRaining() to sit_in_rain achievement', async () => {
     const catalog = buildCatalog(readCatalogInputFiles(ASSETS_DIR));
     assetLoader.setCatalog(catalog);
