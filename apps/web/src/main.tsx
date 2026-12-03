@@ -7,6 +7,10 @@ if (typeof window !== 'undefined') {
   (window as any).__gameEngine = gameEngine;
 }
 
+if (import.meta.env.DEV) {
+  void import('./dev/hotContent');
+}
+
 export async function initApp() {
   const app = await gameEngine.init();
 

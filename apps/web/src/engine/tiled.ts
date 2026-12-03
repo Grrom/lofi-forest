@@ -224,6 +224,97 @@ function getPropValue(
 }
 
 /**
+ * Validates raw parsed JSON before feeding it into `parseTiledMap`.
+ * Returns `{ ok: true, value }` or `{ ok: false, error }` without throwing.
+ */
+export function validateTiledMapJson(
+  raw: unknown
+): { ok: true; value: TiledMapJson } | { ok: false; error: string } {
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) {
+    return { ok: false, error: 'Map payload must be a JSON object' };
+  }
+
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.width !== 'number' || !Number.isInteger(obj.width) || obj.width <= 0) {
+    return { ok: false, error: 'Map "width" must be a positive integer' };
+  }
+  if (typeof obj.height !== 'number' || !Number.isInteger(obj.height) || obj.height <= 0) {
+    return { ok: false, error: 'Map "height" must be a positive integer' };
+  }
+  if (
+    obj.tilewidth !== undefined &&
+    (typeof obj.tilewidth !== 'number' || !Number.isFinite(obj.tilewidth) || obj.tilewidth <= 0)
+  ) {
+    return { ok: false, error: 'Map "tilewidth" must be a positive number' };
+  }
+  if (
+    obj.tileheight !== undefined &&
+    (typeof obj.tileheight !== 'number' || !Number.isFinite(obj.tileheight) || obj.tileheight <= 0)
+  ) {
+    return { ok: false, error: 'Map "tileheight" must be a positive number' };
+  }
+  if (!Array.isArray(obj.layers) || obj.layers.length === 0) {
+    return { ok: false, error: 'Map "layers" must be a non-empty array' };
+  }
+
+  const expectedCells = obj.width * obj.height;
+  for (let i = 0; i < obj.layers.length; i++) {
+    const layer = obj.layers[i];
+    if (typeof layer !== 'object' || layer === null || Array.isArray(layer)) {
+      return { ok: false, error: `Layer at index ${i} must be an object` };
+    }
+    const l = layer as Record<string, unknown>;
+    if (typeof l.name !== 'string') {
+      return { ok: false, error: `Layer at index ${i} must have a string "name"` };
+    }
+    if (l.type === 'tilelayer') {
+      if (!Array.isArray(l.data) || l.data.length !== expectedCells) {
+        return {
+          ok: false,
+          error: `Tile layer "${l.name}" data must be an array of length ${expectedCells}`,
+        };
+      }
+      for (let j = 0; j < l.data.length; j++) {
+        if (typeof l.data[j] !== 'number' || !Number.isFinite(l.data[j])) {
+          return {
+            ok: false,
+            error: `Tile layer "${l.name}" contains non-numeric gid at index ${j}`,
+          };
+        }
+      }
+    } else if (l.type === 'objectgroup') {
+      if (l.objects !== undefined) {
+        if (!Array.isArray(l.objects)) {
+          return { ok: false, error: `Object layer "${l.name}" objects must be an array` };
+        }
+        for (let j = 0; j < l.objects.length; j++) {
+          const item = l.objects[j];
+          if (typeof item !== 'object' || item === null || Array.isArray(item)) {
+            return { ok: false, error: `Object at ${l.name}[${j}] must be an object` };
+          }
+          const rec = item as Record<string, unknown>;
+          if (
+            typeof rec.x !== 'number' ||
+            !Number.isFinite(rec.x) ||
+            typeof rec.y !== 'number' ||
+            !Number.isFinite(rec.y)
+          ) {
+            return { ok: false, error: `Object at ${l.name}[${j}] must have numeric x and y` };
+          }
+        }
+      }
+    } else {
+      return {
+        ok: false,
+        error: `Layer "${l.name}" has unsupported type "${String(l.type)}"`,
+      };
+    }
+  }
+
+  return { ok: true, value: raw as TiledMapJson };
+}
+
+/**
  * Pure parse step: converts raw Tiled JSON into structured ParsedTiledMap.
  */
 export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
