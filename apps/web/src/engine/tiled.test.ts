@@ -184,4 +184,34 @@ describe('World Layers & Tiled Rendering', () => {
       },
     ]);
   });
+
+  it('parses prop objects with assetId for catalog-backed emitters', () => {
+    const raw = generateStarterMap();
+    const objectsLayer = raw.layers.find((l) => l.name === 'objects')!;
+    objectsLayer.objects!.push({
+      id: 202,
+      name: 'pub_turntable',
+      type: 'prop',
+      x: 384,
+      y: 256,
+      width: 32,
+      height: 32,
+      properties: [{ name: 'assetId', type: 'string', value: 'record_player' }],
+    });
+
+    const parsed = parseTiledMap(raw);
+    expect(parsed.props).toEqual([
+      {
+        id: 202,
+        name: 'pub_turntable',
+        x: 384,
+        y: 256,
+        width: 32,
+        height: 32,
+        tileX: 12,
+        tileY: 8,
+        assetId: 'record_player',
+      },
+    ]);
+  });
 });

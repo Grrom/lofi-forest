@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import type { AssetDef, BiomeDef } from '@lofi/shared';
 import { AudioEngine } from './AudioEngine';
 import { gameEvents } from '../engine/events';
 import { AssetLoader } from '../engine/assets/AssetLoader';
@@ -460,5 +461,360 @@ describe('AudioEngine', () => {
     expect(pubSource.stop).toHaveBeenCalled();
     expect(pubFire.source).toBeNull();
     expect(pubFire.gainNode).toBeNull();
+  });
+
+  // Acceptance criterion:
+  // "A record-player emitter routes to ambience and not to the music channel (graph test)."
+  it('A record-player emitter routes to ambience and not to the music channel (graph test)', async () => {
+    const recordPlayerAsset: AssetDef = {
+      schemaVersion: 1,
+      id: 'record_player',
+      name: 'Record Player',
+      category: 'prop',
+      visual: { kind: 'procedural', generator: 'recordPlayer' },
+      baseY: 24,
+      size: { w: 32, h: 32 },
+      emitter: {
+        kind: 'crackle',
+        radius: 200,
+        falloff: 1.5,
+        volume: 0.7,
+        pan: 0.5,
+        variation: { offset: 0.5, pitch: 0.04 },
+      },
+    };
+
+    mockLoader.setCatalog({
+      assets: [recordPlayerAsset],
+      biomes: [],
+      achievements: [],
+      diagnostics: [],
+    });
+
+    await engine.syncMapEmitters({
+      tileWidth: 32,
+      tileHeight: 32,
+      props: [
+        {
+          id: 88,
+          name: 'pub_record_player',
+          x: 160,
+          y: 160,
+          assetId: 'record_player',
+        },
+      ],
+    });
+
+    const handle = engine.emitters.get('pub_record_player')!;
+    expect(handle).toBeDefined();
+    expect(handle.spec.channel).toBe('ambience');
+    expect(handle.filterNode).not.toBeNull();
+    expect(handle.filterNode!.type).toBe('lowpass');
+    expect(handle.source).not.toBeNull();
+    expect(handle.source!.buffer).toBeDefined();
+    expect(handle.source!.loop).toBe(true);
+
+    // Graph chain: source -> filterNode -> gainNode -> pannerNode -> channels.ambience
+    expect(handle.source!.connect).toHaveBeenCalledWith(handle.filterNode);
+    expect(handle.filterNode!.connect).toHaveBeenCalledWith(handle.gainNode);
+    expect(handle.gainNode!.connect).toHaveBeenCalledWith(handle.pannerNode);
+    expect(handle.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.ambience);
+
+    // Must NOT route to the music channel
+    expect(handle.source!.connect).not.toHaveBeenCalledWith(engine.channels.music);
+    expect(handle.filterNode!.connect).not.toHaveBeenCalledWith(engine.channels.music);
+    expect(handle.gainNode!.connect).not.toHaveBeenCalledWith(engine.channels.music);
+    expect(handle.pannerNode!.connect).not.toHaveBeenCalledWith(engine.channels.music);
+    expect(engine.channels.ambience.connect).not.toHaveBeenCalledWith(engine.channels.music);
+
+    // BGM stays music-only and never starts a crackle synth
+    const bgmBuf = { duration: 30 } as AudioBuffer;
+    vi.spyOn(mockLoader, 'loadAudioBuffer').mockResolvedValue(bgmBuf);
+    await engine.startBgm([{ id: 'forest_lullaby', title: 'Forest Lullaby', artist: 'Artist' }]);
+    const bufferSources = mockCtx.createBufferSource.mock.results.map((r: any) => r.value);
+    const bgmSource = bufferSources.find((s: any) => s.buffer === bgmBuf);
+    expect(bgmSource).toBeDefined();
+    expect(bgmSource.connect).not.toHaveBeenCalledWith(engine.channels.ambience);
+  });
+
+  // Acceptance criterion:
+  // "Entering a biome with `roomTone` ramps the chatter-channel room tone up; leaving ramps it down."
+  it('Entering a biome with roomTone ramps the chatter-channel room tone up; leaving ramps it down', () => {
+    const pubBiome: BiomeDef = {
+      id: 'pub',
+      name: 'Cozy Pub',
+      ambience: {
+        forest: 0,
+        campfire: 1,
+        rain: 0.35,
+        pub: 1,
+        rainFilterCutoff: 900,
+        rainLowPass: true,
+      },
+      atmospherePreset: 'warm',
+      unlocks: [],
+      roomTone: {
+        kind: 'walla',
+        liveliness: 0.8,
+      },
+    };
+    const forestBiome: BiomeDef = {
+      id: 'forest',
+      name: 'Whispering Forest',
+      ambience: {
+        forest: 1,
+        campfire: 0.6,
+        rain: 0,
+        pub: 0,
+        rainFilterCutoff: 20000,
+      },
+      atmospherePreset: 'twilight',
+      unlocks: [],
+    };
+
+    mockLoader.setCatalog({
+      assets: [],
+      biomes: [forestBiome, pubBiome],
+      achievements: [],
+      diagnostics: [],
+    });
+
+    expect(engine.roomToneGain).toBeDefined();
+    expect(engine.roomToneGain.connect).toHaveBeenCalledWith(engine.channels.chatter);
+    expect(engine.roomToneGain.gain.value).toBe(0);
+
+    // Enter biome with roomTone
+    mockCtx.currentTime = 10.0;
+    gameEvents.emit('biomeChanged', { biome: 'pub' });
+
+    expect(engine.roomToneGain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, 11.5);
+    const wallaSource = engine.getRoomToneSource();
+    expect(wallaSource).not.toBeNull();
+    expect(wallaSource!.loop).toBe(true);
+    expect(wallaSource!.connect).toHaveBeenCalledWith(engine.roomToneGain);
+    expect(wallaSource!.start).toHaveBeenCalledWith(0);
+
+    // Leave biome for one without roomTone
+    mockCtx.currentTime = 20.0;
+    gameEvents.emit('biomeChanged', { biome: 'forest' });
+
+    expect(engine.roomToneGain.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 21.5);
+  });
+
+  // Acceptance criterion:
+  // "Two chatter groups get different pitch/offset."
+  it('Two chatter groups get different pitch/offset and fade with proximity', async () => {
+    await engine.syncMapEmitters({
+      tileWidth: 32,
+      tileHeight: 32,
+      emitters: [
+        {
+          id: 91,
+          name: 'npc_chatter_hearth',
+          x: 100,
+          y: 100,
+          kind: 'chatter',
+          channel: 'chatter',
+          radius: 160,
+        },
+        {
+          id: 92,
+          name: 'npc_chatter_bar',
+          x: 500,
+          y: 100,
+          kind: 'chatter',
+          channel: 'chatter',
+          radius: 160,
+        },
+      ],
+    });
+
+    const groupA = engine.emitters.get('npc_chatter_hearth')!;
+    const groupB = engine.emitters.get('npc_chatter_bar')!;
+
+    expect(groupA.source).not.toBeNull();
+    expect(groupB.source).not.toBeNull();
+    expect(groupA.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.chatter);
+    expect(groupB.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.chatter);
+
+    // Different pitch (playbackRate) and playback offset
+    expect(groupA.source!.playbackRate.value).not.toBe(groupB.source!.playbackRate.value);
+    const offsetA = (groupA.source!.start as any).mock.calls[0][1];
+    const offsetB = (groupB.source!.start as any).mock.calls[0][1];
+    expect(offsetA).not.toBe(offsetB);
+
+    // Fade in as player approaches hearth group, fade out as player leaves
+    engine.emitters.updateListener(116, 116); // at center of groupA
+    expect(groupA.gainNode!.gain.value).toBeCloseTo(1, 5);
+    expect(groupB.gainNode!.gain.value).toBe(0);
+
+    engine.emitters.updateListener(900, 900); // far away
+    expect(groupA.gainNode!.gain.value).toBe(0);
+    expect(groupB.gainNode!.gain.value).toBe(0);
+  });
+
+  // Acceptance criterion:
+  // "Catalog `src` takes precedence over the synth; a load failure falls back to the synth."
+  it('Catalog src takes precedence over the synth; a load failure falls back to the synth', async () => {
+    const catalogBuffer = { duration: 8 } as AudioBuffer;
+    const recordPlayerWithSrc: AssetDef = {
+      schemaVersion: 1,
+      id: 'record_player',
+      name: 'Record Player',
+      category: 'prop',
+      visual: { kind: 'procedural', generator: 'recordPlayer' },
+      baseY: 24,
+      size: { w: 32, h: 32 },
+      emitter: {
+        kind: 'crackle',
+        radius: 200,
+        falloff: 1.5,
+        volume: 0.8,
+        pan: 0.5,
+        variation: { offset: 0.5, pitch: 0.05 },
+        src: '/assets/audio/vinyl_real.ogg',
+      },
+    };
+    const chatterWithSrc: AssetDef = {
+      schemaVersion: 1,
+      id: 'npc_group',
+      name: 'NPC Group',
+      category: 'audio_emitter',
+      visual: { kind: 'procedural', generator: 'npcGroup' },
+      baseY: 24,
+      size: { w: 32, h: 32 },
+      emitter: {
+        kind: 'chatter',
+        radius: 200,
+        falloff: 1.5,
+        volume: 0.8,
+        pan: 0.5,
+        variation: { offset: 0.5, pitch: 0.05 },
+        src: '/assets/audio/chatter_real.ogg',
+      },
+    };
+
+    mockLoader.setCatalog({
+      assets: [recordPlayerWithSrc, chatterWithSrc],
+      biomes: [],
+      achievements: [],
+      diagnostics: [],
+    });
+
+    // 1. When catalog src loads successfully, catalog buffer is used instead of synth
+    const loadSpy = vi
+      .spyOn(mockLoader, 'loadAudioBuffer')
+      .mockResolvedValue(catalogBuffer);
+
+    await engine.emitters.register('vinyl_ok', {
+      x: 100,
+      y: 100,
+      channel: 'ambience',
+      kind: 'crackle',
+      assetId: 'record_player',
+      radius: 200,
+    });
+    await engine.emitters.register('chatter_ok', {
+      x: 200,
+      y: 100,
+      channel: 'chatter',
+      kind: 'chatter',
+      assetId: 'npc_group',
+      radius: 200,
+    });
+
+    expect(loadSpy).toHaveBeenCalledWith(mockCtx, '/assets/audio/vinyl_real.ogg');
+    expect(loadSpy).toHaveBeenCalledWith(mockCtx, '/assets/audio/chatter_real.ogg');
+    expect(engine.emitters.get('vinyl_ok')!.source!.buffer).toBe(catalogBuffer);
+    expect(engine.emitters.get('chatter_ok')!.source!.buffer).toBe(catalogBuffer);
+
+    // 2. When catalog src fails to load (returns null / rejects), falls back to non-silent synth
+    loadSpy.mockRejectedValueOnce(new Error('404')).mockResolvedValueOnce(null);
+
+    await engine.emitters.register('vinyl_fallback', {
+      x: 100,
+      y: 100,
+      channel: 'ambience',
+      kind: 'crackle',
+      assetId: 'record_player',
+      radius: 200,
+    });
+    await engine.emitters.register('chatter_fallback', {
+      x: 200,
+      y: 100,
+      channel: 'chatter',
+      kind: 'chatter',
+      assetId: 'npc_group',
+      radius: 200,
+    });
+
+    const vinylFallbackBuf = engine.emitters.get('vinyl_fallback')!.source!.buffer!;
+    const chatterFallbackBuf = engine.emitters.get('chatter_fallback')!.source!.buffer!;
+    expect(vinylFallbackBuf).toBeDefined();
+    expect(vinylFallbackBuf).not.toBe(catalogBuffer);
+    expect(chatterFallbackBuf).toBeDefined();
+    expect(chatterFallbackBuf).not.toBe(catalogBuffer);
+
+    const hasNonZero = (buf: AudioBuffer) => {
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) {
+        if (data[i] !== 0) return true;
+      }
+      return false;
+    };
+    expect(hasNonZero(vinylFallbackBuf)).toBe(true);
+    expect(hasNonZero(chatterFallbackBuf)).toBe(true);
+  });
+
+  it('Biome roomTone catalog src takes precedence over walla synth and falls back on load failure', async () => {
+    const wallaCatalogBuffer = { duration: 6 } as AudioBuffer;
+    const cafeBiome: BiomeDef = {
+      id: 'cafe',
+      name: 'Forest Cafe',
+      ambience: {
+        forest: 0.4,
+        campfire: 0,
+        rain: 0.2,
+        pub: 0.6,
+        rainFilterCutoff: 1200,
+      },
+      atmospherePreset: 'warm',
+      unlocks: [],
+      roomTone: {
+        kind: 'walla',
+        liveliness: 0.35,
+        src: '/assets/audio/cafe_walla.ogg',
+      },
+    };
+    const bistroBiome: BiomeDef = {
+      ...cafeBiome,
+      id: 'bistro',
+      roomTone: {
+        kind: 'walla',
+        liveliness: 0.75,
+        src: '/assets/audio/bistro_walla_missing.ogg',
+      },
+    };
+
+    engine.setBiomeDefs([cafeBiome, bistroBiome]);
+
+    const loadSpy = vi
+      .spyOn(mockLoader, 'loadAudioBuffer')
+      .mockResolvedValueOnce(wallaCatalogBuffer)
+      .mockResolvedValueOnce(null);
+
+    gameEvents.emit('biomeChanged', { biome: 'cafe' });
+    await vi.waitFor(() => {
+      expect(engine.getRoomToneSource()?.buffer).toBe(wallaCatalogBuffer);
+    });
+    expect(loadSpy).toHaveBeenCalledWith(mockCtx, '/assets/audio/cafe_walla.ogg');
+
+    // Failure to load falls back to procedural walla synth buffer
+    gameEvents.emit('biomeChanged', { biome: 'bistro' });
+    await vi.waitFor(() => {
+      const buf = engine.getRoomToneSource()?.buffer;
+      expect(buf).toBeDefined();
+      expect(buf).not.toBe(wallaCatalogBuffer);
+    });
   });
 });

@@ -194,6 +194,66 @@ describe('AssetLoader and Placeholders', () => {
     expect(coffee.width).toBe(16);
     expect(coffee.height).toBe(16);
   });
+
+  // Acceptance criterion:
+  // "Catalog `src` takes precedence over the synth; a load failure falls back to the synth."
+  it('catalog src takes precedence over manifest and returns null on fetch failure', async () => {
+    loader.setManifest(realManifest);
+    loader.setCatalog({
+      assets: [
+        {
+          schemaVersion: 1,
+          id: 'campfire',
+          name: 'Campfire Override',
+          category: 'prop',
+          visual: { kind: 'procedural', generator: 'campfire' },
+          baseY: 24,
+          size: { w: 32, h: 32 },
+          emitter: {
+            kind: 'loop',
+            radius: 240,
+            falloff: 1.5,
+            volume: 0.8,
+            pan: 0.6,
+            variation: { offset: 0.5, pitch: 0.05 },
+            src: '/assets/audio/catalog_campfire.ogg',
+          },
+        },
+      ],
+      biomes: [],
+      achievements: [],
+      diagnostics: [],
+    });
+
+    const decodedBuf = { duration: 4 } as AudioBuffer;
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      arrayBuffer: async () => new ArrayBuffer(8),
+    } as unknown as Response);
+    vi.stubGlobal('fetch', fetchMock);
+
+    const mockCtx = {
+      decodeAudioData: vi.fn().mockResolvedValue(decodedBuf),
+    } as unknown as AudioContext;
+
+    const buf = await loader.loadAudioBuffer(mockCtx, 'campfire');
+    expect(buf).toBe(decodedBuf);
+    expect(fetchMock).toHaveBeenCalledWith('/assets/audio/catalog_campfire.ogg');
+
+    // Load failure returns null without throwing
+    loader.clearCache();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 404,
+        statusText: 'Not Found',
+      } as Response)
+    );
+    await expect(
+      loader.loadAudioBuffer(mockCtx, '/assets/audio/missing_vinyl.ogg')
+    ).resolves.toBeNull();
+  });
 });
 
 function makePngAsset(id: string, src: string): AssetDef {

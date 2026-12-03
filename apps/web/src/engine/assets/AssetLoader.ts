@@ -422,6 +422,19 @@ export class AssetLoader {
     );
   }
 
+  private isAudioUrlOrPath(key: string): boolean {
+    return (
+      key.startsWith('/') ||
+      key.startsWith('./') ||
+      key.startsWith('../') ||
+      key.startsWith('http://') ||
+      key.startsWith('https://') ||
+      key.startsWith('blob:') ||
+      key.startsWith('data:') ||
+      /\.(?:ogg|wav|mp3|m4a|opus|webm|aac|flac)(?:[?#].*)?$/i.test(key)
+    );
+  }
+
   public async loadAudioBuffer(
     ctx: AudioContext,
     key: string
@@ -434,7 +447,12 @@ export class AssetLoader {
     }
 
     let src = '';
-    if (this.manifest) {
+    const catalogAsset = this.catalog?.assets?.find((a) => a.id === key);
+    if (catalogAsset?.emitter?.src) {
+      src = catalogAsset.emitter.src;
+    }
+
+    if (!src && this.manifest) {
       const ambience = this.manifest.audio?.ambience as
         | Record<string, { src: string }>
         | undefined;
@@ -451,6 +469,10 @@ export class AssetLoader {
         const match = bgm.find((b) => b.id === key);
         if (match?.src) src = match.src;
       }
+    }
+
+    if (!src && this.isAudioUrlOrPath(key)) {
+      src = key;
     }
 
     if (!src) {

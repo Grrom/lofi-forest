@@ -95,6 +95,13 @@ export interface BiomeAmbienceMix {
   rainLowPass?: boolean;
 }
 
+/** Optional ambient room tone for a biome (e.g. unintelligible walla murmur). */
+export interface BiomeRoomTone {
+  kind: 'walla';
+  liveliness: number;
+  src?: string;
+}
+
 /** Biome JSON definition replacing hardcoded zones. */
 export interface BiomeDef {
   id: string;
@@ -102,6 +109,7 @@ export interface BiomeDef {
   ambience: BiomeAmbienceMix;
   atmospherePreset: string;
   unlocks: string[];
+  roomTone?: BiomeRoomTone;
 }
 
 export const ACHIEVEMENT_TRIGGER_KINDS = [

@@ -1,4 +1,4 @@
-import type { BiomeId } from '@lofi/shared';
+import type { BiomeDef, BiomeId, BiomeRoomTone } from '@lofi/shared';
 import { StorageManager, type VolumePrefs } from '../systems/StorageManager';
 import { gameEvents } from '../engine/events';
 import { assetLoader, type AssetLoader } from '../engine/assets/AssetLoader';
@@ -16,10 +16,16 @@ import {
 } from './emitters';
 import {
   createBrownNoiseBuffer,
+  createCrackleBuffer,
+  createWallaBuffer,
   synthesizeWindChime,
   synthesizeTeleportArpeggio,
   type SynthHandle,
 } from './synths';
+
+export const DEFAULT_CRACKLE_LOWPASS_HZ = 3800;
+export const DEFAULT_CHATTER_LIVELINESS = 0.65;
+export const BIOME_RAMP_SEC = 1.5;
 
 export type MixerChannel = 'master' | 'music' | 'rain' | 'campfire' | 'ambience' | 'chatter';
 export type BiomeAmbienceChannel = 'forest' | 'rain' | 'pub';
@@ -28,6 +34,7 @@ export type { EmitterChannel, EmitterSpec, MapEmittersSource } from './emitters'
 export interface EmitterHandle {
   id: string;
   spec: EmitterSpec;
+  filterNode: BiquadFilterNode | null;
   gainNode: GainNode | null;
   pannerNode: StereoPannerNode | null;
   source: AudioBufferSourceNode | null;
@@ -118,6 +125,7 @@ export class EmitterManager {
     const entry: RegisteredEmitter = {
       id,
       spec: { ...spec },
+      filterNode: null,
       gainNode: null,
       pannerNode: null,
       source: null,
@@ -141,9 +149,33 @@ export class EmitterManager {
     const channels = this.channels;
     if (!ctx || !channels || entry.disposed) return;
 
+    const catalogAsset = entry.spec.assetId
+      ? this.loader.getCatalog()?.assets?.find((a) => a.id === entry.spec.assetId)
+      : undefined;
+    const effectiveKind = entry.spec.kind ?? catalogAsset?.emitter?.kind;
+
+    const lowpassCutoff =
+      entry.spec.lowpassCutoff === null
+        ? undefined
+        : entry.spec.lowpassCutoff ??
+          (effectiveKind === 'crackle' ? DEFAULT_CRACKLE_LOWPASS_HZ : undefined);
+
     const gainNode = ctx.createGain();
+    const filterNode =
+      lowpassCutoff !== undefined &&
+      Number.isFinite(lowpassCutoff) &&
+      lowpassCutoff > 0 &&
+      typeof ctx.createBiquadFilter === 'function'
+        ? ctx.createBiquadFilter()
+        : null;
     const pannerNode =
       typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+
+    if (filterNode && lowpassCutoff !== undefined) {
+      filterNode.type = 'lowpass';
+      filterNode.frequency.value = lowpassCutoff;
+      filterNode.connect(gainNode);
+    }
 
     let initGain = 0;
     let initPan = 0;
@@ -166,17 +198,39 @@ export class EmitterManager {
       gainNode.connect(destChannel);
     }
 
+    entry.filterNode = filterNode;
     entry.gainNode = gainNode;
     entry.pannerNode = pannerNode;
 
     let buffer: AudioBuffer | null = null;
     if (entry.spec.buffer !== undefined) {
       buffer = entry.spec.buffer;
-    } else if (entry.spec.soundKey) {
-      try {
-        buffer = await this.loader.loadAudioBuffer(ctx, entry.spec.soundKey);
-      } catch {
-        buffer = null;
+    } else {
+      const lookupKey =
+        catalogAsset?.emitter?.src ??
+        entry.spec.src ??
+        (catalogAsset ? undefined : entry.spec.soundKey);
+      if (lookupKey) {
+        try {
+          buffer = await this.loader.loadAudioBuffer(ctx, lookupKey);
+        } catch {
+          buffer = null;
+        }
+      }
+
+      if (entry.disposed || this.ctx !== ctx) {
+        return;
+      }
+
+      if (!buffer) {
+        if (effectiveKind === 'crackle') {
+          buffer = createCrackleBuffer(ctx);
+        } else if (effectiveKind === 'walla' || effectiveKind === 'chatter') {
+          buffer = createWallaBuffer(
+            ctx,
+            entry.spec.liveliness ?? DEFAULT_CHATTER_LIVELINESS
+          );
+        }
       }
     }
 
@@ -193,7 +247,7 @@ export class EmitterManager {
     }
     const duration = buffer.duration || 0;
     const startOffset = duration > 0 ? (v.offset * duration) % duration : 0;
-    source.connect(gainNode);
+    source.connect(filterNode ?? gainNode);
     source.start(0, startOffset);
     entry.source = source;
   }
@@ -208,6 +262,12 @@ export class EmitterManager {
         entry.source.disconnect();
       } catch {}
       entry.source = null;
+    }
+    if (entry.filterNode) {
+      try {
+        entry.filterNode.disconnect();
+      } catch {}
+      entry.filterNode = null;
     }
     if (entry.gainNode) {
       try {
@@ -327,10 +387,15 @@ export class AudioEngine {
   // 3 global biome mix ambient channels: forest, rain, pub (campfire is spatial via EmitterManager)
   public biomeGains!: Record<BiomeAmbienceChannel, GainNode>;
   public rainFilter!: BiquadFilterNode;
+  public roomToneGain!: GainNode;
   public readonly emitters: EmitterManager;
 
   // Active sources
   private ambientSources = new Map<BiomeAmbienceChannel, AudioBufferSourceNode>();
+  private roomToneSource: AudioBufferSourceNode | null = null;
+  private roomToneKey: string | null = null;
+  private roomToneRequestId = 0;
+  private biomeDefs = new Map<string, BiomeDef>();
   private mapEmitterIds = new Set<string>();
   private isRainNoise = false;
   private currentBiomeId: BiomeId = 'forest';
@@ -413,6 +478,8 @@ export class AudioEngine {
     }
     this.emitters.destroy();
     this.mapEmitterIds.clear();
+    this.stopRoomToneSource();
+    this.biomeDefs.clear();
     this._unlocked = false;
     this._started = false;
     this.chimeBuffer = null;
@@ -483,7 +550,11 @@ export class AudioEngine {
     rainBiomeGain.connect(rainFilter);
     rainFilter.connect(rainMixerGain);
 
+    const roomToneGain = ctx.createGain();
+    roomToneGain.connect(chatterMixerGain);
+
     this.rainFilter = rainFilter;
+    this.roomToneGain = roomToneGain;
 
     this.biomeGains = {
       forest: forestGain,
@@ -492,14 +563,18 @@ export class AudioEngine {
     };
 
     // Apply initial biome mix
-    const initMix = zoneMix(
-      this.currentBiomeId,
-      this.customAssetLoader.getCatalog()?.biomes
-    );
+    const initBiomeDef = this.resolveBiomeDef(this.currentBiomeId);
+    const initMix = initBiomeDef
+      ? initBiomeDef.ambience
+      : zoneMix(
+          this.currentBiomeId,
+          this.customAssetLoader.getCatalog()?.biomes
+        );
     forestGain.gain.value = initMix.forest;
     rainBiomeGain.gain.value = initMix.rain;
     pubGain.gain.value = initMix.pub;
     rainFilter.frequency.value = initMix.rainFilterCutoff;
+    roomToneGain.gain.value = initBiomeDef?.roomTone ? 1 : 0;
 
     this.emitters.setContext(ctx, this.channels);
 
@@ -636,11 +711,117 @@ export class AudioEngine {
     if (!map) return Promise.resolve();
 
     const pending: Promise<void>[] = [];
-    for (const { id, spec } of mapEmittersFromParsedMap(map)) {
+    const catalog = this.customAssetLoader.getCatalog();
+    for (const { id, spec } of mapEmittersFromParsedMap(map, catalog)) {
       this.mapEmitterIds.add(id);
       pending.push(this.emitters.register(id, spec));
     }
     return Promise.all(pending).then(() => undefined);
+  }
+
+  public setBiomeDefs(biomes: readonly BiomeDef[]): void {
+    this.biomeDefs.clear();
+    for (const b of biomes) {
+      this.biomeDefs.set(b.id, b);
+    }
+  }
+
+  public registerBiomeDef(biome: BiomeDef): void {
+    this.biomeDefs.set(biome.id, biome);
+  }
+
+  public getRoomToneSource(): AudioBufferSourceNode | null {
+    return this.roomToneSource;
+  }
+
+  private resolveBiomeDef(biomeId: BiomeId): BiomeDef | undefined {
+    return (
+      this.biomeDefs.get(biomeId) ??
+      this.customAssetLoader.getCatalog()?.biomes?.find((b) => b.id === biomeId)
+    );
+  }
+
+  private stopRoomToneSource(): void {
+    this.roomToneRequestId++;
+    if (this.roomToneSource) {
+      try {
+        this.roomToneSource.stop();
+        this.roomToneSource.disconnect();
+      } catch {}
+      this.roomToneSource = null;
+    }
+    this.roomToneKey = null;
+  }
+
+  private startRoomToneSource(
+    ctx: AudioContext,
+    buffer: AudioBuffer,
+    key: string
+  ): void {
+    if (this.roomToneSource) {
+      try {
+        this.roomToneSource.stop();
+        this.roomToneSource.disconnect();
+      } catch {}
+      this.roomToneSource = null;
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.connect(this.roomToneGain);
+    source.start(0);
+    this.roomToneSource = source;
+    this.roomToneKey = key;
+  }
+
+  private async ensureRoomToneSource(
+    biomeId: BiomeId,
+    roomTone: BiomeRoomTone
+  ): Promise<void> {
+    const ctx = this.ctx;
+    if (!ctx || !this.roomToneGain) return;
+
+    const catalog = this.customAssetLoader.getCatalog();
+    const catalogAsset = catalog?.assets?.find(
+      (a) => a.id === `room_tone_${biomeId}` || a.id === 'walla'
+    );
+    const manifestAmbience = (
+      this.customAssetLoader.getManifest()?.audio?.ambience as
+        | Record<string, { src: string }>
+        | undefined
+    )?.walla?.src;
+    const src = roomTone.src ?? catalogAsset?.emitter?.src ?? manifestAmbience;
+    const nextKey = `${roomTone.kind}:${roomTone.liveliness}:${src ?? ''}`;
+
+    if (this.roomToneSource && this.roomToneKey === nextKey) {
+      return;
+    }
+
+    const reqId = ++this.roomToneRequestId;
+    if (src) {
+      let buffer: AudioBuffer | null = null;
+      try {
+        buffer = await this.customAssetLoader.loadAudioBuffer(ctx, src);
+      } catch {
+        buffer = null;
+      }
+      if (
+        reqId !== this.roomToneRequestId ||
+        this.ctx !== ctx ||
+        this.currentBiomeId !== biomeId
+      ) {
+        return;
+      }
+      this.startRoomToneSource(
+        ctx,
+        buffer ?? createWallaBuffer(ctx, roomTone.liveliness),
+        nextKey
+      );
+      return;
+    }
+
+    const buffer = createWallaBuffer(ctx, roomTone.liveliness);
+    this.startRoomToneSource(ctx, buffer, nextKey);
   }
 
   public setVolume(channel: MixerChannel, value: number): void {
@@ -674,15 +855,19 @@ export class AudioEngine {
   }
 
   /**
-   * On biomeChanged, ramp each ambience channel gain with linearRampToValueAtTime over 1.5 s.
+   * On biomeChanged, ramp each ambience channel gain and optional roomTone gain
+   * with linearRampToValueAtTime over 1.5 s.
    */
   public setBiome(biome: BiomeId): void {
     this.currentBiomeId = biome;
     if (!this.ctx || !this.biomeGains) return;
 
-    const mix = zoneMix(biome, this.customAssetLoader.getCatalog()?.biomes);
+    const biomeDef = this.resolveBiomeDef(biome);
+    const mix = biomeDef
+      ? biomeDef.ambience
+      : zoneMix(biome, this.customAssetLoader.getCatalog()?.biomes);
     const now = this.ctx.currentTime;
-    const rampEnd = now + 1.5;
+    const rampEnd = now + BIOME_RAMP_SEC;
 
     const targets: [BiomeAmbienceChannel, number][] = [
       ['forest', mix.forest],
@@ -691,35 +876,19 @@ export class AudioEngine {
     ];
 
     for (const [ch, target] of targets) {
-      const gainNode = this.biomeGains[ch];
-      if (gainNode) {
-        if (gainNode.gain.cancelScheduledValues) {
-          gainNode.gain.cancelScheduledValues(now);
-        }
-        if (gainNode.gain.setValueAtTime) {
-          gainNode.gain.setValueAtTime(gainNode.gain.value, now);
-        }
-        if (gainNode.gain.linearRampToValueAtTime) {
-          gainNode.gain.linearRampToValueAtTime(target, rampEnd);
-        } else {
-          gainNode.gain.value = target;
-        }
-      }
+      rampAudioParam(this.biomeGains[ch]?.gain, target, now, rampEnd);
     }
 
     if (this.rainFilter) {
-      const targetFreq = mix.rainFilterCutoff;
-      if (this.rainFilter.frequency.cancelScheduledValues) {
-        this.rainFilter.frequency.cancelScheduledValues(now);
-      }
-      if (this.rainFilter.frequency.setValueAtTime) {
-        this.rainFilter.frequency.setValueAtTime(this.rainFilter.frequency.value, now);
-      }
-      if (this.rainFilter.frequency.linearRampToValueAtTime) {
-        this.rainFilter.frequency.linearRampToValueAtTime(targetFreq, rampEnd);
-      } else {
-        this.rainFilter.frequency.value = targetFreq;
-      }
+      rampAudioParam(this.rainFilter.frequency, mix.rainFilterCutoff, now, rampEnd);
+    }
+
+    const roomTone = biomeDef?.roomTone;
+    if (this.roomToneGain) {
+      rampAudioParam(this.roomToneGain.gain, roomTone ? 1 : 0, now, rampEnd);
+    }
+    if (roomTone) {
+      void this.ensureRoomToneSource(biome, roomTone);
     }
   }
 
@@ -927,6 +1096,12 @@ export class AudioEngine {
     this.startAmbience().catch((err) => console.warn('Ambience start error:', err));
     this.startBgm().catch((err) => console.warn('BGM start error:', err));
     this.preloadChime().catch((err) => console.warn('Chime preload error:', err));
+    const initRoomTone = this.resolveBiomeDef(this.currentBiomeId)?.roomTone;
+    if (initRoomTone) {
+      this.ensureRoomToneSource(this.currentBiomeId, initRoomTone).catch((err) =>
+        console.warn('RoomTone start error:', err)
+      );
+    }
   }
 
   /**
@@ -1045,6 +1220,8 @@ export class AudioEngine {
       } catch {}
     }
     this.ambientSources.clear();
+    this.stopRoomToneSource();
+    this.biomeDefs.clear();
 
     if (this.currentBgmSource) {
       try {

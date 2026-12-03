@@ -12,6 +12,7 @@ import {
   type AssetVisual,
   type BiomeAmbienceMix,
   type BiomeDef,
+  type BiomeRoomTone,
   type CatalogDiagnostic,
   type CatalogIndex,
   type CollisionBounds,
@@ -489,6 +490,7 @@ const BIOME_KEYS = new Set([
   'ambience',
   'atmospherePreset',
   'unlocks',
+  'roomTone',
 ]);
 const AMBIENCE_KEYS = new Set([
   'forest',
@@ -498,6 +500,40 @@ const AMBIENCE_KEYS = new Set([
   'rainFilterCutoff',
   'rainLowPass',
 ]);
+const ROOM_TONE_KINDS = ['walla'] as const;
+const ROOM_TONE_KEYS = new Set(['kind', 'liveliness', 'src']);
+
+function validateRoomTone(raw: unknown): ValidationResult<BiomeRoomTone> {
+  if (!isPlainObject(raw)) return fail('"roomTone" must be a JSON object');
+
+  const warnings: string[] = [];
+  warnUnknownFields(raw, ROOM_TONE_KEYS, 'roomTone', warnings);
+
+  const kind = requireEnum(raw, 'kind', 'roomTone.kind', ROOM_TONE_KINDS);
+  if (!kind.ok) return fail(kind.error, warnings);
+
+  const liveliness = requireNumber(raw, 'liveliness', 'roomTone.liveliness', {
+    min: 0,
+    max: 1,
+  });
+  if (!liveliness.ok) return fail(liveliness.error, warnings);
+
+  let src: string | undefined;
+  if (raw.src !== undefined) {
+    const srcRes = requireNonEmptyString(raw, 'src', 'roomTone.src');
+    if (!srcRes.ok) return fail(srcRes.error, warnings);
+    src = srcRes.value;
+  }
+
+  return ok(
+    {
+      kind: kind.value,
+      liveliness: liveliness.value,
+      ...(src !== undefined ? { src } : {}),
+    },
+    warnings
+  );
+}
 
 function validateAmbienceMix(raw: unknown): ValidationResult<BiomeAmbienceMix> {
   if (raw === undefined) return fail('Missing required field "ambience"');
@@ -597,6 +633,14 @@ export function validateBiomeDef(input: unknown): ValidationResult<BiomeDef> {
     unlocks.push(item);
   }
 
+  let roomTone: BiomeRoomTone | undefined;
+  if (input.roomTone !== undefined) {
+    const rtRes = validateRoomTone(input.roomTone);
+    warnings.push(...rtRes.warnings);
+    if (!rtRes.ok) return fail(rtRes.error, warnings);
+    roomTone = rtRes.value;
+  }
+
   return ok(
     {
       id: id.value,
@@ -604,6 +648,7 @@ export function validateBiomeDef(input: unknown): ValidationResult<BiomeDef> {
       ambience: ambience.value,
       atmospherePreset: atmospherePreset.value,
       unlocks,
+      ...(roomTone !== undefined ? { roomTone } : {}),
     },
     warnings
   );

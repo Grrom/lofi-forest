@@ -1,0 +1,92 @@
+import { describe, it, expect } from 'vitest';
+import { createMockAudioContext } from './mockAudioContext';
+import { createCrackleBuffer, createWallaBuffer } from './synths';
+
+function measureBufferStats(buf: AudioBuffer) {
+  const data = buf.getChannelData(0);
+  let maxAbs = 0;
+  let sumSq = 0;
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i];
+    const a = Math.abs(v);
+    if (a > maxAbs) maxAbs = a;
+    sumSq += v * v;
+  }
+  return {
+    maxAbs,
+    rms: Math.sqrt(sumSq / data.length),
+  };
+}
+
+function measureModulationDepth(buf: AudioBuffer, chunkSamples: number): number {
+  const data = buf.getChannelData(0);
+  const chunkRms: number[] = [];
+  for (let start = 0; start + chunkSamples <= data.length; start += chunkSamples) {
+    let sumSq = 0;
+    for (let i = 0; i < chunkSamples; i++) {
+      const v = data[start + i];
+      sumSq += v * v;
+    }
+    chunkRms.push(Math.sqrt(sumSq / chunkSamples));
+  }
+  const mean = chunkRms.reduce((acc, v) => acc + v, 0) / chunkRms.length;
+  const min = Math.min(...chunkRms);
+  const max = Math.max(...chunkRms);
+  return mean > 0 ? (max - min) / mean : 0;
+}
+
+describe('audio/synths', () => {
+  // Acceptance criterion:
+  // "Crackle and walla buffer builders return non-silent buffers of the requested length; walla liveliness changes modulation depth (tests)."
+  it('createCrackleBuffer returns a non-silent buffer of the requested length', () => {
+    const ctx = createMockAudioContext();
+
+    const bufDefault = createCrackleBuffer(ctx);
+    expect(bufDefault.length).toBe(Math.floor(ctx.sampleRate * 4));
+    expect(measureBufferStats(bufDefault).maxAbs).toBeGreaterThan(0);
+
+    const bufCustom = createCrackleBuffer(ctx, 1.5);
+    expect(bufCustom.length).toBe(Math.floor(ctx.sampleRate * 1.5));
+    const stats = measureBufferStats(bufCustom);
+    expect(stats.maxAbs).toBeGreaterThan(0);
+    expect(stats.maxAbs).toBeLessThanOrEqual(1);
+    expect(stats.rms).toBeGreaterThan(0);
+
+    // Even a very short buffer is guaranteed non-silent
+    const bufShort = createCrackleBuffer(ctx, 0.01);
+    expect(bufShort.length).toBe(Math.floor(ctx.sampleRate * 0.01));
+    expect(measureBufferStats(bufShort).maxAbs).toBeGreaterThan(0);
+  });
+
+  // Acceptance criterion:
+  // "Crackle and walla buffer builders return non-silent buffers of the requested length; walla liveliness changes modulation depth (tests)."
+  it('createWallaBuffer returns a non-silent buffer of the requested length and liveliness changes modulation depth', () => {
+    const ctx = createMockAudioContext();
+
+    const cafeBuf = createWallaBuffer(ctx, 0.1, 4);
+    const pubBuf = createWallaBuffer(ctx, 0.95, 4);
+
+    expect(cafeBuf.length).toBe(Math.floor(ctx.sampleRate * 4));
+    expect(pubBuf.length).toBe(Math.floor(ctx.sampleRate * 4));
+
+    const cafeStats = measureBufferStats(cafeBuf);
+    const pubStats = measureBufferStats(pubBuf);
+    expect(cafeStats.maxAbs).toBeGreaterThan(0);
+    expect(cafeStats.maxAbs).toBeLessThanOrEqual(1);
+    expect(cafeStats.rms).toBeGreaterThan(0);
+    expect(pubStats.maxAbs).toBeGreaterThan(0);
+    expect(pubStats.maxAbs).toBeLessThanOrEqual(1);
+    expect(pubStats.rms).toBeGreaterThan(0);
+
+    // Short custom length check
+    const shortBuf = createWallaBuffer(ctx, 0.6, 1.25);
+    expect(shortBuf.length).toBe(Math.floor(ctx.sampleRate * 1.25));
+    expect(measureBufferStats(shortBuf).rms).toBeGreaterThan(0);
+
+    // Higher liveliness (pub) produces noticeably deeper amplitude modulation than low liveliness (cafe)
+    const chunkSamples = Math.floor(ctx.sampleRate * 0.1); // 100 ms chunks
+    const cafeDepth = measureModulationDepth(cafeBuf, chunkSamples);
+    const pubDepth = measureModulationDepth(pubBuf, chunkSamples);
+    expect(pubDepth).toBeGreaterThan(cafeDepth * 1.5);
+  });
+});

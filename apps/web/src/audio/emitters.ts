@@ -1,4 +1,10 @@
-import { TILE_SIZE, type EmitterKind, type EmitterVariation } from '@lofi/shared';
+import {
+  TILE_SIZE,
+  type AssetDef,
+  type CatalogIndex,
+  type EmitterKind,
+  type EmitterVariation,
+} from '@lofi/shared';
 
 export type EmitterChannel = 'campfire' | 'ambience' | 'chatter';
 
@@ -26,6 +32,12 @@ export interface EmitterSpec {
   falloff?: number;
   volume?: number;
   maxPan?: number;
+  /** Emitter kind ('loop' | 'crackle' | 'walla' | 'chatter'). */
+  kind?: EmitterKind;
+  /** Explicit audio URL/path (e.g. from catalog emitter.src). */
+  src?: string;
+  /** Catalog asset id associated with this emitter. */
+  assetId?: string;
   /** Audio asset key in manifest/AssetLoader (e.g. 'campfire'). */
   soundKey?: string;
   /** Optional pre-decoded buffer override (useful in tests or synths). */
@@ -34,6 +46,10 @@ export interface EmitterSpec {
   seed?: string | number;
   /** Optional variation bounds overriding VARIATION_BOUNDS. */
   variationBounds?: EmitterVariationBounds;
+  /** Optional liveliness in [0, 1] for procedural walla/chatter synths. */
+  liveliness?: number;
+  /** Optional warm lowpass cutoff in Hz; null disables, undefined defaults for crackle. */
+  lowpassCutoff?: number | null;
 }
 
 export interface MapCampfireLike {
@@ -64,6 +80,25 @@ export interface MapEmitterLike {
   volume?: number;
   pan?: number;
   seed?: string | number;
+  liveliness?: number;
+  lowpassCutoff?: number | null;
+}
+
+export interface MapPropLike {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  assetId: string;
+  src?: string;
+  radius?: number;
+  falloff?: number;
+  volume?: number;
+  pan?: number;
+  seed?: string | number;
+  lowpassCutoff?: number | null;
 }
 
 export interface MapEmittersSource {
@@ -71,6 +106,7 @@ export interface MapEmittersSource {
   tileHeight?: number;
   campfires?: MapCampfireLike[];
   emitters?: MapEmitterLike[];
+  props?: MapPropLike[];
 }
 
 export interface RegisteredMapEmitter {
@@ -188,9 +224,50 @@ export function variation(
 }
 
 export function channelForEmitterKind(kind: EmitterKind | string | undefined): EmitterChannel {
-  if (kind === 'crackle') return 'campfire';
+  if (kind === 'crackle') return 'ambience';
   if (kind === 'walla' || kind === 'chatter') return 'chatter';
   return 'ambience';
+}
+
+/**
+ * Builds an EmitterSpec from a catalog AssetDef that defines `emitter` defaults.
+ * Returns null if the asset has no `emitter` configuration.
+ */
+export function emitterSpecFromAsset(
+  asset: AssetDef,
+  pos: { x: number; y: number },
+  overrides: Partial<EmitterSpec> = {}
+): EmitterSpec | null {
+  const em = asset.emitter;
+  if (!em) return null;
+
+  const kind = overrides.kind ?? em.kind;
+  const src = overrides.src ?? em.src;
+  const assetId = overrides.assetId ?? asset.id;
+
+  return {
+    x: pos.x,
+    y: pos.y,
+    channel: overrides.channel ?? channelForEmitterKind(kind),
+    kind,
+    radius: overrides.radius ?? em.radius,
+    falloff: overrides.falloff ?? em.falloff,
+    volume: overrides.volume ?? em.volume,
+    maxPan: overrides.maxPan ?? em.pan,
+    ...(src !== undefined ? { src } : {}),
+    assetId,
+    soundKey: overrides.soundKey ?? src ?? assetId,
+    seed: overrides.seed ?? asset.id,
+    variationBounds: overrides.variationBounds ?? {
+      maxOffset: em.variation.offset,
+      maxPitch: em.variation.pitch,
+    },
+    ...(overrides.liveliness !== undefined ? { liveliness: overrides.liveliness } : {}),
+    ...(overrides.lowpassCutoff !== undefined
+      ? { lowpassCutoff: overrides.lowpassCutoff }
+      : {}),
+    ...(overrides.buffer !== undefined ? { buffer: overrides.buffer } : {}),
+  };
 }
 
 function allocateUniqueId(base: string, fallbackId: number, used: Set<string>): string {
@@ -214,16 +291,24 @@ function allocateUniqueId(base: string, fallbackId: number, used: Set<string>): 
 }
 
 /**
- * Converts parsed map campfires and emitter objects into emitter specs.
+ * Converts parsed map campfires, emitter objects, and emitter-bearing props into emitter specs.
  */
 export function mapEmittersFromParsedMap(
-  map: MapEmittersSource | null | undefined
+  map: MapEmittersSource | null | undefined,
+  catalog?: CatalogIndex | null
 ): RegisteredMapEmitter[] {
   if (!map) return [];
   const tw = map.tileWidth || TILE_SIZE;
   const th = map.tileHeight || TILE_SIZE;
   const usedIds = new Set<string>();
   const result: RegisteredMapEmitter[] = [];
+
+  const assetsById = new Map<string, AssetDef>();
+  if (catalog?.assets) {
+    for (const asset of catalog.assets) {
+      assetsById.set(asset.id, asset);
+    }
+  }
 
   for (const cf of map.campfires ?? []) {
     const id = allocateUniqueId(cf.name || `campfire_${cf.id}`, cf.id, usedIds);
@@ -247,23 +332,65 @@ export function mapEmittersFromParsedMap(
     const id = allocateUniqueId(em.name || `emitter_${em.id}`, em.id, usedIds);
     const w = em.width !== undefined ? em.width : tw;
     const h = em.height !== undefined ? em.height : th;
-    const channel = em.channel ?? channelForEmitterKind(em.kind);
+    const asset = em.assetId ? assetsById.get(em.assetId) : undefined;
+    const kind = em.kind ?? asset?.emitter?.kind;
+    const channel = em.channel ?? channelForEmitterKind(kind);
+    const src = em.src ?? asset?.emitter?.src;
     const fallbackKey =
-      em.kind === 'crackle' ? 'campfire' : em.kind ?? 'ambience';
+      kind === 'crackle' || kind === 'walla' || kind === 'chatter'
+        ? undefined
+        : 'ambience';
+    const soundKey = src || em.assetId || fallbackKey;
+    const variationBounds = asset?.emitter?.variation
+      ? {
+          maxOffset: asset.emitter.variation.offset,
+          maxPitch: asset.emitter.variation.pitch,
+        }
+      : undefined;
     result.push({
       id,
       spec: {
         x: em.x + w / 2,
         y: em.y + h / 2,
         channel,
-        soundKey: em.src || em.assetId || fallbackKey,
-        radius: em.radius ?? DEFAULT_EMITTER_RADIUS,
-        falloff: em.falloff ?? DEFAULT_EMITTER_FALLOFF,
-        volume: em.volume ?? 1,
-        maxPan: em.pan ?? DEFAULT_EMITTER_MAX_PAN,
+        ...(kind !== undefined ? { kind } : {}),
+        ...(src !== undefined ? { src } : {}),
+        ...(em.assetId !== undefined ? { assetId: em.assetId } : {}),
+        ...(soundKey !== undefined ? { soundKey } : {}),
+        radius: em.radius ?? asset?.emitter?.radius ?? DEFAULT_EMITTER_RADIUS,
+        falloff: em.falloff ?? asset?.emitter?.falloff ?? DEFAULT_EMITTER_FALLOFF,
+        volume: em.volume ?? asset?.emitter?.volume ?? 1,
+        maxPan: em.pan ?? asset?.emitter?.pan ?? DEFAULT_EMITTER_MAX_PAN,
         seed: em.seed ?? (em.name || em.id),
+        ...(variationBounds ? { variationBounds } : {}),
+        ...(em.liveliness !== undefined ? { liveliness: em.liveliness } : {}),
+        ...(em.lowpassCutoff !== undefined ? { lowpassCutoff: em.lowpassCutoff } : {}),
       },
     });
+  }
+
+  for (const prop of map.props ?? []) {
+    const asset = assetsById.get(prop.assetId);
+    if (!asset?.emitter) continue;
+    const id = allocateUniqueId(prop.name || `${prop.assetId}_${prop.id}`, prop.id, usedIds);
+    const w = prop.width !== undefined ? prop.width : tw;
+    const h = prop.height !== undefined ? prop.height : th;
+    const spec = emitterSpecFromAsset(
+      asset,
+      { x: prop.x + w / 2, y: prop.y + h / 2 },
+      {
+        ...(prop.src !== undefined ? { src: prop.src } : {}),
+        ...(prop.radius !== undefined ? { radius: prop.radius } : {}),
+        ...(prop.falloff !== undefined ? { falloff: prop.falloff } : {}),
+        ...(prop.volume !== undefined ? { volume: prop.volume } : {}),
+        ...(prop.pan !== undefined ? { maxPan: prop.pan } : {}),
+        ...(prop.lowpassCutoff !== undefined ? { lowpassCutoff: prop.lowpassCutoff } : {}),
+        seed: prop.seed ?? (prop.name || prop.id),
+      }
+    );
+    if (spec) {
+      result.push({ id, spec });
+    }
   }
 
   return result;

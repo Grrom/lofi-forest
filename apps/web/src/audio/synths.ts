@@ -23,6 +23,135 @@ export function createBrownNoiseBuffer(
 }
 
 /**
+ * Generates a vinyl crackle AudioBuffer using sparse impulses shaped by
+ * a high-pass filter and a gentle low-pass filter for warmth.
+ */
+export function createCrackleBuffer(
+  ctx: AudioContext,
+  durationSec = 4
+): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  const bufferSize = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, bufferSize, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  // Sparse vinyl pops (~18 pops/sec) plus very subtle dust micro-ticks
+  const popProb = 18 / sampleRate;
+  const dustProb = 60 / sampleRate;
+  let hasImpulse = false;
+
+  for (let i = 0; i < bufferSize; i++) {
+    const r = Math.random();
+    if (r < popProb) {
+      const sign = Math.random() < 0.5 ? -1 : 1;
+      data[i] = sign * (0.35 + Math.random() * 0.55);
+      hasImpulse = true;
+    } else if (r < popProb + dustProb) {
+      const sign = Math.random() < 0.5 ? -1 : 1;
+      data[i] = sign * (0.04 + Math.random() * 0.12);
+      hasImpulse = true;
+    }
+  }
+
+  // Guarantee non-silent output even on very short requested buffer lengths
+  if (!hasImpulse) {
+    data[Math.floor(bufferSize / 2)] = 0.7;
+  }
+
+  // 1-pole high-pass (~900 Hz) followed by gentle 1-pole low-pass (~4500 Hz) for warmth
+  const dt = 1 / sampleRate;
+  const rcHp = 1 / (2 * Math.PI * 900);
+  const alphaHp = rcHp / (rcHp + dt);
+  const rcLp = 1 / (2 * Math.PI * 4500);
+  const alphaLp = dt / (rcLp + dt);
+
+  let prevX = 0;
+  let hpOut = 0;
+  let lpOut = 0;
+  for (let i = 0; i < bufferSize; i++) {
+    const x = data[i];
+    hpOut = alphaHp * (hpOut + x - prevX);
+    prevX = x;
+    lpOut = lpOut + alphaLp * (hpOut - lpOut);
+    data[i] = Math.max(-1, Math.min(1, lpOut));
+  }
+
+  return buffer;
+}
+
+/**
+ * Generates an unintelligible room walla / murmur AudioBuffer using band-passed
+ * noise with slow amplitude modulation whose depth scales with `liveliness` in [0, 1].
+ * Higher liveliness suits lively pubs; lower liveliness suits quiet cafes.
+ */
+export function createWallaBuffer(
+  ctx: AudioContext,
+  liveliness = 0.5,
+  durationSec = 4
+): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  const bufferSize = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, bufferSize, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  const clampedLiveliness = Number.isFinite(liveliness)
+    ? Math.max(0, Math.min(1, liveliness))
+    : 0.5;
+
+  // Biquad band-pass centered around 650 Hz (Q = 1.2) for warm, unintelligible vocal murmur
+  const centerHz = Math.min(650, sampleRate * 0.4);
+  const q = 1.2;
+  const w0 = (2 * Math.PI * centerHz) / sampleRate;
+  const alpha = Math.sin(w0) / (2 * q);
+  const a0 = 1 + alpha;
+  const b0 = alpha / a0;
+  const b2 = -alpha / a0;
+  const a1 = (-2 * Math.cos(w0)) / a0;
+  const a2 = (1 - alpha) / a0;
+
+  // Loop-aligned slow LFO cycles so modulation loops cleanly and scales depth with liveliness
+  const effectiveDur = bufferSize / sampleRate;
+  const c1 = Math.max(1, Math.round(0.5 * effectiveDur));
+  const c2 = Math.max(2, Math.round(1.25 * effectiveDur));
+  const c3 = Math.max(3, Math.round(2.25 * effectiveDur));
+  const depth = 0.1 + 0.7 * clampedLiveliness;
+
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  let maxAbs = 0;
+
+  for (let i = 0; i < bufferSize; i++) {
+    const white = Math.random() * 2 - 1;
+    const bp = b0 * white + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = white;
+    y2 = y1;
+    y1 = bp;
+
+    const phase = i / bufferSize;
+    const mod =
+      0.55 * Math.sin(2 * Math.PI * c1 * phase) +
+      0.30 * Math.sin(2 * Math.PI * c2 * phase + 1.1) +
+      0.15 * Math.sin(2 * Math.PI * c3 * phase + 2.3);
+    const envelope = 0.55 * (1 + depth * mod);
+
+    const sample = Math.max(-1, Math.min(1, bp * 3.0 * envelope));
+    data[i] = sample;
+    const abs = Math.abs(sample);
+    if (abs > maxAbs) maxAbs = abs;
+  }
+
+  // Safety guarantee against all-zero degenerate edge cases
+  if (maxAbs === 0) {
+    data[0] = 0.1;
+  }
+
+  return buffer;
+}
+
+/**
  * Synthesizes a gentle sine/triangle wind-chime at scheduled time `when`.
  */
 export function synthesizeWindChime(
