@@ -10,5 +10,5 @@
     "rainFilterCutoff": 20000
   },
   "atmospherePreset": "lake",
-  "unlocks": []
+  "unlocks": ["bench"]
 }

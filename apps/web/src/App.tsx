@@ -22,6 +22,7 @@ import { BiomeDiscoveryToast } from './components/BiomeDiscoveryToast';
 import { PomoCard } from './components/PomoCard';
 import { RosterPanel } from './components/RosterPanel';
 import { RoomControls } from './components/RoomControls';
+import { CabinDecorPanel } from './components/CabinDecorPanel';
 import { createTransport, parseRoomParam } from './net/createTransport';
 import type { TransportStatus } from './net/TransportAdapter';
 import { PUBLIC_ROOM_CODE } from '@lofi/shared';
@@ -57,6 +58,18 @@ export default function App({ search }: { search?: string } = {}) {
       gameEngine?.transport?.mode === 'public'
     );
   });
+  const [currentMapId, setCurrentMapId] = useState<string>(
+    () => gameEngine?.currentMapId ?? 'starter'
+  );
+  const [isDecorating, setIsDecorating] = useState<boolean>(
+    () => gameEngine?.isDecorating ?? false
+  );
+  const [selectedDecorAssetId, setSelectedDecorAssetId] = useState<string | null>(
+    () => gameEngine?.selectedDecorAssetId ?? null
+  );
+  const [cabinItemCount, setCabinItemCount] = useState<number>(
+    () => gameEngine?.cabinLayout?.items?.length ?? 0
+  );
 
   useEffect(() => {
     // Sync Auto-Stroll and Vibe states on manual input
@@ -96,6 +109,24 @@ export default function App({ search }: { search?: string } = {}) {
       setIsPublic(true);
     });
 
+    const unsubMapChanged = gameEvents.on('mapChanged', ({ mapId }) => {
+      setCurrentMapId(mapId);
+      setIsDecorating(gameEngine?.isDecorating ?? false);
+      setCabinItemCount(gameEngine?.cabinLayout?.items?.length ?? 0);
+    });
+
+    const unsubDecorMode = gameEvents.on(
+      'cabinDecorModeChanged',
+      ({ active, selectedAssetId }) => {
+        setIsDecorating(active);
+        setSelectedDecorAssetId(selectedAssetId);
+      }
+    );
+
+    const unsubCabinLayout = gameEvents.on('cabinLayoutChanged', ({ items }) => {
+      setCabinItemCount(items.length);
+    });
+
     return () => {
       unsubInput();
       unsubToast();
@@ -103,6 +134,9 @@ export default function App({ search }: { search?: string } = {}) {
       unsubStatus();
       unsubToggleOverlay();
       unsubAssigned();
+      unsubMapChanged();
+      unsubDecorMode();
+      unsubCabinLayout();
       if (toastTimer) clearTimeout(toastTimer);
     };
   }, []);
@@ -364,6 +398,19 @@ export default function App({ search }: { search?: string } = {}) {
       <MixerPanel />
       <PomoCard />
       <RosterPanel />
+      {currentMapId === 'cabin' && (
+        <CabinDecorPanel
+          isDecorating={isDecorating}
+          selectedAssetId={selectedDecorAssetId}
+          itemCount={cabinItemCount}
+          onToggleDecorating={() => {
+            gameEngine?.setDecoratingMode?.(!isDecorating);
+          }}
+          onSelectAsset={(assetId) => {
+            gameEngine?.setSelectedDecorAssetId?.(assetId);
+          }}
+        />
+      )}
       <div className="hud-fast-travel" style={{ marginTop: '12px' }}>
         <div
           style={{

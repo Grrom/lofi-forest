@@ -174,6 +174,7 @@ export interface ParsedDoor {
   name: string;
   doorId: string;
   targetDoorId: string;
+  targetMap?: string;
   x: number;
   y: number;
   tileX: number;
@@ -437,11 +438,17 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
       const targetDoorId = String(
         getPropValue(obj.properties, 'targetDoorId') || ''
       );
+      const rawTargetMap = getPropValue(obj.properties, 'targetMap');
+      const targetMap =
+        typeof rawTargetMap === 'string' && rawTargetMap.length > 0
+          ? rawTargetMap
+          : undefined;
       doors.push({
         id: obj.id,
         name: obj.name,
         doorId,
         targetDoorId,
+        ...(targetMap ? { targetMap } : {}),
         x,
         y,
         tileX,
