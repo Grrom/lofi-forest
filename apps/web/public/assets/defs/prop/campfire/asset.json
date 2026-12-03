@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "campfire",
+  "name": "Campfire",
+  "category": "prop",
+  "gid": 14,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:campfire"
+  },
+  "size": {
+    "w": 32,
+    "h": 60
+  },
+  "baseY": 60,
+  "collision": {
+    "x": 0,
+    "y": 28,
+    "w": 32,
+    "h": 32
+  }
+}

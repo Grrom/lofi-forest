@@ -1,0 +1,14 @@
+{
+  "id": "lake",
+  "name": "Lakeside Dock",
+  "ambience": {
+    "forest": 0.4,
+    "campfire": 0,
+    "rain": 1,
+    "pub": 0,
+    "rainLowPass": false,
+    "rainFilterCutoff": 20000
+  },
+  "atmospherePreset": "lake",
+  "unlocks": []
+}

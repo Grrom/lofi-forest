@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "pier_planks",
+  "name": "Pier Planks",
+  "category": "terrain_tile",
+  "gid": 15,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:pier_planks"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32
+}

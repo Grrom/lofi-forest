@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "dirt_path",
+  "name": "Dirt Path",
+  "category": "terrain_tile",
+  "gid": 3,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:dirt_path"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32
+}

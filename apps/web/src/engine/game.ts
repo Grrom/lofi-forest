@@ -26,6 +26,7 @@ import { NetSync } from '../net/NetSync';
 import { generateStarterMap } from './starterMapData';
 import { SpectatorCycleController } from '../systems/spectator';
 import { audioEngine } from '../audio/AudioEngine';
+import { setBiomeDefs } from '../audio/zoneMix';
 
 export const EMITTER_UPDATE_INTERVAL_MS = 100;
 
@@ -372,7 +373,7 @@ export class GameEngine {
     setupPixi();
 
     // 2. Load manifest and catalog
-    const [manifest] = await Promise.all([
+    const [manifest, catalog] = await Promise.all([
       assetLoader.loadManifest().catch((err) => {
         console.warn('Initial manifest load failed, using fallbacks:', err);
         return null;
@@ -382,6 +383,7 @@ export class GameEngine {
         return null;
       }),
     ]);
+    setBiomeDefs(catalog?.biomes ?? null);
 
     // 3. Initialize Pixi Application:
     // antialias:false, roundPixels:true, resolution matches the display so that

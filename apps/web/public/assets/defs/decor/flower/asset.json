@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "flower",
+  "name": "Wildflowers",
+  "category": "decor",
+  "gid": 17,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:flower"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32
+}

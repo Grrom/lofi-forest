@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "water_0",
+  "name": "Water",
+  "category": "terrain_tile",
+  "gid": 4,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:water_0"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32,
+  "collision": {
+    "x": 0,
+    "y": 0,
+    "w": 32,
+    "h": 32
+  }
+}

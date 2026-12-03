@@ -3,6 +3,7 @@ import {
   validateCatalogIndex,
   type AssetDef,
   type AssetManifest,
+  type BiomeDef,
   type CatalogIndex,
   type EmoteId,
   type HatId,
@@ -16,6 +17,7 @@ import {
   getPlaceholderTexture,
   getTilePlaceholder,
 } from './placeholders';
+import { registerProceduralGenerators } from './proceduralGenerators';
 
 export type TextureGenerator = (def: AssetDef) => Texture;
 
@@ -23,11 +25,17 @@ export class AssetLoader {
   private manifest: AssetManifest | null = null;
   private catalog: CatalogIndex | null = null;
   private assetById = new Map<string, AssetDef>();
+  private assetByGid = new Map<number, AssetDef>();
+  private biomeById = new Map<string, BiomeDef>();
   private generators = new Map<string, TextureGenerator>();
   private textureCache = new Map<string, Texture>();
   private audioCache = new Map<string, AudioBuffer>();
   private failedAudioKeys = new Set<string>();
   private warnedKeys = new Set<string>();
+
+  constructor() {
+    registerProceduralGenerators(this);
+  }
 
   public warnOnce(key: string, message: string): void {
     if (!this.warnedKeys.has(key)) {
@@ -70,12 +78,24 @@ export class AssetLoader {
     this.generators.set(name, fn);
   }
 
+  public hasGenerator(name: string): boolean {
+    return this.generators.has(name);
+  }
+
   public setCatalog(catalog: CatalogIndex | null): void {
     this.catalog = catalog;
     this.assetById.clear();
+    this.assetByGid.clear();
+    this.biomeById.clear();
     if (catalog) {
       for (const asset of catalog.assets) {
         this.assetById.set(asset.id, asset);
+        if (asset.gid !== undefined) {
+          this.assetByGid.set(asset.gid, asset);
+        }
+      }
+      for (const biome of catalog.biomes) {
+        this.biomeById.set(biome.id, biome);
       }
     }
   }
@@ -86,6 +106,14 @@ export class AssetLoader {
 
   public getAssetDef(id: string): AssetDef | undefined {
     return this.assetById.get(id);
+  }
+
+  public getAssetDefByGid(gid: number): AssetDef | undefined {
+    return this.assetByGid.get(gid);
+  }
+
+  public getBiomeDef(id: string): BiomeDef | undefined {
+    return this.biomeById.get(id);
   }
 
   public async loadCatalog(url = '/assets/catalog.json'): Promise<CatalogIndex | null> {
@@ -488,6 +516,34 @@ export class AssetLoader {
     return this.textureCache.get(`tile_${tileId}`) || getTilePlaceholder(tileId);
   }
 
+  public getAssetTextureSync(id: string): Texture {
+    if (this.textureCache.has(id)) {
+      return this.textureCache.get(id)!;
+    }
+    const def = this.assetById.get(id);
+    if (def && def.visual.kind === 'procedural') {
+      const generator = this.generators.get(def.visual.generator);
+      if (generator) {
+        try {
+          const texture = generator(def);
+          this.textureCache.set(id, texture);
+          return texture;
+        } catch (err) {
+          this.warnOnce(
+            id,
+            `[AssetLoader] Generator "${def.visual.generator}" for asset "${def.id}" failed: ${err}. Falling back to placeholder.`
+          );
+        }
+      } else {
+        this.warnOnce(
+          id,
+          `[AssetLoader] Generator "${def.visual.generator}" for asset "${def.id}" is not registered. Falling back to placeholder.`
+        );
+      }
+    }
+    return this.getTextureSync(id);
+  }
+
   public getTextureSync(key: string): Texture {
     if (this.textureCache.has(key)) {
       return this.textureCache.get(key)!;
@@ -517,6 +573,8 @@ export const loadManifest = (url?: string) => assetLoader.loadManifest(url);
 export const loadCatalog = (url?: string) => assetLoader.loadCatalog(url);
 export const getCatalog = () => assetLoader.getCatalog();
 export const getAssetDef = (id: string) => assetLoader.getAssetDef(id);
+export const getAssetDefByGid = (gid: number) => assetLoader.getAssetDefByGid(gid);
+export const getBiomeDef = (id: string) => assetLoader.getBiomeDef(id);
 export const registerGenerator = (name: string, fn: TextureGenerator) =>
   assetLoader.registerGenerator(name, fn);
 export const invalidate = (ids: Iterable<string>) => assetLoader.invalidate(ids);

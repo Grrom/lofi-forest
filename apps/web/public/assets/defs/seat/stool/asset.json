@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "stool",
+  "name": "Bar Stool",
+  "category": "seat",
+  "gid": 12,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:stool"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 22,
+  "interaction": {
+    "sittable": true
+  }
+}
