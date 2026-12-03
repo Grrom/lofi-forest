@@ -20,6 +20,7 @@ export interface GameEventPayloads {
     role: CabinRole;
     mode: CabinPermissionMode;
     hostUnlockedIds: string[];
+    hostName?: string | null;
   };
   pomoPhaseChanged: { phase: PomoBadge; endsAtMs: number | null };
   localEmote: { emote: EmoteId };
