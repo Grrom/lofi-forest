@@ -29,8 +29,8 @@ Workspace-specific commands:
 3. **Game logic in pure modules without Pixi imports**:
    Keep simulation logic, collision detection, pathfinding, Pomodoro state machines, interpolation, biome mixing, rate limiting, and protocol validators in pure modules free of Pixi imports so that they are fully unit-testable in Node/Vitest environments.
 
-4. **Asset paths only via `manifest.json`**:
-   Every visual asset, sprite, tileset, and audio track path must be resolved through `public/assets/manifest.json`. Never hardcode asset paths in source code. Fall back gracefully to procedural pixels or silence if an asset is missing.
+4. **Asset paths only via `catalog.json` and `manifest.json`**:
+   Per-asset visual and content definitions must be resolved through `public/assets/catalog.json` (with `public/assets/manifest.json` retained for legacy audio/bgm and fallback sprites). Never hardcode asset paths in source code. Fall back gracefully to procedural pixels or silence if an asset is missing.
 
 5. **No AI-generated art or music**:
    Only human-created or procedural placeholder pixel art and audio are allowed in this repository. No AI-generated art, music, or speech files may ever be committed.

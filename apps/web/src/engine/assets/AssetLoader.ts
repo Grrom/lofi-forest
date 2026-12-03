@@ -18,10 +18,14 @@ import {
   getTilePlaceholder,
 } from './placeholders';
 
+export type TextureGenerator = (def: AssetDef) => Texture;
+
 export class AssetLoader {
   private manifest: AssetManifest | null = null;
   private catalog: CatalogIndex | null = null;
   private catalogListeners = new Set<(catalog: CatalogIndex | null) => void>();
+  private assetById = new Map<string, AssetDef>();
+  private generators = new Map<string, TextureGenerator>();
   private textureCache = new Map<string, Texture>();
   private audioCache = new Map<string, AudioBuffer>();
   private failedAudioKeys = new Set<string>();
@@ -40,19 +44,42 @@ export class AssetLoader {
     this.failedAudioKeys.clear();
     this.warnedKeys.clear();
     this.manifest = null;
-    this.catalog = null;
+    this.setCatalog(null);
   }
 
-  public setManifest(manifest: AssetManifest | null): void {
-    this.manifest = manifest;
+  public invalidate(ids: Iterable<string>): void {
+    for (const id of ids) {
+      this.textureCache.delete(id);
+      if (id.startsWith('hat_')) {
+        this.textureCache.delete(id.slice(4));
+      } else {
+        this.textureCache.delete(`hat_${id}`);
+      }
+      if (id.startsWith('emote_')) {
+        this.textureCache.delete(id.slice(6));
+      } else {
+        this.textureCache.delete(`emote_${id}`);
+      }
+      if (id.startsWith('tile_')) {
+        this.textureCache.delete(id.slice(5));
+      } else {
+        this.textureCache.delete(`tile_${id}`);
+      }
+    }
   }
 
-  public getManifest(): AssetManifest | null {
-    return this.manifest;
+  public registerGenerator(name: string, fn: TextureGenerator): void {
+    this.generators.set(name, fn);
   }
 
   public setCatalog(catalog: CatalogIndex | null): void {
     this.catalog = catalog;
+    this.assetById.clear();
+    if (catalog) {
+      for (const asset of catalog.assets) {
+        this.assetById.set(asset.id, asset);
+      }
+    }
     for (const listener of Array.from(this.catalogListeners)) {
       try {
         listener(this.catalog);
@@ -79,13 +106,11 @@ export class AssetLoader {
     return this.catalog?.biomes.find((b) => b.id === biomeId);
   }
 
-  public getAssetDef(assetId: string): AssetDef | undefined {
-    return this.catalog?.assets.find((a) => a.id === assetId);
+  public getAssetDef(id: string): AssetDef | undefined {
+    return this.assetById.get(id);
   }
 
-  public async loadCatalog(
-    url = '/assets/catalog.json'
-  ): Promise<CatalogIndex | null> {
+  public async loadCatalog(url = '/assets/catalog.json'): Promise<CatalogIndex | null> {
     if (this.catalog) return this.catalog;
     try {
       const res = await fetch(url);
@@ -97,12 +122,12 @@ export class AssetLoader {
         this.setCatalog(null);
         return null;
       }
-      const data: unknown = await res.json();
-      const validated = validateCatalogIndex(data);
+      const raw: unknown = await res.json();
+      const validated = validateCatalogIndex(raw);
       if (!validated.ok) {
         this.warnOnce(
           'catalog',
-          `[AssetLoader] Invalid catalog at "${url}": ${validated.error}.`
+          `[AssetLoader] Malformed catalog at "${url}": ${validated.error}`
         );
         this.setCatalog(null);
         return null;
@@ -117,6 +142,14 @@ export class AssetLoader {
       this.setCatalog(null);
       return null;
     }
+  }
+
+  public setManifest(manifest: AssetManifest | null): void {
+    this.manifest = manifest;
+  }
+
+  public getManifest(): AssetManifest | null {
+    return this.manifest;
   }
 
   public async loadManifest(url = '/assets/manifest.json'): Promise<AssetManifest | null> {
@@ -144,10 +177,106 @@ export class AssetLoader {
     }
   }
 
+  private async loadPngTexture(
+    cacheKey: string,
+    src: string,
+    fallback: () => Texture,
+    label: string
+  ): Promise<Texture> {
+    try {
+      const res = await fetch(src);
+      if (!res.ok) {
+        this.warnOnce(
+          cacheKey,
+          `[AssetLoader] ${label} at "${src}" returned HTTP ${res.status}. Falling back to procedural placeholder.`
+        );
+        const placeholder = fallback();
+        this.textureCache.set(cacheKey, placeholder);
+        return placeholder;
+      }
+
+      try {
+        const loadedTexture = await Assets.load<Texture>(src);
+        if (loadedTexture) {
+          this.textureCache.set(cacheKey, loadedTexture);
+          return loadedTexture;
+        }
+        this.warnOnce(
+          cacheKey,
+          `[AssetLoader] Failed to decode ${label} from "${src}": empty texture. Falling back to placeholder.`
+        );
+      } catch (decodeErr) {
+        this.warnOnce(
+          cacheKey,
+          `[AssetLoader] Failed to decode ${label} from "${src}": ${decodeErr}. Falling back to placeholder.`
+        );
+      }
+
+      const placeholder = fallback();
+      this.textureCache.set(cacheKey, placeholder);
+      return placeholder;
+    } catch (fetchErr) {
+      this.warnOnce(
+        cacheKey,
+        `[AssetLoader] Failed to fetch ${label} from "${src}": ${fetchErr}. Falling back to placeholder.`
+      );
+      const placeholder = fallback();
+      this.textureCache.set(cacheKey, placeholder);
+      return placeholder;
+    }
+  }
+
+  private async resolveCatalogAssetTexture(
+    def: AssetDef,
+    cacheKey: string,
+    fallback: () => Texture
+  ): Promise<Texture> {
+    if (def.visual.kind === 'png') {
+      return this.loadPngTexture(
+        cacheKey,
+        def.visual.src,
+        fallback,
+        `Catalog asset "${def.id}"`
+      );
+    }
+
+    const generatorName = def.visual.generator;
+    const generator = this.generators.get(generatorName);
+    if (!generator) {
+      this.warnOnce(
+        cacheKey,
+        `[AssetLoader] Generator "${generatorName}" for asset "${def.id}" is not registered. Falling back to placeholder.`
+      );
+      const placeholder = fallback();
+      this.textureCache.set(cacheKey, placeholder);
+      return placeholder;
+    }
+
+    try {
+      const texture = generator(def);
+      this.textureCache.set(cacheKey, texture);
+      return texture;
+    } catch (err) {
+      this.warnOnce(
+        cacheKey,
+        `[AssetLoader] Generator "${generatorName}" for asset "${def.id}" failed: ${err}. Falling back to placeholder.`
+      );
+      const placeholder = fallback();
+      this.textureCache.set(cacheKey, placeholder);
+      return placeholder;
+    }
+  }
+
   public async getHatTexture(id: HatId | string): Promise<Texture> {
     const cacheKey = `hat_${id}`;
     if (this.textureCache.has(cacheKey)) {
       return this.textureCache.get(cacheKey)!;
+    }
+
+    const fallback = () => getHatPlaceholder(id) ?? getPlaceholderTexture('none');
+    const catalogDef = this.assetById.get(cacheKey) ?? this.assetById.get(id);
+    if (catalogDef) {
+      return this.resolveCatalogAssetTexture(catalogDef, cacheKey, fallback);
     }
 
     const hatEntry = this.manifest?.sprites?.hats?.find((h) => h.id === id);
@@ -158,54 +287,24 @@ export class AssetLoader {
         cacheKey,
         `[AssetLoader] Hat asset "${id}" not found in manifest. Falling back to procedural placeholder.`
       );
-      const placeholder = getHatPlaceholder(id) ?? getPlaceholderTexture('none');
+      const placeholder = fallback();
       this.textureCache.set(cacheKey, placeholder);
       return placeholder;
     }
 
-    try {
-      const res = await fetch(src);
-      if (!res.ok) {
-        this.warnOnce(
-          cacheKey,
-          `[AssetLoader] Hat asset "${id}" at "${src}" returned HTTP ${res.status}. Falling back to procedural placeholder.`
-        );
-        const placeholder = getHatPlaceholder(id) ?? getPlaceholderTexture('none');
-        this.textureCache.set(cacheKey, placeholder);
-        return placeholder;
-      }
-
-      try {
-        const loadedTexture = await Assets.load<Texture>(src);
-        if (loadedTexture) {
-          this.textureCache.set(cacheKey, loadedTexture);
-          return loadedTexture;
-        }
-      } catch (decodeErr) {
-        this.warnOnce(
-          cacheKey,
-          `[AssetLoader] Failed to decode hat "${id}" from "${src}": ${decodeErr}. Falling back to placeholder.`
-        );
-      }
-
-      const placeholder = getHatPlaceholder(id) ?? getPlaceholderTexture('none');
-      this.textureCache.set(cacheKey, placeholder);
-      return placeholder;
-    } catch (fetchErr) {
-      this.warnOnce(
-        cacheKey,
-        `[AssetLoader] Failed to fetch hat "${id}" from "${src}": ${fetchErr}. Falling back to placeholder.`
-      );
-      const placeholder = getHatPlaceholder(id) ?? getPlaceholderTexture('none');
-      this.textureCache.set(cacheKey, placeholder);
-      return placeholder;
-    }
+    return this.loadPngTexture(cacheKey, src, fallback, `Hat asset "${id}"`);
   }
 
   public async getEmoteTexture(id: EmoteId | string): Promise<Texture> {
     const cacheKey = `emote_${id}`;
     if (this.textureCache.has(cacheKey)) {
       return this.textureCache.get(cacheKey)!;
+    }
+
+    const fallback = () => getEmotePlaceholder(id) ?? getPlaceholderTexture('heart');
+    const catalogDef = this.assetById.get(cacheKey) ?? this.assetById.get(id);
+    if (catalogDef) {
+      return this.resolveCatalogAssetTexture(catalogDef, cacheKey, fallback);
     }
 
     const emoteEntry = this.manifest?.sprites?.emotes?.[id as EmoteId];
@@ -216,48 +315,12 @@ export class AssetLoader {
         cacheKey,
         `[AssetLoader] Emote asset "${id}" not found in manifest. Falling back to procedural placeholder.`
       );
-      const placeholder = getEmotePlaceholder(id) ?? getPlaceholderTexture('heart');
+      const placeholder = fallback();
       this.textureCache.set(cacheKey, placeholder);
       return placeholder;
     }
 
-    try {
-      const res = await fetch(src);
-      if (!res.ok) {
-        this.warnOnce(
-          cacheKey,
-          `[AssetLoader] Emote asset "${id}" at "${src}" returned HTTP ${res.status}. Falling back to procedural placeholder.`
-        );
-        const placeholder = getEmotePlaceholder(id) ?? getPlaceholderTexture('heart');
-        this.textureCache.set(cacheKey, placeholder);
-        return placeholder;
-      }
-
-      try {
-        const loadedTexture = await Assets.load<Texture>(src);
-        if (loadedTexture) {
-          this.textureCache.set(cacheKey, loadedTexture);
-          return loadedTexture;
-        }
-      } catch (decodeErr) {
-        this.warnOnce(
-          cacheKey,
-          `[AssetLoader] Failed to decode emote "${id}" from "${src}": ${decodeErr}. Falling back to placeholder.`
-        );
-      }
-
-      const placeholder = getEmotePlaceholder(id) ?? getPlaceholderTexture('heart');
-      this.textureCache.set(cacheKey, placeholder);
-      return placeholder;
-    } catch (fetchErr) {
-      this.warnOnce(
-        cacheKey,
-        `[AssetLoader] Failed to fetch emote "${id}" from "${src}": ${fetchErr}. Falling back to placeholder.`
-      );
-      const placeholder = getEmotePlaceholder(id) ?? getPlaceholderTexture('heart');
-      this.textureCache.set(cacheKey, placeholder);
-      return placeholder;
-    }
+    return this.loadPngTexture(cacheKey, src, fallback, `Emote asset "${id}"`);
   }
 
   public async getTileTexture(tileId: string | number): Promise<Texture> {
@@ -265,7 +328,14 @@ export class AssetLoader {
     if (this.textureCache.has(cacheKey)) {
       return this.textureCache.get(cacheKey)!;
     }
-    const placeholder = getTilePlaceholder(tileId);
+    const fallback = () => getTilePlaceholder(tileId);
+    if (typeof tileId === 'string') {
+      const catalogDef = this.assetById.get(cacheKey) ?? this.assetById.get(tileId);
+      if (catalogDef) {
+        return this.resolveCatalogAssetTexture(catalogDef, cacheKey, fallback);
+      }
+    }
+    const placeholder = fallback();
     this.textureCache.set(cacheKey, placeholder);
     return placeholder;
   }
@@ -275,7 +345,17 @@ export class AssetLoader {
       return this.textureCache.get(key)!;
     }
 
-    // Route hats
+    // 1. Catalog takes precedence over legacy manifest and placeholders
+    const catalogDef = this.assetById.get(key);
+    if (catalogDef) {
+      return this.resolveCatalogAssetTexture(
+        catalogDef,
+        key,
+        () => getPlaceholderTexture(key)
+      );
+    }
+
+    // 2. Route hats (manifest + placeholders)
     if (key.startsWith('hat_')) {
       const tex = await this.getHatTexture(key.slice(4));
       this.textureCache.set(key, tex);
@@ -287,7 +367,7 @@ export class AssetLoader {
       return tex;
     }
 
-    // Route emotes
+    // Route emotes (manifest + placeholders)
     if (key.startsWith('emote_')) {
       const tex = await this.getEmoteTexture(key.slice(6));
       this.textureCache.set(key, tex);
@@ -312,58 +392,28 @@ export class AssetLoader {
         src = this.manifest.sprites.tileset_forest?.src;
       } else if (key === 'char_base') {
         src = this.manifest.sprites.char_base?.src;
-      } else if ((this.manifest.sprites as any)[key]?.src) {
-        src = (this.manifest.sprites as any)[key].src;
+      } else if ((this.manifest.sprites as Record<string, { src?: string }>)[key]?.src) {
+        src = (this.manifest.sprites as Record<string, { src?: string }>)[key].src!;
       }
     }
 
+    // 3. Fallback to procedural placeholder
     if (!src) {
       this.warnOnce(
         key,
-        `[AssetLoader] Texture asset "${key}" not found in manifest. Falling back to procedural placeholder.`
+        `[AssetLoader] Texture asset "${key}" not found in catalog or manifest. Falling back to procedural placeholder.`
       );
       const placeholder = getPlaceholderTexture(key);
       this.textureCache.set(key, placeholder);
       return placeholder;
     }
 
-    try {
-      const res = await fetch(src);
-      if (!res.ok) {
-        this.warnOnce(
-          key,
-          `[AssetLoader] Texture asset "${key}" at "${src}" returned HTTP ${res.status}. Falling back to procedural placeholder.`
-        );
-        const placeholder = getPlaceholderTexture(key);
-        this.textureCache.set(key, placeholder);
-        return placeholder;
-      }
-
-      try {
-        const loadedTexture = await Assets.load<Texture>(src);
-        if (loadedTexture) {
-          this.textureCache.set(key, loadedTexture);
-          return loadedTexture;
-        }
-      } catch (decodeErr) {
-        this.warnOnce(
-          key,
-          `[AssetLoader] Failed to decode texture "${key}" from "${src}": ${decodeErr}. Falling back to placeholder.`
-        );
-      }
-
-      const placeholder = getPlaceholderTexture(key);
-      this.textureCache.set(key, placeholder);
-      return placeholder;
-    } catch (fetchErr) {
-      this.warnOnce(
-        key,
-        `[AssetLoader] Failed to fetch texture "${key}" from "${src}": ${fetchErr}. Falling back to placeholder.`
-      );
-      const placeholder = getPlaceholderTexture(key);
-      this.textureCache.set(key, placeholder);
-      return placeholder;
-    }
+    return this.loadPngTexture(
+      key,
+      src,
+      () => getPlaceholderTexture(key),
+      `Texture asset "${key}"`
+    );
   }
 
   public async loadAudioBuffer(
@@ -487,6 +537,11 @@ export const assetLoader = new AssetLoader();
 
 export const loadManifest = (url?: string) => assetLoader.loadManifest(url);
 export const loadCatalog = (url?: string) => assetLoader.loadCatalog(url);
+export const getCatalog = () => assetLoader.getCatalog();
+export const getAssetDef = (id: string) => assetLoader.getAssetDef(id);
+export const registerGenerator = (name: string, fn: TextureGenerator) =>
+  assetLoader.registerGenerator(name, fn);
+export const invalidate = (ids: Iterable<string>) => assetLoader.invalidate(ids);
 export const getTexture = (key: string) => assetLoader.getTexture(key);
 export const getHatTexture = (id: HatId | string) => assetLoader.getHatTexture(id);
 export const getEmoteTexture = (id: EmoteId | string) =>
