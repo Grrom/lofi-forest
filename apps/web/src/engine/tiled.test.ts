@@ -108,4 +108,80 @@ describe('World Layers & Tiled Rendering', () => {
     const trunks: [number, number][] = [[48, 22], [52, 20], [76, 36]];
     for (const [x, y] of trunks) expect(parsed.collision[y * parsed.width + x]).toBe(1);
   });
+
+  it('parses campfire and emitter objects with spatial properties', () => {
+    const raw = generateStarterMap();
+    const objectsLayer = raw.layers.find((l) => l.name === 'objects')!;
+    objectsLayer.objects!.push(
+      {
+        id: 200,
+        name: 'pub_chatter_cluster',
+        type: 'emitter',
+        x: 320,
+        y: 160,
+        width: 32,
+        height: 32,
+        properties: [
+          { name: 'kind', type: 'string', value: 'chatter' },
+          { name: 'src', type: 'string', value: 'pub_chatter' },
+          { name: 'radius', type: 'float', value: 240 },
+          { name: 'falloff', type: 'float', value: 2 },
+          { name: 'volume', type: 'float', value: 0.7 },
+          { name: 'pan', type: 'float', value: 0.5 },
+        ],
+      },
+      {
+        id: 201,
+        name: 'record_player',
+        class: 'emitter',
+        x: 640,
+        y: 320,
+        width: 0,
+        height: 0,
+        properties: [
+          { name: 'kind', type: 'string', value: 'loop' },
+          { name: 'assetId', type: 'string', value: 'vintage_vinyl' },
+        ],
+      }
+    );
+
+    const parsed = parseTiledMap(raw);
+    expect(parsed.campfires).toHaveLength(2);
+    expect(parsed.emitters).toEqual([
+      {
+        id: 200,
+        name: 'pub_chatter_cluster',
+        x: 320,
+        y: 160,
+        width: 32,
+        height: 32,
+        tileX: 10,
+        tileY: 5,
+        kind: 'chatter',
+        channel: 'chatter',
+        src: 'pub_chatter',
+        radius: 240,
+        falloff: 2,
+        volume: 0.7,
+        pan: 0.5,
+      },
+      {
+        id: 201,
+        name: 'record_player',
+        x: 640,
+        y: 320,
+        width: 0,
+        height: 0,
+        tileX: 20,
+        tileY: 10,
+        kind: 'loop',
+        channel: 'ambience',
+        assetId: 'vintage_vinyl',
+        radius: 320,
+        falloff: 1.5,
+        volume: 1,
+        pan: 0.6,
+      },
+    ]);
+  });
 });

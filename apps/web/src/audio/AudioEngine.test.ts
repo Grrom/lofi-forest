@@ -115,16 +115,19 @@ describe('AudioEngine', () => {
 
   // Acceptance criterion:
   // Test: biomeChanged to pub ramps each channel with end time currentTime + 1.5.
+  // Existing AudioEngine tests pass or are updated (global campfire zone gain is removed).
   it('biomeChanged to pub ramps each channel with end time currentTime + 1.5', () => {
     mockCtx.currentTime = 12.0;
     const expectedEnd = 12.0 + 1.5; // 13.5
 
+    // Global campfire zone gain is removed (campfires use spatial EmitterManager)
+    expect((engine.biomeGains as any).campfire).toBeUndefined();
+
     // Emit biomeChanged to pub
     gameEvents.emit('biomeChanged', { biome: 'pub' });
 
-    // Pub mix: pub 1, campfire 1, rain 0.35 through a 900 Hz low-pass, forest 0
+    // Pub mix: pub 1, rain 0.35 through a 900 Hz low-pass, forest 0
     expect(engine.biomeGains.pub.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, expectedEnd);
-    expect(engine.biomeGains.campfire.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, expectedEnd);
     expect(engine.biomeGains.rain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.35, expectedEnd);
     expect(engine.biomeGains.forest.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, expectedEnd);
 
@@ -254,5 +257,208 @@ describe('AudioEngine', () => {
     await engine.startBgm(tracks);
 
     expect(engine.currentTrack()).toBeNull();
+  });
+
+  // Acceptance criterion:
+  // "Moving the listener changes the mocked gain/pan node values."
+  it('Moving the listener changes the mocked gain/pan node values', async () => {
+    const mockBuffer = { duration: 10 } as AudioBuffer;
+    await engine.emitters.register('fire_1', {
+      x: 300,
+      y: 100,
+      channel: 'campfire',
+      radius: 200,
+      falloff: 1.5,
+      volume: 0.8,
+      maxPan: 0.6,
+      buffer: mockBuffer,
+    });
+
+    const handle = engine.emitters.get('fire_1')!;
+    expect(handle).toBeDefined();
+    expect(handle.gainNode).not.toBeNull();
+    expect(handle.pannerNode).not.toBeNull();
+    expect(handle.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.campfire);
+
+    // Listener at emitter position -> gain = 0.8, pan = 0
+    mockCtx.currentTime = 1.0;
+    engine.emitters.updateListener(300, 100);
+    expect(handle.gainNode!.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(
+      0.8,
+      expect.closeTo(1.08, 5)
+    );
+    expect(handle.pannerNode!.pan.linearRampToValueAtTime).toHaveBeenLastCalledWith(
+      0,
+      expect.closeTo(1.08, 5)
+    );
+    expect(handle.gainNode!.gain.value).toBeCloseTo(0.8, 5);
+    expect(handle.pannerNode!.pan.value).toBe(0);
+
+    // Listener to the left of emitter (emitter is to the right -> positive pan, reduced gain)
+    mockCtx.currentTime = 2.0;
+    engine.emitters.updateListener(200, 100);
+    const rightGain = handle.gainNode!.gain.value;
+    const rightPan = handle.pannerNode!.pan.value;
+    expect(rightGain).toBeGreaterThan(0);
+    expect(rightGain).toBeLessThan(0.8);
+    expect(rightPan).toBeGreaterThan(0);
+    expect(rightPan).toBeLessThanOrEqual(0.6);
+
+    // Listener to the right of emitter (emitter is to the left -> negative pan)
+    mockCtx.currentTime = 3.0;
+    engine.emitters.updateListener(400, 100);
+    expect(handle.pannerNode!.pan.value).toBeLessThan(0);
+    expect(handle.pannerNode!.pan.value).toBeCloseTo(-rightPan, 5);
+
+    // Listener outside radius -> gain = 0
+    mockCtx.currentTime = 4.0;
+    engine.emitters.updateListener(600, 100);
+    expect(handle.gainNode!.gain.value).toBe(0);
+  });
+
+  it('routes emitters to campfire, ambience, and chatter channels and applies variation', async () => {
+    const mockBuffer = { duration: 12 } as AudioBuffer;
+
+    await engine.emitters.register('e_campfire', {
+      x: 0,
+      y: 0,
+      channel: 'campfire',
+      radius: 200,
+      buffer: mockBuffer,
+    });
+    await engine.emitters.register('e_ambience', {
+      x: 100,
+      y: 0,
+      channel: 'ambience',
+      radius: 200,
+      buffer: mockBuffer,
+    });
+    await engine.emitters.register('e_chatter', {
+      x: 200,
+      y: 0,
+      channel: 'chatter',
+      radius: 200,
+      buffer: mockBuffer,
+    });
+
+    const cf = engine.emitters.get('e_campfire')!;
+    const amb = engine.emitters.get('e_ambience')!;
+    const chat = engine.emitters.get('e_chatter')!;
+
+    expect(cf.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.campfire);
+    expect(amb.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.ambience);
+    expect(chat.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.chatter);
+
+    expect(cf.source!.loop).toBe(true);
+    expect(cf.source!.playbackRate.value).not.toBe(amb.source!.playbackRate.value);
+    expect(cf.source!.start).toHaveBeenCalledWith(0, expect.any(Number));
+  });
+
+  // Acceptance criterion:
+  // "Updates run from a timer, not the ticker (test via fake timers)."
+  it('Updates run from a timer, not the ticker (test via fake timers)', async () => {
+    vi.useFakeTimers();
+    try {
+      const mockBuffer = { duration: 8 } as AudioBuffer;
+      await engine.emitters.register('timed_emitter', {
+        x: 300,
+        y: 100,
+        channel: 'campfire',
+        radius: 200,
+        buffer: mockBuffer,
+      });
+
+      const pos = { x: 300, y: 100 };
+      const updateSpy = vi.spyOn(engine.emitters, 'updateListener');
+
+      engine.emitters.startTracking(() => pos, 100);
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      pos.x = 200;
+      vi.advanceTimersByTime(99);
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(1);
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      expect(updateSpy).toHaveBeenLastCalledWith(200, 100);
+
+      const handle = engine.emitters.get('timed_emitter')!;
+      expect(handle.pannerNode!.pan.value).toBeGreaterThan(0);
+
+      pos.x = 400;
+      vi.advanceTimersByTime(100);
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+      expect(handle.pannerNode!.pan.value).toBeLessThan(0);
+
+      engine.emitters.stopTracking();
+      vi.advanceTimersByTime(500);
+      expect(updateSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('registers map campfires and emitter objects, stays silent if no buffer, and unregisters on map reload', async () => {
+    const loadSpy = vi.spyOn(mockLoader, 'loadAudioBuffer').mockResolvedValue(null);
+
+    await engine.startAmbience();
+    // Global campfire loop is not loaded by startAmbience
+    expect(loadSpy).not.toHaveBeenCalledWith(mockCtx, 'campfire');
+
+    // Load map 1 with missing buffer -> silence (no BufferSource started for emitters)
+    const sourcesBefore = mockCtx.createBufferSource.mock.calls.length;
+    await engine.syncMapEmitters({
+      tileWidth: 32,
+      tileHeight: 32,
+      campfires: [{ id: 40, name: 'campfire_clearing', x: 64, y: 64 }],
+      emitters: [
+        {
+          id: 50,
+          name: 'record_player',
+          x: 128,
+          y: 64,
+          kind: 'loop',
+          channel: 'ambience',
+          src: 'vinyl',
+          radius: 160,
+        },
+      ],
+    });
+
+    expect(engine.emitters.has('campfire_clearing')).toBe(true);
+    expect(engine.emitters.has('record_player')).toBe(true);
+    expect(mockCtx.createBufferSource.mock.calls.length).toBe(sourcesBefore);
+
+    // Reload map 2 with a real mock buffer -> old map emitters unregister and stop
+    const mockBuffer = { duration: 10 } as AudioBuffer;
+    loadSpy.mockResolvedValue(mockBuffer);
+
+    await engine.syncMapEmitters({
+      tileWidth: 32,
+      tileHeight: 32,
+      campfires: [{ id: 41, name: 'campfire_pub', x: 320, y: 320 }],
+      emitters: [],
+    });
+
+    expect(engine.emitters.has('campfire_clearing')).toBe(false);
+    expect(engine.emitters.has('record_player')).toBe(false);
+    expect(engine.emitters.has('campfire_pub')).toBe(true);
+
+    const pubFire = engine.emitters.get('campfire_pub')!;
+    const pubSource = pubFire.source!;
+    expect(pubSource).not.toBeNull();
+
+    // Reloading map 3 unregisters campfire_pub and stops its source
+    await engine.syncMapEmitters({
+      tileWidth: 32,
+      tileHeight: 32,
+      campfires: [],
+      emitters: [],
+    });
+
+    expect(engine.emitters.has('campfire_pub')).toBe(false);
+    expect(pubSource.stop).toHaveBeenCalled();
+    expect(pubFire.source).toBeNull();
+    expect(pubFire.gainNode).toBeNull();
   });
 });

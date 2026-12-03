@@ -1,6 +1,13 @@
 import { Sprite, Graphics } from 'pixi.js';
-import type { BiomeId } from '@lofi/shared';
-import { TILE_SIZE, MAP_WIDTH_TILES, MAP_HEIGHT_TILES } from '@lofi/shared';
+import type { BiomeId, EmitterKind } from '@lofi/shared';
+import { EMITTER_KINDS, TILE_SIZE, MAP_WIDTH_TILES, MAP_HEIGHT_TILES } from '@lofi/shared';
+import {
+  channelForEmitterKind,
+  DEFAULT_EMITTER_FALLOFF,
+  DEFAULT_EMITTER_MAX_PAN,
+  DEFAULT_EMITTER_RADIUS,
+  type EmitterChannel,
+} from '../audio/emitters';
 import type { WorldLayers } from './layers';
 import { assetLoader, type AssetLoader } from './assets/AssetLoader';
 import { GID } from './starterMapData';
@@ -118,6 +125,30 @@ export interface ParsedCampfire {
   y: number;
   tileX: number;
   tileY: number;
+  radius?: number;
+  falloff?: number;
+  volume?: number;
+  pan?: number;
+  src?: string;
+}
+
+export interface ParsedEmitter {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tileX: number;
+  tileY: number;
+  kind: EmitterKind;
+  channel: EmitterChannel;
+  src?: string;
+  assetId?: string;
+  radius: number;
+  falloff: number;
+  volume: number;
+  pan: number;
 }
 
 export interface ParsedDoor {
@@ -158,6 +189,7 @@ export interface ParsedTiledMap {
   landmarks: ParsedLandmark[];
   biomeTriggers: ParsedBiomeTrigger[];
   campfires: ParsedCampfire[];
+  emitters?: ParsedEmitter[];
   doors: ParsedDoor[];
   cameraFoci: ParsedCameraFocus[];
 }
@@ -206,6 +238,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
   const landmarks: ParsedLandmark[] = [];
   const biomeTriggers: ParsedBiomeTrigger[] = [];
   const campfires: ParsedCampfire[] = [];
+  const emitters: ParsedEmitter[] = [];
   const doors: ParsedDoor[] = [];
   const cameraFoci: ParsedCameraFocus[] = [];
 
@@ -263,6 +296,11 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
         height: obj.height || tileHeight,
       });
     } else if (type === 'campfire') {
+      const rawRadius = getPropValue(obj.properties, 'radius');
+      const rawFalloff = getPropValue(obj.properties, 'falloff');
+      const rawVolume = getPropValue(obj.properties, 'volume');
+      const rawPan = getPropValue(obj.properties, 'pan');
+      const rawSrc = getPropValue(obj.properties, 'src');
       campfires.push({
         id: obj.id,
         name: obj.name,
@@ -270,6 +308,70 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
         y,
         tileX,
         tileY,
+        ...(typeof rawRadius === 'number' && Number.isFinite(rawRadius) && rawRadius > 0
+          ? { radius: rawRadius }
+          : {}),
+        ...(typeof rawFalloff === 'number' && Number.isFinite(rawFalloff) && rawFalloff >= 0
+          ? { falloff: rawFalloff }
+          : {}),
+        ...(typeof rawVolume === 'number' && Number.isFinite(rawVolume)
+          ? { volume: Math.max(0, Math.min(1, rawVolume)) }
+          : {}),
+        ...(typeof rawPan === 'number' && Number.isFinite(rawPan)
+          ? { pan: Math.max(0, Math.min(1, rawPan)) }
+          : {}),
+        ...(typeof rawSrc === 'string' && rawSrc.length > 0 ? { src: rawSrc } : {}),
+      });
+    } else if (type === 'emitter') {
+      const rawKind = getPropValue(obj.properties, 'kind');
+      const kind: EmitterKind =
+        typeof rawKind === 'string' &&
+        (EMITTER_KINDS as readonly string[]).includes(rawKind)
+          ? (rawKind as EmitterKind)
+          : 'loop';
+
+      const rawChannel = getPropValue(obj.properties, 'channel');
+      const channel: EmitterChannel =
+        rawChannel === 'campfire' || rawChannel === 'ambience' || rawChannel === 'chatter'
+          ? rawChannel
+          : channelForEmitterKind(kind);
+
+      const rawSrc = getPropValue(obj.properties, 'src');
+      const rawAssetId = getPropValue(obj.properties, 'assetId');
+      const rawRadius = Number(getPropValue(obj.properties, 'radius'));
+      const rawFalloff = Number(getPropValue(obj.properties, 'falloff'));
+      const rawVolume = Number(getPropValue(obj.properties, 'volume'));
+      const rawPan = Number(getPropValue(obj.properties, 'pan'));
+
+      emitters.push({
+        id: obj.id,
+        name: obj.name,
+        x,
+        y,
+        width: obj.width !== undefined ? obj.width : tileWidth,
+        height: obj.height !== undefined ? obj.height : tileHeight,
+        tileX,
+        tileY,
+        kind,
+        channel,
+        ...(typeof rawSrc === 'string' && rawSrc.length > 0 ? { src: rawSrc } : {}),
+        ...(typeof rawAssetId === 'string' && rawAssetId.length > 0
+          ? { assetId: rawAssetId }
+          : {}),
+        radius:
+          Number.isFinite(rawRadius) && rawRadius > 0
+            ? rawRadius
+            : DEFAULT_EMITTER_RADIUS,
+        falloff:
+          Number.isFinite(rawFalloff) && rawFalloff >= 0
+            ? rawFalloff
+            : DEFAULT_EMITTER_FALLOFF,
+        volume: Number.isFinite(rawVolume)
+          ? Math.max(0, Math.min(1, rawVolume))
+          : 1,
+        pan: Number.isFinite(rawPan)
+          ? Math.max(0, Math.min(1, rawPan))
+          : DEFAULT_EMITTER_MAX_PAN,
       });
     } else if (type === 'door') {
       const doorId = String(
@@ -331,6 +433,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
     landmarks,
     biomeTriggers,
     campfires,
+    emitters,
     doors,
     cameraFoci,
   };

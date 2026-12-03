@@ -1,0 +1,270 @@
+import { TILE_SIZE, type EmitterKind, type EmitterVariation } from '@lofi/shared';
+
+export type EmitterChannel = 'campfire' | 'ambience' | 'chatter';
+
+export const DEFAULT_EMITTER_RADIUS = 320;
+export const DEFAULT_EMITTER_FALLOFF = 1.5;
+export const DEFAULT_EMITTER_MAX_PAN = 0.6;
+
+export const VARIATION_BOUNDS = {
+  offsetMin: 0,
+  offsetMax: 1,
+  pitchMin: 0.94,
+  pitchMax: 1.06,
+} as const;
+
+export interface EmitterVariationBounds {
+  maxOffset?: number;
+  maxPitch?: number;
+}
+
+export interface EmitterSpec {
+  x: number;
+  y: number;
+  channel: EmitterChannel;
+  radius: number;
+  falloff?: number;
+  volume?: number;
+  maxPan?: number;
+  /** Audio asset key in manifest/AssetLoader (e.g. 'campfire'). */
+  soundKey?: string;
+  /** Optional pre-decoded buffer override (useful in tests or synths). */
+  buffer?: AudioBuffer | null;
+  /** Deterministic seed for playback offset and pitch variation. */
+  seed?: string | number;
+  /** Optional variation bounds overriding VARIATION_BOUNDS. */
+  variationBounds?: EmitterVariationBounds;
+}
+
+export interface MapCampfireLike {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  radius?: number;
+  falloff?: number;
+  volume?: number;
+  pan?: number;
+  src?: string;
+}
+
+export interface MapEmitterLike {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  width?: number;
+  height?: number;
+  kind?: EmitterKind;
+  channel?: EmitterChannel;
+  src?: string;
+  assetId?: string;
+  radius?: number;
+  falloff?: number;
+  volume?: number;
+  pan?: number;
+  seed?: string | number;
+}
+
+export interface MapEmittersSource {
+  tileWidth?: number;
+  tileHeight?: number;
+  campfires?: MapCampfireLike[];
+  emitters?: MapEmitterLike[];
+}
+
+export interface RegisteredMapEmitter {
+  id: string;
+  spec: EmitterSpec;
+}
+
+/**
+ * Computes distance attenuation gain in [0, 1]:
+ * - 1 at distance <= 0
+ * - 0 at distance >= radius
+ * - smooth monotonic decreasing curve shaped by `falloff` in (0, radius).
+ */
+export function emitterGain(
+  distance: number,
+  radius: number,
+  falloff = DEFAULT_EMITTER_FALLOFF
+): number {
+  if (!Number.isFinite(radius) || radius <= 0 || !Number.isFinite(distance)) {
+    return 0;
+  }
+  if (distance <= 0) {
+    return 1;
+  }
+  if (distance >= radius) {
+    return 0;
+  }
+
+  const t = distance / radius;
+  const u = 1 - t;
+  // Smoothstep curve: C1 continuous with zero slope at distance=0 and distance=radius.
+  const smooth = u * u * (3 - 2 * u);
+  const exponent = Number.isFinite(falloff) && falloff > 0 ? falloff : 1;
+  return Math.pow(smooth, exponent);
+}
+
+/**
+ * Computes stereo pan in [-maxPan, maxPan] for horizontal offset `dx = emitterX - listenerX`:
+ * - negative when emitter is to the left of listener (dx < 0)
+ * - positive when emitter is to the right of listener (dx > 0)
+ * - 0 when centered (dx === 0)
+ */
+export function emitterPan(
+  dx: number,
+  radius: number,
+  maxPan = DEFAULT_EMITTER_MAX_PAN
+): number {
+  if (
+    !Number.isFinite(dx) ||
+    !Number.isFinite(radius) ||
+    radius <= 0 ||
+    !Number.isFinite(maxPan)
+  ) {
+    return 0;
+  }
+
+  const limit = Math.max(0, Math.min(1, maxPan));
+  if (dx === 0 || limit === 0) {
+    return 0;
+  }
+
+  const norm = Math.max(-1, Math.min(1, dx / radius));
+  const pan = norm * limit;
+  return pan === 0 ? 0 : pan;
+}
+
+function fnv1a32(input: string): number {
+  let h = 2166136261 >>> 0;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+function splitmix32(state: number): { value: number; next: number } {
+  const next = (state + 0x9e3779b9) >>> 0;
+  let z = next;
+  z = Math.imul(z ^ (z >>> 16), 0x85ebca6b) >>> 0;
+  z = Math.imul(z ^ (z >>> 13), 0xc2b2ae35) >>> 0;
+  z = (z ^ (z >>> 16)) >>> 0;
+  return { value: z / 4294967296, next };
+}
+
+/**
+ * Returns deterministic playback offset and pitch (playbackRate) for a seed
+ * so colocated emitters of the same kind sound distinct.
+ */
+export function variation(
+  seed: string | number,
+  bounds?: EmitterVariationBounds
+): EmitterVariation {
+  const s1 = splitmix32(fnv1a32(String(seed)));
+  const s2 = splitmix32(s1.next);
+
+  const maxOffset =
+    bounds?.maxOffset !== undefined &&
+    Number.isFinite(bounds.maxOffset) &&
+    bounds.maxOffset >= 0
+      ? bounds.maxOffset
+      : VARIATION_BOUNDS.offsetMax;
+
+  const defaultPitchRange = (VARIATION_BOUNDS.pitchMax - VARIATION_BOUNDS.pitchMin) / 2;
+  const maxPitch =
+    bounds?.maxPitch !== undefined &&
+    Number.isFinite(bounds.maxPitch) &&
+    bounds.maxPitch >= 0
+      ? bounds.maxPitch
+      : defaultPitchRange;
+
+  const offset = s1.value * maxOffset;
+  const pitch = 1 + (s2.value * 2 - 1) * maxPitch;
+
+  return { offset, pitch };
+}
+
+export function channelForEmitterKind(kind: EmitterKind | string | undefined): EmitterChannel {
+  if (kind === 'crackle') return 'campfire';
+  if (kind === 'walla' || kind === 'chatter') return 'chatter';
+  return 'ambience';
+}
+
+function allocateUniqueId(base: string, fallbackId: number, used: Set<string>): string {
+  const candidate = base || `emitter_${fallbackId}`;
+  if (!used.has(candidate)) {
+    used.add(candidate);
+    return candidate;
+  }
+  const withNum = `${candidate}_${fallbackId}`;
+  if (!used.has(withNum)) {
+    used.add(withNum);
+    return withNum;
+  }
+  let suffix = 2;
+  while (used.has(`${withNum}_${suffix}`)) {
+    suffix++;
+  }
+  const finalId = `${withNum}_${suffix}`;
+  used.add(finalId);
+  return finalId;
+}
+
+/**
+ * Converts parsed map campfires and emitter objects into emitter specs.
+ */
+export function mapEmittersFromParsedMap(
+  map: MapEmittersSource | null | undefined
+): RegisteredMapEmitter[] {
+  if (!map) return [];
+  const tw = map.tileWidth || TILE_SIZE;
+  const th = map.tileHeight || TILE_SIZE;
+  const usedIds = new Set<string>();
+  const result: RegisteredMapEmitter[] = [];
+
+  for (const cf of map.campfires ?? []) {
+    const id = allocateUniqueId(cf.name || `campfire_${cf.id}`, cf.id, usedIds);
+    result.push({
+      id,
+      spec: {
+        x: cf.x + tw / 2,
+        y: cf.y + th / 2,
+        channel: 'campfire',
+        soundKey: cf.src || 'campfire',
+        radius: cf.radius ?? DEFAULT_EMITTER_RADIUS,
+        falloff: cf.falloff ?? DEFAULT_EMITTER_FALLOFF,
+        volume: cf.volume ?? 1,
+        maxPan: cf.pan ?? DEFAULT_EMITTER_MAX_PAN,
+        seed: cf.name || cf.id,
+      },
+    });
+  }
+
+  for (const em of map.emitters ?? []) {
+    const id = allocateUniqueId(em.name || `emitter_${em.id}`, em.id, usedIds);
+    const w = em.width !== undefined ? em.width : tw;
+    const h = em.height !== undefined ? em.height : th;
+    const channel = em.channel ?? channelForEmitterKind(em.kind);
+    const fallbackKey =
+      em.kind === 'crackle' ? 'campfire' : em.kind ?? 'ambience';
+    result.push({
+      id,
+      spec: {
+        x: em.x + w / 2,
+        y: em.y + h / 2,
+        channel,
+        soundKey: em.src || em.assetId || fallbackKey,
+        radius: em.radius ?? DEFAULT_EMITTER_RADIUS,
+        falloff: em.falloff ?? DEFAULT_EMITTER_FALLOFF,
+        volume: em.volume ?? 1,
+        maxPan: em.pan ?? DEFAULT_EMITTER_MAX_PAN,
+        seed: em.seed ?? (em.name || em.id),
+      },
+    });
+  }
+
+  return result;
+}
