@@ -4,7 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx --conditions=development scripts/gen-catalog.ts && vite --host",
-    "studio": "tsx --conditions=development scripts/gen-catalog.ts && vite --host localhost --open /sprite-studio.html",
+    "studio": "tsx --conditions=development scripts/gen-catalog.ts && vite --host localhost --open /studio.html",
     "build": "tsx --conditions=development scripts/gen-catalog.ts && tsc && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
