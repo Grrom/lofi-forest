@@ -108,6 +108,7 @@ export class LocalPlayer {
   public collisionMap: CollisionMap;
   public fastTravelSystem?: FastTravelSystem;
   public assignedName: string | null = null;
+  public onMapDoorEnter?: (door: ParsedDoor) => void;
 
   public teleportTransition: TeleportTransition | null = null;
   private inFlightTeleportPromise: Promise<void> | null = null;
@@ -545,6 +546,14 @@ export class LocalPlayer {
   }
 
   public enterDoor(door: ParsedDoor): void {
+    if (door.targetMap) {
+      this.currentPath = [];
+      this.doorCooldownUntilMs = Date.now() + 1000;
+      this.lastDoorId = door.doorId;
+      this.onMapDoorEnter?.(door);
+      return;
+    }
+
     const targetDoor = this.map.doors?.find(
       (d) =>
         d.doorId === door.targetDoorId ||
@@ -600,6 +609,63 @@ export class LocalPlayer {
 
     this.camera?.lookAt(this.x, this.y);
     gameEvents.emit('teleported', { x: this.x, y: this.y });
+    this.checkBiomeChange();
+  }
+
+  /**
+   * Positions the player when entering a newly loaded map, either beside a target door
+   * or at the map's spawn point.
+   */
+  public placeAtMapEntry(targetDoorId?: string): void {
+    const tw = this.collisionMap.tileWidth || TILE_SIZE;
+    const th = this.collisionMap.tileHeight || TILE_SIZE;
+
+    const targetDoor = targetDoorId
+      ? this.map.doors?.find(
+          (d) =>
+            d.doorId === targetDoorId ||
+            d.name === targetDoorId ||
+            String(d.id) === targetDoorId
+        )
+      : undefined;
+
+    if (targetDoor) {
+      let outTileX = targetDoor.tileX;
+      let outTileY = targetDoor.tileY;
+
+      const neighbors = [
+        { dx: 0, dy: 1 },
+        { dx: 0, dy: -1 },
+        { dx: -1, dy: 0 },
+        { dx: 1, dy: 0 },
+      ];
+      for (const n of neighbors) {
+        const nx = targetDoor.tileX + n.dx;
+        const ny = targetDoor.tileY + n.dy;
+        if (!isTileSolid(this.collisionMap, nx, ny)) {
+          outTileX = nx;
+          outTileY = ny;
+          break;
+        }
+      }
+
+      this.x = outTileX * tw + tw / 2;
+      this.y = outTileY * th + th / 2;
+      this.lastDoorId = targetDoor.doorId;
+      this.doorCooldownUntilMs = Date.now() + 1000;
+    } else if (this.map.spawn) {
+      const half = tw / 2;
+      this.x = this.map.spawn.x % tw === 0 ? this.map.spawn.x + half : this.map.spawn.x;
+      this.y = this.map.spawn.y % th === 0 ? this.map.spawn.y + th / 2 : this.map.spawn.y;
+      this.lastDoorId = null;
+    }
+
+    this.currentPath = [];
+    if (this.action === 'sit') {
+      this.action = 'idle';
+    }
+    this.camera?.lookAt(this.x, this.y);
+    this.syncVisuals();
     this.checkBiomeChange();
   }
 

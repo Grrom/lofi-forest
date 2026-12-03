@@ -15,5 +15,7 @@
   "baseY": 22,
   "interaction": {
     "sittable": true
-  }
+  },
+  "biomeUnlockId": "pub",
+  "cabinPlaceable": true
 }

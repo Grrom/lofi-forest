@@ -127,6 +127,17 @@ export function generateStarterMap(): TiledMapJson {
   // Spawn tile at (58, 32)
   setTile(collisionData, 58, 32, 0); // Spawn is not solid
 
+  // Personal cabin exterior north of clearing: small facade at x 57..59, y 24..25, door at (58, 26)
+  for (let y = 24; y <= 25; y++) {
+    for (let x = 57; x <= 59; x++) {
+      setTile(entitiesData, x, y, GID.WALL);
+      setTile(collisionData, x, y, 1);
+    }
+  }
+  setTile(groundData, 58, 26, GID.DIRT_PATH);
+  setTile(entitiesData, 58, 26, GID.DOOR);
+  setTile(collisionData, 58, 26, 0); // Walkable cabin entrance tile
+
   // Flowers around clearing on decor layer
   const flowerPositions = [
     [52, 28],
@@ -448,6 +459,20 @@ export function generateStarterMap(): TiledMapJson {
       properties: [
         { name: 'doorId', type: 'string', value: 'pub_interior' },
         { name: 'targetDoorId', type: 'string', value: 'pub_exterior' },
+      ],
+    },
+    {
+      id: 52,
+      name: 'door_cabin_entrance',
+      type: 'door',
+      x: 58 * TILE_SIZE,
+      y: 26 * TILE_SIZE,
+      width: TILE_SIZE,
+      height: TILE_SIZE,
+      properties: [
+        { name: 'doorId', type: 'string', value: 'cabin_entrance' },
+        { name: 'targetMap', type: 'string', value: 'cabin' },
+        { name: 'targetDoorId', type: 'string', value: 'cabin_exit' },
       ],
     },
 

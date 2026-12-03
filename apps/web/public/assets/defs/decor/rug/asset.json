@@ -12,5 +12,7 @@
     "w": 32,
     "h": 32
   },
-  "baseY": 32
+  "baseY": 32,
+  "biomeUnlockId": "pub",
+  "cabinPlaceable": true
 }

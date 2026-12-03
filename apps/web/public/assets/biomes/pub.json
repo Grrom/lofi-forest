@@ -10,5 +10,5 @@
     "rainFilterCutoff": 900
   },
   "atmospherePreset": "pub",
-  "unlocks": []
+  "unlocks": ["rug", "stool"]
 }

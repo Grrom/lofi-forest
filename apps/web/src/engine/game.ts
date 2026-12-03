@@ -1,4 +1,4 @@
-import { Application, Container } from 'pixi.js';
+import { Application, Container, Graphics, Sprite } from 'pixi.js';
 import { setupPixi } from './pixiSetup';
 import { assetLoader } from './assets/AssetLoader';
 import { createWorldLayers, type WorldLayers } from './layers';
@@ -24,9 +24,21 @@ import { LocalTransport } from '../net/LocalTransport';
 import type { TransportAdapter } from '../net/TransportAdapter';
 import { NetSync } from '../net/NetSync';
 import { generateStarterMap } from './starterMapData';
+import { generateCabinMap } from './cabinMapData';
 import { SpectatorCycleController } from '../systems/spectator';
 import { audioEngine } from '../audio/AudioEngine';
 import { setBiomeDefs } from '../audio/zoneMix';
+import { progressStore } from '../systems/ProgressStore';
+import {
+  createEmptyCabinLayout,
+  DEFAULT_CABIN_GRID,
+  loadCabinLayout,
+  placeItem,
+  removeItem,
+  saveCabinLayout,
+  type CabinEditResult,
+  type CabinLayout,
+} from '../systems/cabinLayout';
 
 export const EMITTER_UPDATE_INTERVAL_MS = 100;
 
@@ -58,11 +70,18 @@ export function applyPomoPhaseEffects(
   }
 }
 
+export interface LoadMapOptions {
+  mapId?: string;
+  targetDoorId?: string;
+  repositionPlayer?: boolean;
+}
+
 export class GameEngine {
   public app!: Application;
   public worldContainer!: Container;
   public layers!: WorldLayers;
   public camera!: Camera;
+  public currentMapId: string = 'starter';
   public parsedMap!: ParsedTiledMap;
   public mapRenderer!: TiledMapRenderer;
   public atmosphere!: Atmosphere;
@@ -72,6 +91,12 @@ export class GameEngine {
   private pendingTransport?: TransportAdapter;
   public netSync?: NetSync;
   public isDebug = false;
+
+  public isDecorating = false;
+  public selectedDecorAssetId: string | null = null;
+  public cabinLayout: CabinLayout = createEmptyCabinLayout();
+  private cabinPropSprites: Sprite[] = [];
+  private cabinGridOverlay?: Graphics;
 
   public isSpectator = false;
   public spectatorParams: SpectatorParams = parseSpectatorParams('');
@@ -240,16 +265,30 @@ export class GameEngine {
         this.camera,
         this.layers
       );
+      this.player.onMapDoorEnter = (door) => {
+        if (door.targetMap) {
+          void this.loadMap(door.targetMap, {
+            targetDoorId: door.targetDoorId || undefined,
+          });
+        }
+      };
       defaultFastTravelSystem.setPlayer(this.player);
       this.fastTravelSystem = defaultFastTravelSystem;
       this.player.fastTravelSystem = defaultFastTravelSystem;
 
+      this.cabinLayout = loadCabinLayout();
+
       this.currentBiome = this.player.biome;
       this.atmosphere?.setBiome(this.player.biome);
+      progressStore.discoverBiome(
+        this.player.biome,
+        assetLoader.getBiomeDef(this.player.biome)
+      );
 
       this.unsubBiomeChanged = gameEvents.on('biomeChanged', ({ biome }) => {
         this.currentBiome = biome;
         this.atmosphere?.setBiome(biome);
+        progressStore.discoverBiome(biome, assetLoader.getBiomeDef(biome));
       });
 
       // Initial Pomodoro sync and event subscription
@@ -323,14 +362,81 @@ export class GameEngine {
   }
 
   /**
-   * Loads or reloads a Tiled map, unregistering previous map emitters
-   * and registering the new map's campfires and emitter objects.
+   * Loads or reloads a Tiled map by manifest map id (async) or raw TiledMapJson (sync),
+   * swapping renderer, collision, spawn/door entry, camera bounds, cabin props, and audio emitters.
    */
-  public loadMap(mapJson: TiledMapJson): ParsedTiledMap {
+  public loadMap(mapId: string, options?: LoadMapOptions): Promise<ParsedTiledMap>;
+  public loadMap(mapJson: TiledMapJson, options?: LoadMapOptions): ParsedTiledMap;
+  public loadMap(
+    mapOrId: string | TiledMapJson,
+    options?: LoadMapOptions
+  ): ParsedTiledMap | Promise<ParsedTiledMap> {
+    if (typeof mapOrId === 'string') {
+      return this.loadMapById(mapOrId, options);
+    }
+    const parsed = parseTiledMap(mapOrId);
+    const mapId = options?.mapId ?? this.currentMapId;
+    const reposition = options?.repositionPlayer ?? Boolean(options?.targetDoorId);
+    return this.applyParsedMap(parsed, mapId, {
+      ...options,
+      repositionPlayer: reposition,
+    });
+  }
+
+  private async loadMapById(
+    mapId: string,
+    options?: LoadMapOptions
+  ): Promise<ParsedTiledMap> {
+    let mapJson: TiledMapJson | null = null;
+    const manifest = assetLoader.getManifest();
+    const mapSrc = manifest?.maps?.[mapId]?.src;
+
+    if (mapSrc && typeof fetch === 'function') {
+      try {
+        const res = await fetch(mapSrc);
+        if (res.ok) {
+          mapJson = (await res.json()) as TiledMapJson;
+        }
+      } catch (err) {
+        console.warn(`[GameEngine] Failed to fetch map "${mapId}" from "${mapSrc}":`, err);
+      }
+    }
+
+    if (!mapJson) {
+      if (mapId === 'cabin') {
+        mapJson = generateCabinMap();
+      } else {
+        mapJson = generateStarterMap();
+      }
+    }
+
     const parsed = parseTiledMap(mapJson);
+    return this.applyParsedMap(parsed, mapId, {
+      ...options,
+      repositionPlayer: options?.repositionPlayer ?? true,
+    });
+  }
+
+  private applyParsedMap(
+    parsed: ParsedTiledMap,
+    mapId: string,
+    options?: LoadMapOptions
+  ): ParsedTiledMap {
+    this.currentMapId = mapId;
     this.parsedMap = parsed;
 
+    if (mapId !== 'cabin' && this.isDecorating) {
+      this.setDecoratingMode(false);
+    }
+
+    const tw = parsed.tileWidth || TILE_SIZE;
+    const th = parsed.tileHeight || TILE_SIZE;
+    this.camera?.setWorldBounds(parsed.width * tw, parsed.height * th);
+
     if (this.layers) {
+      this.cabinPropSprites = [];
+      this.cabinGridOverlay = undefined;
+
       this.layers.groundLayer.removeChildren();
       this.layers.groundDecorLayer.removeChildren();
       this.layers.entityLayer.removeChildren();
@@ -353,10 +459,19 @@ export class GameEngine {
       this.player.collisionMap = {
         width: parsed.width,
         height: parsed.height,
-        tileWidth: parsed.tileWidth || TILE_SIZE,
-        tileHeight: parsed.tileHeight || TILE_SIZE,
+        tileWidth: tw,
+        tileHeight: th,
         collision: parsed.collision,
       };
+      if (options?.repositionPlayer) {
+        this.player.placeAtMapEntry(options.targetDoorId);
+      }
+    }
+
+    if (mapId === 'cabin') {
+      this.cabinLayout = loadCabinLayout();
+      this.renderCabinProps();
+      this.renderCabinGridOverlay();
     }
 
     void audioEngine.syncMapEmitters(parsed);
@@ -365,7 +480,147 @@ export class GameEngine {
       audioEngine.emitters.updateListener(pos.x, pos.y);
     }
 
+    gameEvents.emit('mapChanged', { mapId });
     return parsed;
+  }
+
+  public setDecoratingMode(enabled: boolean): boolean {
+    const next = enabled && this.currentMapId === 'cabin';
+    if (this.isDecorating === next) return this.isDecorating;
+    this.isDecorating = next;
+    this.renderCabinGridOverlay();
+    gameEvents.emit('cabinDecorModeChanged', {
+      active: this.isDecorating,
+      selectedAssetId: this.selectedDecorAssetId,
+    });
+    return this.isDecorating;
+  }
+
+  public setSelectedDecorAssetId(assetId: string | null): void {
+    this.selectedDecorAssetId = assetId;
+    gameEvents.emit('cabinDecorModeChanged', {
+      active: this.isDecorating,
+      selectedAssetId: this.selectedDecorAssetId,
+    });
+  }
+
+  public placeCabinItemAtTile(tileX: number, tileY: number): CabinEditResult {
+    const gx = tileX - DEFAULT_CABIN_GRID.offsetX;
+    const gy = tileY - DEFAULT_CABIN_GRID.offsetY;
+    if (!this.selectedDecorAssetId) {
+      return { ok: false, error: 'not_placeable', layout: this.cabinLayout };
+    }
+    const catalog = assetLoader.getCatalog();
+    const unlocked = progressStore.get().unlockedMaterials;
+    const result = placeItem(
+      this.cabinLayout,
+      this.selectedDecorAssetId,
+      gx,
+      gy,
+      catalog,
+      unlocked
+    );
+    if (result.ok) {
+      this.cabinLayout = result.layout;
+      saveCabinLayout(this.cabinLayout);
+      this.renderCabinProps();
+      gameEvents.emit('cabinLayoutChanged', { items: this.cabinLayout.items });
+    }
+    return result;
+  }
+
+  public removeCabinItemAtTile(tileX: number, tileY: number): CabinEditResult {
+    const gx = tileX - DEFAULT_CABIN_GRID.offsetX;
+    const gy = tileY - DEFAULT_CABIN_GRID.offsetY;
+    const result = removeItem(this.cabinLayout, gx, gy);
+    if (result.ok) {
+      this.cabinLayout = result.layout;
+      saveCabinLayout(this.cabinLayout);
+      this.renderCabinProps();
+      gameEvents.emit('cabinLayoutChanged', { items: this.cabinLayout.items });
+    }
+    return result;
+  }
+
+  public renderCabinProps(): void {
+    if (!this.layers) return;
+
+    for (const sprite of this.cabinPropSprites) {
+      sprite.parent?.removeChild(sprite);
+      sprite.destroy();
+    }
+    this.cabinPropSprites = [];
+
+    if (this.currentMapId !== 'cabin') return;
+
+    const tw = this.parsedMap?.tileWidth || TILE_SIZE;
+    const th = this.parsedMap?.tileHeight || TILE_SIZE;
+
+    for (const item of this.cabinLayout.items) {
+      const tileX = DEFAULT_CABIN_GRID.offsetX + item.gx;
+      const tileY = DEFAULT_CABIN_GRID.offsetY + item.gy;
+      const def = assetLoader.getAssetDef(item.assetId);
+      const w = def?.size.w ?? tw;
+      const h = def?.size.h ?? th;
+      const baseY = def?.baseY ?? h;
+
+      const texture = assetLoader.getAssetTextureSync(item.assetId);
+      const sprite = new Sprite(texture);
+      sprite.label = `cabin_prop_${item.assetId}_${item.gx}_${item.gy}`;
+      sprite.x = tileX * tw;
+      sprite.y = (tileY + 1) * th - h;
+      sprite.width = w;
+      sprite.height = h;
+
+      const footY = (tileY + 1) * th - (h - baseY);
+      (sprite as any).footY = footY;
+      sprite.zIndex = Math.round(footY);
+
+      if (def?.visual.kind === 'png') {
+        void assetLoader.getTexture(def.id).then((loadedTex) => {
+          if (!sprite.destroyed) {
+            sprite.texture = loadedTex;
+          }
+        });
+      }
+
+      this.layers.entityLayer.addChild(sprite);
+      this.cabinPropSprites.push(sprite);
+    }
+  }
+
+  private renderCabinGridOverlay(): void {
+    if (!this.layers) return;
+    if (this.cabinGridOverlay) {
+      this.cabinGridOverlay.parent?.removeChild(this.cabinGridOverlay);
+      this.cabinGridOverlay.destroy();
+      this.cabinGridOverlay = undefined;
+    }
+    if (!this.isDecorating || this.currentMapId !== 'cabin') return;
+
+    const tw = this.parsedMap?.tileWidth || TILE_SIZE;
+    const th = this.parsedMap?.tileHeight || TILE_SIZE;
+    const g = new Graphics();
+    g.label = 'cabinGridOverlay';
+
+    const startX = DEFAULT_CABIN_GRID.offsetX * tw;
+    const startY = DEFAULT_CABIN_GRID.offsetY * th;
+    const totalW = DEFAULT_CABIN_GRID.width * tw;
+    const totalH = DEFAULT_CABIN_GRID.height * th;
+
+    for (let x = 0; x <= DEFAULT_CABIN_GRID.width; x++) {
+      g.moveTo(startX + x * tw, startY)
+        .lineTo(startX + x * tw, startY + totalH)
+        .stroke({ color: ART_PALETTE.swatch.cream, alpha: 0.25, width: 1 });
+    }
+    for (let y = 0; y <= DEFAULT_CABIN_GRID.height; y++) {
+      g.moveTo(startX, startY + y * th)
+        .lineTo(startX + totalW, startY + y * th)
+        .stroke({ color: ART_PALETTE.swatch.cream, alpha: 0.25, width: 1 });
+    }
+
+    this.layers.groundDecorLayer.addChild(g);
+    this.cabinGridOverlay = g;
   }
 
   public async init(canvasContainer?: HTMLElement): Promise<Application> {
@@ -487,6 +742,19 @@ export class GameEngine {
       const th = this.parsedMap.tileHeight || TILE_SIZE;
       const tileX = Math.floor(worldX / tw);
       const tileY = Math.floor(worldY / th);
+
+      if (this.currentMapId === 'cabin' && this.isDecorating) {
+        if (e.button === 2 || !this.selectedDecorAssetId) {
+          this.removeCabinItemAtTile(tileX, tileY);
+        } else {
+          const res = this.placeCabinItemAtTile(tileX, tileY);
+          if (!res.ok && res.error === 'occupied') {
+            this.removeCabinItemAtTile(tileX, tileY);
+          }
+        }
+        return;
+      }
+
       this.player.walkToTile(tileX, tileY);
     });
 
