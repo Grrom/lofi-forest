@@ -4,6 +4,7 @@ export * from './protocol.js';
 export * from './spectator.js';
 export * from './names.js';
 export * from './palette.js';
+export * from './content/index.js';
 
 export const PLACEHOLDER = 'lofi-forest';
 

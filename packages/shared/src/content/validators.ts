@@ -1,0 +1,842 @@
+import {
+  ACHIEVEMENT_TRIGGER_KINDS,
+  ASSET_CATEGORIES,
+  CONTENT_KINDS,
+  DIAGNOSTIC_SEVERITIES,
+  EMITTER_KINDS,
+  type AchievementDef,
+  type AchievementTrigger,
+  type AssetDef,
+  type AssetInteraction,
+  type AssetSize,
+  type AssetVisual,
+  type BiomeAmbienceMix,
+  type BiomeDef,
+  type CatalogDiagnostic,
+  type CatalogIndex,
+  type CollisionBounds,
+  type EmitterDefaults,
+  type EmitterVariation,
+  type ValidationResult,
+} from './types.js';
+
+export const SLUG_REGEX = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
+
+const MAX_SLUG_LEN = 128;
+
+/** Returns true if `v` is a lowercase slug using letters, digits, `-` or `_`. */
+export function isSlug(v: unknown): v is string {
+  return (
+    typeof v === 'string' &&
+    v.length > 0 &&
+    v.length <= MAX_SLUG_LEN &&
+    SLUG_REGEX.test(v)
+  );
+}
+
+type PlainRecord = Record<string, unknown>;
+
+function isPlainObject(v: unknown): v is PlainRecord {
+  return v !== null && typeof v === 'object' && !Array.isArray(v);
+}
+
+function ok<T>(value: T, warnings: string[] = []): ValidationResult<T> {
+  return { ok: true, value, warnings };
+}
+
+function fail<T>(error: string, warnings: string[] = []): ValidationResult<T> {
+  return { ok: false, error, warnings };
+}
+
+function warnUnknownFields(
+  obj: PlainRecord,
+  known: ReadonlySet<string>,
+  prefix: string,
+  warnings: string[]
+): void {
+  for (const key of Object.keys(obj)) {
+    if (obj[key] !== undefined && !known.has(key)) {
+      const label = prefix ? `${prefix}.${key}` : key;
+      warnings.push(`Unknown field "${label}"`);
+    }
+  }
+}
+
+function requireNonEmptyString(
+  obj: PlainRecord,
+  key: string,
+  path: string
+): { ok: true; value: string } | { ok: false; error: string } {
+  const val = obj[key];
+  if (val === undefined) {
+    return { ok: false, error: `Missing required field "${path}"` };
+  }
+  if (typeof val !== 'string' || val.trim().length === 0) {
+    return { ok: false, error: `"${path}" must be a non-empty string` };
+  }
+  return { ok: true, value: val };
+}
+
+function requireSlug(
+  obj: PlainRecord,
+  key: string,
+  path: string
+): { ok: true; value: string } | { ok: false; error: string } {
+  const val = obj[key];
+  if (val === undefined) {
+    return { ok: false, error: `Missing required field "${path}"` };
+  }
+  if (!isSlug(val)) {
+    return {
+      ok: false,
+      error: `"${path}" must be a valid slug matching ${SLUG_REGEX}`,
+    };
+  }
+  return { ok: true, value: val };
+}
+
+function requireNumber(
+  obj: PlainRecord,
+  key: string,
+  path: string,
+  opts: { integer?: boolean; min?: number; max?: number; gtZero?: boolean } = {}
+): { ok: true; value: number } | { ok: false; error: string } {
+  const val = obj[key];
+  if (val === undefined) {
+    return { ok: false, error: `Missing required field "${path}"` };
+  }
+  if (typeof val !== 'number' || !Number.isFinite(val)) {
+    return { ok: false, error: `"${path}" must be a finite number` };
+  }
+  if (opts.integer && !Number.isInteger(val)) {
+    return { ok: false, error: `"${path}" must be an integer` };
+  }
+  if (opts.gtZero && val <= 0) {
+    return { ok: false, error: `"${path}" must be greater than 0` };
+  }
+  if (opts.min !== undefined && val < opts.min) {
+    return { ok: false, error: `"${path}" must be >= ${opts.min}` };
+  }
+  if (opts.max !== undefined && val > opts.max) {
+    return { ok: false, error: `"${path}" must be <= ${opts.max}` };
+  }
+  return { ok: true, value: val };
+}
+
+function requireEnum<T extends string>(
+  obj: PlainRecord,
+  key: string,
+  path: string,
+  allowed: readonly T[]
+): { ok: true; value: T } | { ok: false; error: string } {
+  const val = obj[key];
+  if (val === undefined) {
+    return { ok: false, error: `Missing required field "${path}"` };
+  }
+  if (typeof val !== 'string' || !(allowed as readonly string[]).includes(val)) {
+    return {
+      ok: false,
+      error: `"${path}" must be one of: ${allowed.join(', ')}`,
+    };
+  }
+  return { ok: true, value: val as T };
+}
+
+function prefixWarnings(warnings: string[], prefix: string): string[] {
+  return warnings.map((w) =>
+    w.startsWith('Unknown field "')
+      ? w.replace('Unknown field "', `Unknown field "${prefix}.`)
+      : `${prefix}: ${w}`
+  );
+}
+
+const EMITTER_KEYS = new Set([
+  'kind',
+  'radius',
+  'falloff',
+  'volume',
+  'pan',
+  'variation',
+  'src',
+]);
+const VARIATION_KEYS = new Set(['offset', 'pitch']);
+
+/** Validate spatial audio emitter defaults. */
+export function validateEmitterDefaults(
+  input: unknown
+): ValidationResult<EmitterDefaults> {
+  if (!isPlainObject(input)) {
+    return fail('EmitterDefaults must be a JSON object');
+  }
+
+  const warnings: string[] = [];
+  warnUnknownFields(input, EMITTER_KEYS, '', warnings);
+
+  const kind = requireEnum(input, 'kind', 'kind', EMITTER_KINDS);
+  if (!kind.ok) return fail(kind.error, warnings);
+
+  const radius = requireNumber(input, 'radius', 'radius', { gtZero: true });
+  if (!radius.ok) return fail(radius.error, warnings);
+
+  const falloff = requireNumber(input, 'falloff', 'falloff', { min: 0 });
+  if (!falloff.ok) return fail(falloff.error, warnings);
+
+  const volume = requireNumber(input, 'volume', 'volume', { min: 0, max: 1 });
+  if (!volume.ok) return fail(volume.error, warnings);
+
+  const pan = requireNumber(input, 'pan', 'pan', { min: 0, max: 1 });
+  if (!pan.ok) return fail(pan.error, warnings);
+
+  const rawVar = input.variation;
+  if (rawVar === undefined) {
+    return fail('Missing required field "variation"', warnings);
+  }
+  if (!isPlainObject(rawVar)) {
+    return fail('"variation" must be a JSON object', warnings);
+  }
+  warnUnknownFields(rawVar, VARIATION_KEYS, 'variation', warnings);
+
+  const offset = requireNumber(rawVar, 'offset', 'variation.offset', { min: 0 });
+  if (!offset.ok) return fail(offset.error, warnings);
+
+  const pitch = requireNumber(rawVar, 'pitch', 'variation.pitch', { min: 0 });
+  if (!pitch.ok) return fail(pitch.error, warnings);
+
+  const variation: EmitterVariation = {
+    offset: offset.value,
+    pitch: pitch.value,
+  };
+
+  let src: string | undefined;
+  if (input.src !== undefined) {
+    const srcRes = requireNonEmptyString(input, 'src', 'src');
+    if (!srcRes.ok) return fail(srcRes.error, warnings);
+    src = srcRes.value;
+  }
+
+  return ok(
+    {
+      kind: kind.value,
+      radius: radius.value,
+      falloff: falloff.value,
+      volume: volume.value,
+      pan: pan.value,
+      variation,
+      ...(src !== undefined ? { src } : {}),
+    },
+    warnings
+  );
+}
+
+const VISUAL_PROCEDURAL_KEYS = new Set(['kind', 'generator']);
+const VISUAL_PNG_KEYS = new Set(['kind', 'src', 'frames', 'frameW', 'frameH']);
+
+function validateVisual(raw: unknown): ValidationResult<AssetVisual> {
+  if (raw === undefined) {
+    return fail('Missing required field "visual"');
+  }
+  if (!isPlainObject(raw)) {
+    return fail('"visual" must be a JSON object');
+  }
+  if (raw.kind === undefined) {
+    return fail('Missing required field "visual.kind"');
+  }
+
+  const warnings: string[] = [];
+
+  if (raw.kind === 'procedural') {
+    warnUnknownFields(raw, VISUAL_PROCEDURAL_KEYS, 'visual', warnings);
+    const generator = requireNonEmptyString(
+      raw,
+      'generator',
+      'visual.generator'
+    );
+    if (!generator.ok) return fail(generator.error, warnings);
+    return ok({ kind: 'procedural', generator: generator.value }, warnings);
+  }
+
+  if (raw.kind === 'png') {
+    warnUnknownFields(raw, VISUAL_PNG_KEYS, 'visual', warnings);
+    const src = requireNonEmptyString(raw, 'src', 'visual.src');
+    if (!src.ok) return fail(src.error, warnings);
+
+    const frameW = requireNumber(raw, 'frameW', 'visual.frameW', {
+      integer: true,
+      gtZero: true,
+    });
+    if (!frameW.ok) return fail(frameW.error, warnings);
+
+    const frameH = requireNumber(raw, 'frameH', 'visual.frameH', {
+      integer: true,
+      gtZero: true,
+    });
+    if (!frameH.ok) return fail(frameH.error, warnings);
+
+    let frames: number | undefined;
+    if (raw.frames !== undefined) {
+      const framesRes = requireNumber(raw, 'frames', 'visual.frames', {
+        integer: true,
+        gtZero: true,
+      });
+      if (!framesRes.ok) return fail(framesRes.error, warnings);
+      frames = framesRes.value;
+    }
+
+    return ok(
+      {
+        kind: 'png',
+        src: src.value,
+        ...(frames !== undefined ? { frames } : {}),
+        frameW: frameW.value,
+        frameH: frameH.value,
+      },
+      warnings
+    );
+  }
+
+  return fail(
+    'Invalid "visual.kind": must be "procedural" or "png"',
+    warnings
+  );
+}
+
+const SIZE_KEYS = new Set(['w', 'h']);
+const COLLISION_KEYS = new Set(['x', 'y', 'w', 'h']);
+const INTERACTION_KEYS = new Set(['sittable', 'toggleable']);
+const ASSET_KEYS = new Set([
+  'schemaVersion',
+  'id',
+  'name',
+  'category',
+  'visual',
+  'baseY',
+  'size',
+  'gid',
+  'collision',
+  'interaction',
+  'emitter',
+  'biomeUnlockId',
+  'cabinPlaceable',
+]);
+
+function validateSize(raw: unknown): ValidationResult<AssetSize> {
+  if (raw === undefined) return fail('Missing required field "size"');
+  if (!isPlainObject(raw)) return fail('"size" must be a JSON object');
+
+  const warnings: string[] = [];
+  warnUnknownFields(raw, SIZE_KEYS, 'size', warnings);
+
+  const w = requireNumber(raw, 'w', 'size.w', { gtZero: true });
+  if (!w.ok) return fail(w.error, warnings);
+
+  const h = requireNumber(raw, 'h', 'size.h', { gtZero: true });
+  if (!h.ok) return fail(h.error, warnings);
+
+  return ok({ w: w.value, h: h.value }, warnings);
+}
+
+function validateCollision(raw: unknown): ValidationResult<CollisionBounds> {
+  if (!isPlainObject(raw)) return fail('"collision" must be a JSON object');
+
+  const warnings: string[] = [];
+  warnUnknownFields(raw, COLLISION_KEYS, 'collision', warnings);
+
+  const x = requireNumber(raw, 'x', 'collision.x');
+  if (!x.ok) return fail(x.error, warnings);
+
+  const y = requireNumber(raw, 'y', 'collision.y');
+  if (!y.ok) return fail(y.error, warnings);
+
+  const w = requireNumber(raw, 'w', 'collision.w', { gtZero: true });
+  if (!w.ok) return fail(w.error, warnings);
+
+  const h = requireNumber(raw, 'h', 'collision.h', { gtZero: true });
+  if (!h.ok) return fail(h.error, warnings);
+
+  return ok({ x: x.value, y: y.value, w: w.value, h: h.value }, warnings);
+}
+
+function validateInteraction(raw: unknown): ValidationResult<AssetInteraction> {
+  if (!isPlainObject(raw)) return fail('"interaction" must be a JSON object');
+
+  const warnings: string[] = [];
+  warnUnknownFields(raw, INTERACTION_KEYS, 'interaction', warnings);
+
+  const out: AssetInteraction = {};
+  if (raw.sittable !== undefined) {
+    if (typeof raw.sittable !== 'boolean') {
+      return fail('"interaction.sittable" must be a boolean', warnings);
+    }
+    out.sittable = raw.sittable;
+  }
+  if (raw.toggleable !== undefined) {
+    if (typeof raw.toggleable !== 'boolean') {
+      return fail('"interaction.toggleable" must be a boolean', warnings);
+    }
+    out.toggleable = raw.toggleable;
+  }
+
+  return ok(out, warnings);
+}
+
+/** Validate a per-asset JSON definition. */
+export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
+  if (!isPlainObject(input)) {
+    return fail('AssetDef must be a JSON object');
+  }
+
+  const warnings: string[] = [];
+  warnUnknownFields(input, ASSET_KEYS, '', warnings);
+
+  const schemaVersion = requireNumber(input, 'schemaVersion', 'schemaVersion', {
+    integer: true,
+    min: 1,
+  });
+  if (!schemaVersion.ok) return fail(schemaVersion.error, warnings);
+
+  const id = requireSlug(input, 'id', 'id');
+  if (!id.ok) return fail(id.error, warnings);
+
+  const name = requireNonEmptyString(input, 'name', 'name');
+  if (!name.ok) return fail(name.error, warnings);
+
+  const category = requireEnum(input, 'category', 'category', ASSET_CATEGORIES);
+  if (!category.ok) return fail(category.error, warnings);
+
+  const visual = validateVisual(input.visual);
+  warnings.push(...visual.warnings);
+  if (!visual.ok) return fail(visual.error, warnings);
+
+  const baseY = requireNumber(input, 'baseY', 'baseY', { min: 0 });
+  if (!baseY.ok) return fail(baseY.error, warnings);
+
+  const size = validateSize(input.size);
+  warnings.push(...size.warnings);
+  if (!size.ok) return fail(size.error, warnings);
+
+  let gid: number | undefined;
+  if (input.gid !== undefined) {
+    const gidRes = requireNumber(input, 'gid', 'gid', {
+      integer: true,
+      min: 1,
+    });
+    if (!gidRes.ok) return fail(gidRes.error, warnings);
+    gid = gidRes.value;
+  }
+
+  let collision: CollisionBounds | undefined;
+  if (input.collision !== undefined) {
+    const colRes = validateCollision(input.collision);
+    warnings.push(...colRes.warnings);
+    if (!colRes.ok) return fail(colRes.error, warnings);
+    collision = colRes.value;
+  }
+
+  let interaction: AssetInteraction | undefined;
+  if (input.interaction !== undefined) {
+    const intRes = validateInteraction(input.interaction);
+    warnings.push(...intRes.warnings);
+    if (!intRes.ok) return fail(intRes.error, warnings);
+    interaction = intRes.value;
+  }
+
+  let emitter: EmitterDefaults | undefined;
+  if (input.emitter !== undefined) {
+    const emRes = validateEmitterDefaults(input.emitter);
+    warnings.push(...prefixWarnings(emRes.warnings, 'emitter'));
+    if (!emRes.ok) return fail(`emitter.${emRes.error}`, warnings);
+    emitter = emRes.value;
+  }
+
+  let biomeUnlockId: string | undefined;
+  if (input.biomeUnlockId !== undefined) {
+    const unlockRes = requireSlug(input, 'biomeUnlockId', 'biomeUnlockId');
+    if (!unlockRes.ok) return fail(unlockRes.error, warnings);
+    biomeUnlockId = unlockRes.value;
+  }
+
+  let cabinPlaceable: boolean | undefined;
+  if (input.cabinPlaceable !== undefined) {
+    if (typeof input.cabinPlaceable !== 'boolean') {
+      return fail('"cabinPlaceable" must be a boolean', warnings);
+    }
+    cabinPlaceable = input.cabinPlaceable;
+  }
+
+  return ok(
+    {
+      schemaVersion: schemaVersion.value,
+      id: id.value,
+      name: name.value,
+      category: category.value,
+      visual: visual.value,
+      baseY: baseY.value,
+      size: size.value,
+      ...(gid !== undefined ? { gid } : {}),
+      ...(collision !== undefined ? { collision } : {}),
+      ...(interaction !== undefined ? { interaction } : {}),
+      ...(emitter !== undefined ? { emitter } : {}),
+      ...(biomeUnlockId !== undefined ? { biomeUnlockId } : {}),
+      ...(cabinPlaceable !== undefined ? { cabinPlaceable } : {}),
+    },
+    warnings
+  );
+}
+
+const BIOME_KEYS = new Set([
+  'id',
+  'name',
+  'ambience',
+  'atmospherePreset',
+  'unlocks',
+]);
+const AMBIENCE_KEYS = new Set([
+  'forest',
+  'campfire',
+  'rain',
+  'pub',
+  'rainFilterCutoff',
+  'rainLowPass',
+]);
+
+function validateAmbienceMix(raw: unknown): ValidationResult<BiomeAmbienceMix> {
+  if (raw === undefined) return fail('Missing required field "ambience"');
+  if (!isPlainObject(raw)) return fail('"ambience" must be a JSON object');
+
+  const warnings: string[] = [];
+  warnUnknownFields(raw, AMBIENCE_KEYS, 'ambience', warnings);
+
+  const forest = requireNumber(raw, 'forest', 'ambience.forest', {
+    min: 0,
+    max: 1,
+  });
+  if (!forest.ok) return fail(forest.error, warnings);
+
+  const campfire = requireNumber(raw, 'campfire', 'ambience.campfire', {
+    min: 0,
+    max: 1,
+  });
+  if (!campfire.ok) return fail(campfire.error, warnings);
+
+  const rain = requireNumber(raw, 'rain', 'ambience.rain', { min: 0, max: 1 });
+  if (!rain.ok) return fail(rain.error, warnings);
+
+  const pub = requireNumber(raw, 'pub', 'ambience.pub', { min: 0, max: 1 });
+  if (!pub.ok) return fail(pub.error, warnings);
+
+  const rainFilterCutoff = requireNumber(
+    raw,
+    'rainFilterCutoff',
+    'ambience.rainFilterCutoff',
+    { gtZero: true }
+  );
+  if (!rainFilterCutoff.ok) return fail(rainFilterCutoff.error, warnings);
+
+  let rainLowPass: boolean | undefined;
+  if (raw.rainLowPass !== undefined) {
+    if (typeof raw.rainLowPass !== 'boolean') {
+      return fail('"ambience.rainLowPass" must be a boolean', warnings);
+    }
+    rainLowPass = raw.rainLowPass;
+  }
+
+  return ok(
+    {
+      forest: forest.value,
+      campfire: campfire.value,
+      rain: rain.value,
+      pub: pub.value,
+      rainFilterCutoff: rainFilterCutoff.value,
+      ...(rainLowPass !== undefined ? { rainLowPass } : {}),
+    },
+    warnings
+  );
+}
+
+/** Validate a biome definition. */
+export function validateBiomeDef(input: unknown): ValidationResult<BiomeDef> {
+  if (!isPlainObject(input)) {
+    return fail('BiomeDef must be a JSON object');
+  }
+
+  const warnings: string[] = [];
+  warnUnknownFields(input, BIOME_KEYS, '', warnings);
+
+  const id = requireSlug(input, 'id', 'id');
+  if (!id.ok) return fail(id.error, warnings);
+
+  const name = requireNonEmptyString(input, 'name', 'name');
+  if (!name.ok) return fail(name.error, warnings);
+
+  const ambience = validateAmbienceMix(input.ambience);
+  warnings.push(...ambience.warnings);
+  if (!ambience.ok) return fail(ambience.error, warnings);
+
+  const atmospherePreset = requireSlug(
+    input,
+    'atmospherePreset',
+    'atmospherePreset'
+  );
+  if (!atmospherePreset.ok) return fail(atmospherePreset.error, warnings);
+
+  if (input.unlocks === undefined) {
+    return fail('Missing required field "unlocks"', warnings);
+  }
+  if (!Array.isArray(input.unlocks)) {
+    return fail('"unlocks" must be an array of asset IDs', warnings);
+  }
+  const unlocks: string[] = [];
+  for (let i = 0; i < input.unlocks.length; i++) {
+    const item = input.unlocks[i];
+    if (!isSlug(item)) {
+      return fail(
+        `"unlocks[${i}]" must be a valid slug matching ${SLUG_REGEX}`,
+        warnings
+      );
+    }
+    unlocks.push(item);
+  }
+
+  return ok(
+    {
+      id: id.value,
+      name: name.value,
+      ambience: ambience.value,
+      atmospherePreset: atmospherePreset.value,
+      unlocks,
+    },
+    warnings
+  );
+}
+
+const ACHIEVEMENT_KEYS = new Set(['id', 'name', 'description', 'trigger']);
+const TRIGGER_BIOMES_KEYS = new Set(['kind', 'count', 'all']);
+const TRIGGER_SIMPLE_KEYS = new Set(['kind']);
+
+function validateTrigger(raw: unknown): ValidationResult<AchievementTrigger> {
+  if (raw === undefined) return fail('Missing required field "trigger"');
+  if (!isPlainObject(raw)) return fail('"trigger" must be a JSON object');
+
+  const kind = requireEnum(
+    raw,
+    'kind',
+    'trigger.kind',
+    ACHIEVEMENT_TRIGGER_KINDS
+  );
+  if (!kind.ok) return fail(kind.error);
+
+  const warnings: string[] = [];
+
+  switch (kind.value) {
+    case 'biomes_discovered': {
+      warnUnknownFields(raw, TRIGGER_BIOMES_KEYS, 'trigger', warnings);
+      const hasCount = raw.count !== undefined;
+      const hasAll = raw.all !== undefined;
+      if (hasCount && hasAll) {
+        return fail(
+          '"trigger" for biomes_discovered cannot specify both "count" and "all"',
+          warnings
+        );
+      }
+      if (!hasCount && !hasAll) {
+        return fail(
+          '"trigger" for biomes_discovered requires either "count" or "all: true"',
+          warnings
+        );
+      }
+      if (hasCount) {
+        const count = requireNumber(raw, 'count', 'trigger.count', {
+          integer: true,
+          min: 1,
+        });
+        if (!count.ok) return fail(count.error, warnings);
+        return ok(
+          { kind: 'biomes_discovered', count: count.value },
+          warnings
+        );
+      }
+      if (raw.all !== true) {
+        return fail('"trigger.all" must be true when specified', warnings);
+      }
+      return ok({ kind: 'biomes_discovered', all: true }, warnings);
+    }
+    case 'sit_in_rain':
+    case 'pomodoro_in_new_biome': {
+      warnUnknownFields(raw, TRIGGER_SIMPLE_KEYS, 'trigger', warnings);
+      return ok({ kind: kind.value }, warnings);
+    }
+  }
+}
+
+/** Validate an achievement definition. */
+export function validateAchievementDef(
+  input: unknown
+): ValidationResult<AchievementDef> {
+  if (!isPlainObject(input)) {
+    return fail('AchievementDef must be a JSON object');
+  }
+
+  const warnings: string[] = [];
+  warnUnknownFields(input, ACHIEVEMENT_KEYS, '', warnings);
+
+  const id = requireSlug(input, 'id', 'id');
+  if (!id.ok) return fail(id.error, warnings);
+
+  const name = requireNonEmptyString(input, 'name', 'name');
+  if (!name.ok) return fail(name.error, warnings);
+
+  const description = requireNonEmptyString(input, 'description', 'description');
+  if (!description.ok) return fail(description.error, warnings);
+
+  const trigger = validateTrigger(input.trigger);
+  warnings.push(...trigger.warnings);
+  if (!trigger.ok) return fail(trigger.error, warnings);
+
+  return ok(
+    {
+      id: id.value,
+      name: name.value,
+      description: description.value,
+      trigger: trigger.value,
+    },
+    warnings
+  );
+}
+
+const DIAGNOSTIC_KEYS = new Set(['path', 'message', 'severity', 'kind']);
+const CATALOG_KEYS = new Set([
+  'schemaVersion',
+  'assets',
+  'biomes',
+  'achievements',
+  'diagnostics',
+]);
+
+function validateDiagnostic(raw: unknown): ValidationResult<CatalogDiagnostic> {
+  if (!isPlainObject(raw)) {
+    return fail('Diagnostic entry must be a JSON object');
+  }
+
+  const warnings: string[] = [];
+  warnUnknownFields(raw, DIAGNOSTIC_KEYS, '', warnings);
+
+  const path = requireNonEmptyString(raw, 'path', 'path');
+  if (!path.ok) return fail(path.error, warnings);
+
+  const message = requireNonEmptyString(raw, 'message', 'message');
+  if (!message.ok) return fail(message.error, warnings);
+
+  const severity = requireEnum(
+    raw,
+    'severity',
+    'severity',
+    DIAGNOSTIC_SEVERITIES
+  );
+  if (!severity.ok) return fail(severity.error, warnings);
+
+  let kind: CatalogDiagnostic['kind'];
+  if (raw.kind !== undefined) {
+    const kindRes = requireEnum(raw, 'kind', 'kind', CONTENT_KINDS);
+    if (!kindRes.ok) return fail(kindRes.error, warnings);
+    kind = kindRes.value;
+  }
+
+  return ok(
+    {
+      path: path.value,
+      message: message.value,
+      severity: severity.value,
+      ...(kind !== undefined ? { kind } : {}),
+    },
+    warnings
+  );
+}
+
+function validateArrayOf<T>(
+  raw: unknown,
+  fieldName: string,
+  itemValidator: (item: unknown) => ValidationResult<T>,
+  warnings: string[]
+): { ok: true; value: T[] } | { ok: false; error: string } {
+  if (raw === undefined) {
+    return { ok: false, error: `Missing required field "${fieldName}"` };
+  }
+  if (!Array.isArray(raw)) {
+    return { ok: false, error: `"${fieldName}" must be an array` };
+  }
+  const result: T[] = [];
+  for (let i = 0; i < raw.length; i++) {
+    const itemRes = itemValidator(raw[i]);
+    warnings.push(...prefixWarnings(itemRes.warnings, `${fieldName}[${i}]`));
+    if (!itemRes.ok) {
+      return { ok: false, error: `${fieldName}[${i}]: ${itemRes.error}` };
+    }
+    result.push(itemRes.value);
+  }
+  return { ok: true, value: result };
+}
+
+/** Validate a catalog index containing valid defs by kind and diagnostics. */
+export function validateCatalogIndex(
+  input: unknown
+): ValidationResult<CatalogIndex> {
+  if (!isPlainObject(input)) {
+    return fail('CatalogIndex must be a JSON object');
+  }
+
+  const warnings: string[] = [];
+  warnUnknownFields(input, CATALOG_KEYS, '', warnings);
+
+  let schemaVersion: number | undefined;
+  if (input.schemaVersion !== undefined) {
+    const sv = requireNumber(input, 'schemaVersion', 'schemaVersion', {
+      integer: true,
+      min: 1,
+    });
+    if (!sv.ok) return fail(sv.error, warnings);
+    schemaVersion = sv.value;
+  }
+
+  const assets = validateArrayOf(
+    input.assets,
+    'assets',
+    validateAssetDef,
+    warnings
+  );
+  if (!assets.ok) return fail(assets.error, warnings);
+
+  const biomes = validateArrayOf(
+    input.biomes,
+    'biomes',
+    validateBiomeDef,
+    warnings
+  );
+  if (!biomes.ok) return fail(biomes.error, warnings);
+
+  const achievements = validateArrayOf(
+    input.achievements,
+    'achievements',
+    validateAchievementDef,
+    warnings
+  );
+  if (!achievements.ok) return fail(achievements.error, warnings);
+
+  const diagnostics = validateArrayOf(
+    input.diagnostics,
+    'diagnostics',
+    validateDiagnostic,
+    warnings
+  );
+  if (!diagnostics.ok) return fail(diagnostics.error, warnings);
+
+  return ok(
+    {
+      ...(schemaVersion !== undefined ? { schemaVersion } : {}),
+      assets: assets.value,
+      biomes: biomes.value,
+      achievements: achievements.value,
+      diagnostics: diagnostics.value,
+    },
+    warnings
+  );
+}

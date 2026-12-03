@@ -1,0 +1,162 @@
+/** Result of validating a content definition. */
+export type ValidationResult<T> =
+  | { ok: true; value: T; warnings: string[] }
+  | { ok: false; error: string; warnings: string[] };
+
+export const ASSET_CATEGORIES = [
+  'terrain_tile',
+  'prop',
+  'tree',
+  'seat',
+  'character',
+  'decor',
+  'audio_emitter',
+  'icon',
+] as const;
+
+export type AssetCategory = (typeof ASSET_CATEGORIES)[number];
+
+export interface ProceduralVisual {
+  kind: 'procedural';
+  generator: string;
+}
+
+export interface PngVisual {
+  kind: 'png';
+  src: string;
+  frames?: number;
+  frameW: number;
+  frameH: number;
+}
+
+export type AssetVisual = ProceduralVisual | PngVisual;
+
+export interface AssetSize {
+  w: number;
+  h: number;
+}
+
+export interface CollisionBounds {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export interface AssetInteraction {
+  sittable?: boolean;
+  toggleable?: boolean;
+}
+
+export const EMITTER_KINDS = ['loop', 'crackle', 'walla', 'chatter'] as const;
+
+export type EmitterKind = (typeof EMITTER_KINDS)[number];
+
+export interface EmitterVariation {
+  offset: number;
+  pitch: number;
+}
+
+/** Spatial audio emitter defaults attached to an asset or standalone emitter def. */
+export interface EmitterDefaults {
+  kind: EmitterKind;
+  radius: number;
+  falloff: number;
+  volume: number;
+  pan: number;
+  variation: EmitterVariation;
+  src?: string;
+}
+
+/** Per-asset JSON definition shared by the game, Studio, and catalog tools. */
+export interface AssetDef {
+  schemaVersion: number;
+  id: string;
+  name: string;
+  category: AssetCategory;
+  visual: AssetVisual;
+  baseY: number;
+  size: AssetSize;
+  gid?: number;
+  collision?: CollisionBounds;
+  interaction?: AssetInteraction;
+  emitter?: EmitterDefaults;
+  biomeUnlockId?: string;
+  cabinPlaceable?: boolean;
+}
+
+/** Ambience channel gains (0..1) and rain low-pass cutoff (Hz) for a biome. */
+export interface BiomeAmbienceMix {
+  forest: number;
+  campfire: number;
+  rain: number;
+  pub: number;
+  rainFilterCutoff: number;
+  rainLowPass?: boolean;
+}
+
+/** Biome JSON definition replacing hardcoded zones. */
+export interface BiomeDef {
+  id: string;
+  name: string;
+  ambience: BiomeAmbienceMix;
+  atmospherePreset: string;
+  unlocks: string[];
+}
+
+export const ACHIEVEMENT_TRIGGER_KINDS = [
+  'biomes_discovered',
+  'sit_in_rain',
+  'pomodoro_in_new_biome',
+] as const;
+
+export type AchievementTriggerKind = (typeof ACHIEVEMENT_TRIGGER_KINDS)[number];
+
+export type BiomesDiscoveredTrigger =
+  | { kind: 'biomes_discovered'; count: number }
+  | { kind: 'biomes_discovered'; all: true };
+
+export interface SitInRainTrigger {
+  kind: 'sit_in_rain';
+}
+
+export interface PomodoroInNewBiomeTrigger {
+  kind: 'pomodoro_in_new_biome';
+}
+
+export type AchievementTrigger =
+  | BiomesDiscoveredTrigger
+  | SitInRainTrigger
+  | PomodoroInNewBiomeTrigger;
+
+/** Achievement definition with a discriminated trigger condition. */
+export interface AchievementDef {
+  id: string;
+  name: string;
+  description: string;
+  trigger: AchievementTrigger;
+}
+
+export const DIAGNOSTIC_SEVERITIES = ['error', 'warning'] as const;
+
+export type DiagnosticSeverity = (typeof DIAGNOSTIC_SEVERITIES)[number];
+
+export const CONTENT_KINDS = ['asset', 'biome', 'achievement', 'catalog'] as const;
+
+export type ContentKind = (typeof CONTENT_KINDS)[number];
+
+export interface CatalogDiagnostic {
+  path: string;
+  message: string;
+  severity: DiagnosticSeverity;
+  kind?: ContentKind;
+}
+
+/** Generated index of valid content definitions grouped by kind plus diagnostics. */
+export interface CatalogIndex {
+  schemaVersion?: number;
+  assets: AssetDef[];
+  biomes: BiomeDef[];
+  achievements: AchievementDef[];
+  diagnostics: CatalogDiagnostic[];
+}
