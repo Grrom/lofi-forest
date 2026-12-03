@@ -564,7 +564,12 @@ export class AudioEngine {
 
     // Apply initial biome mix
     const initBiomeDef = this.resolveBiomeDef(this.currentBiomeId);
-    const initMix = initBiomeDef ? initBiomeDef.ambience : zoneMix(this.currentBiomeId);
+    const initMix = initBiomeDef
+      ? initBiomeDef.ambience
+      : zoneMix(
+          this.currentBiomeId,
+          this.customAssetLoader.getCatalog()?.biomes
+        );
     forestGain.gain.value = initMix.forest;
     rainBiomeGain.gain.value = initMix.rain;
     pubGain.gain.value = initMix.pub;
@@ -858,7 +863,9 @@ export class AudioEngine {
     if (!this.ctx || !this.biomeGains) return;
 
     const biomeDef = this.resolveBiomeDef(biome);
-    const mix = biomeDef ? biomeDef.ambience : zoneMix(biome);
+    const mix = biomeDef
+      ? biomeDef.ambience
+      : zoneMix(biome, this.customAssetLoader.getCatalog()?.biomes);
     const now = this.ctx.currentTime;
     const rampEnd = now + BIOME_RAMP_SEC;
 

@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "bench",
+  "name": "Wooden Bench",
+  "category": "seat",
+  "gid": 13,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:bench"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 22,
+  "interaction": {
+    "sittable": true
+  }
+}

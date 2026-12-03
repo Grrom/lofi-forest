@@ -616,6 +616,14 @@ const SHADOWS: Partial<Record<number, { rx: number; ry: number; y: number }>> = 
   [GID.CAMPFIRE]: { rx: 17, ry: 8, y: 24 },
 };
 
+const SHADOWS_BY_ASSET_ID: Partial<Record<string, { rx: number; ry: number; y: number }>> = {
+  tree_trunk: { rx: 18, ry: 6, y: 25 },
+  log_seat: { rx: 14, ry: 5, y: 26 },
+  stool: { rx: 12, ry: 4, y: 28 },
+  bench: { rx: 15, ry: 4, y: 28 },
+  campfire: { rx: 17, ry: 8, y: 24 },
+};
+
 /** How far a canopy's foliage reaches down over the top of its trunk, in px. */
 const CANOPY_OVERLAP: Record<TreeVariant, number> = { oak: 8, pine: 12, birch: 6 };
 
@@ -638,6 +646,45 @@ export function renderTiledMap(
   const trees: TreeInstance[] = [];
   const treeAt = new Map<string, TreeInstance>();
 
+  const placeTreeTrunk = (
+    x: number,
+    y: number,
+    targetContainer: import('pixi.js').Container
+  ) => {
+    const look = treeLook(x, y);
+    const textures = getTreeTextures(look.variant, look.shape);
+    const trunk = new Sprite(textures.trunk);
+    trunk.anchor.set(0.5, 1);
+    const footY = (y + 1) * map.tileHeight;
+    trunk.position.set(x * map.tileWidth + map.tileWidth / 2, footY);
+    (trunk as any).footY = footY;
+    trunk.zIndex = Math.round(footY);
+    targetContainer.addChild(trunk);
+    const tree: TreeInstance = { tileX: x, tileY: y, look, trunk, canopy: null, textures, frame: 0, wind: 0 };
+    trees.push(tree);
+    treeAt.set(`${x},${y}`, tree);
+  };
+
+  const placeTreeCanopy = (
+    x: number,
+    y: number,
+    targetContainer: import('pixi.js').Container
+  ): boolean => {
+    const tree = treeAt.get(`${x},${y + 1}`);
+    if (!tree) return false;
+    const { canopySize, canopy } = tree.textures;
+    const sprite = new Sprite(canopy[0][tree.look.phase % canopy[0].length]);
+    // seated on the trunk: the foliage's lowest row sits a few px below the tile's bottom edge
+    sprite.anchor.set(0.5, canopySize.bottom / canopySize.h);
+    sprite.position.set(
+      x * map.tileWidth + map.tileWidth / 2,
+      (y + 1) * map.tileHeight + CANOPY_OVERLAP[tree.look.variant]
+    );
+    targetContainer.addChild(sprite);
+    tree.canopy = sprite;
+    return true;
+  };
+
   const renderLayer = (
     data: number[],
     targetContainer: import('pixi.js').Container,
@@ -650,37 +697,60 @@ export function renderTiledMap(
         const gid = data[y * map.width + x];
         if (gid <= 0) continue;
 
+        // 1. Catalog path: resolve tile/prop through catalog AssetDef by GID
+        const def = loader.getAssetDefByGid(gid);
+        if (def) {
+          if (
+            isEntityLayer &&
+            def.visual.kind === 'procedural' &&
+            def.visual.generator === 'proc:tree_trunk'
+          ) {
+            placeTreeTrunk(x, y, targetContainer);
+            continue;
+          }
+          if (
+            isCanopyLayer &&
+            def.visual.kind === 'procedural' &&
+            def.visual.generator === 'proc:tree_canopy'
+          ) {
+            if (placeTreeCanopy(x, y, targetContainer)) continue;
+          }
+
+          if (layerName !== 'canopy' && worldArt.tileFromDef(layerName, def, x, y, targetContainer)) {
+            continue;
+          }
+
+          const texture = loader.getAssetTextureSync(def.id);
+          const sprite = new Sprite(texture);
+          sprite.x = x * map.tileWidth;
+          sprite.y = (y + 1) * map.tileHeight - def.size.h;
+          sprite.width = def.size.w;
+          sprite.height = def.size.h;
+
+          if (isEntityLayer) {
+            const footY = (y + 1) * map.tileHeight - (def.size.h - def.baseY);
+            (sprite as any).footY = footY;
+            sprite.zIndex = Math.round(footY);
+          }
+
+          if (def.visual.kind === 'png') {
+            void loader.getTexture(def.id).then((loadedTex) => {
+              sprite.texture = loadedTex;
+            });
+          }
+
+          targetContainer.addChild(sprite);
+          continue;
+        }
+
+        // 2. Legacy path (when catalog is absent or does not define this GID)
         // Trees: the trunk tile becomes a generated trunk, and the canopy tile above it a swaying crown
         if (isEntityLayer && gid === GID.TREE_TRUNK) {
-          const look = treeLook(x, y);
-          const textures = getTreeTextures(look.variant, look.shape);
-          const trunk = new Sprite(textures.trunk);
-          trunk.anchor.set(0.5, 1);
-          const footY = (y + 1) * map.tileHeight;
-          trunk.position.set(x * map.tileWidth + map.tileWidth / 2, footY);
-          (trunk as any).footY = footY;
-          trunk.zIndex = Math.round(footY);
-          targetContainer.addChild(trunk);
-          const tree: TreeInstance = { tileX: x, tileY: y, look, trunk, canopy: null, textures, frame: 0, wind: 0 };
-          trees.push(tree);
-          treeAt.set(`${x},${y}`, tree);
+          placeTreeTrunk(x, y, targetContainer);
           continue;
         }
         if (isCanopyLayer && gid === GID.TREE_CANOPY) {
-          const tree = treeAt.get(`${x},${y + 1}`);
-          if (tree) {
-            const { canopySize, canopy } = tree.textures;
-            const sprite = new Sprite(canopy[0][tree.look.phase % canopy[0].length]);
-            // seated on the trunk: the foliage's lowest row sits a few px below the tile's bottom edge
-            sprite.anchor.set(0.5, canopySize.bottom / canopySize.h);
-            sprite.position.set(
-              x * map.tileWidth + map.tileWidth / 2,
-              (y + 1) * map.tileHeight + CANOPY_OVERLAP[tree.look.variant]
-            );
-            targetContainer.addChild(sprite);
-            tree.canopy = sprite;
-            continue;
-          }
+          if (placeTreeCanopy(x, y, targetContainer)) continue;
         }
 
         // Everything else the generated art knows how to draw
@@ -723,7 +793,8 @@ export function renderTiledMap(
   const shadows = new Graphics();
   shadows.label = 'contactShadows';
   map.entities.forEach((gid, i) => {
-    const spec = SHADOWS[gid];
+    const def = loader.getAssetDefByGid(gid);
+    const spec = def ? SHADOWS_BY_ASSET_ID[def.id] : SHADOWS[gid];
     if (!spec) return;
     const x = (i % map.width) * map.tileWidth + map.tileWidth / 2;
     const y = Math.floor(i / map.width) * map.tileHeight + spec.y;

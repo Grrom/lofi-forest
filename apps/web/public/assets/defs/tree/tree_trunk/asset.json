@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "tree_trunk",
+  "name": "Tree Trunk",
+  "category": "tree",
+  "gid": 9,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:tree_trunk"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32,
+  "collision": {
+    "x": 0,
+    "y": 0,
+    "w": 32,
+    "h": 32
+  }
+}

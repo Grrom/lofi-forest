@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "rug",
+  "name": "Rug",
+  "category": "decor",
+  "gid": 16,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:rug"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32
+}
