@@ -114,7 +114,10 @@ export function RoomControls({ onTransportChange }: RoomControlsProps) {
       window.history.replaceState(null, '', url);
     }
 
-    const transport = new TrysteroTransport(code, pwd ? { password: pwd } : undefined);
+    const transport = new TrysteroTransport(code, {
+      ...(pwd ? { password: pwd } : {}),
+      isHost: true,
+    });
     if (onTransportChange) {
       onTransportChange(transport);
     } else if (gameEngine?.setTransport) {
@@ -135,7 +138,10 @@ export function RoomControls({ onTransportChange }: RoomControlsProps) {
     const pwd = joinPassword.trim();
     const code = pendingJoinRoom;
 
-    const transport = new TrysteroTransport(code, pwd ? { password: pwd } : undefined);
+    const transport = new TrysteroTransport(code, {
+      ...(pwd ? { password: pwd } : {}),
+      isHost: false,
+    });
     if (onTransportChange) {
       onTransportChange(transport);
     } else if (gameEngine?.setTransport) {

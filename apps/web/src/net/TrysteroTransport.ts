@@ -1,8 +1,14 @@
 import {
   P2P_MAX_PEERS,
+  validateCabinEdit,
+  validateCabinMode,
+  validateCabinState,
   validateEmote,
   validateP2PPlayer,
   type EmoteId,
+  type P2PCabinEditMsg,
+  type P2PCabinModeMsg,
+  type P2PCabinStateMsg,
   type PlayerNetState,
 } from '@lofi/shared';
 import { joinRoom as defaultJoinRoom } from 'trystero';
@@ -12,6 +18,7 @@ export type TrysteroJoinRoomFn = (config: any, roomCode: string) => any;
 
 export interface TrysteroTransportOptions {
   password?: string;
+  isHost?: boolean;
   joinRoomFn?: TrysteroJoinRoomFn;
   clock?: () => number;
   appId?: string;
@@ -22,6 +29,7 @@ export interface TrysteroTransportOptions {
 
 export class TrysteroTransport implements TransportAdapter {
   public readonly mode: TransportMode = 'p2p';
+  public readonly isHost: boolean;
 
   private roomCode: string;
   private password?: string;
@@ -41,10 +49,18 @@ export class TrysteroTransport implements TransportAdapter {
   private latestLocalState: Omit<PlayerNetState, 'id'> | null = null;
   private sendPlayerFn: ((data: any, targetPeerId?: string) => void) | null = null;
   private sendEmoteFn: ((data: any, targetPeerId?: string) => void) | null = null;
+  private sendCabinStateFn: ((data: any, targetPeerId?: string) => void) | null = null;
+  private sendCabinEditFn: ((data: any, targetPeerId?: string) => void) | null = null;
+  private sendCabinModeFn: ((data: any, targetPeerId?: string) => void) | null = null;
 
   private statusListeners = new Set<(status: TransportStatus) => void>();
   private playersListeners = new Set<(players: Map<string, PlayerNetState>) => void>();
   private emoteListeners = new Set<(playerId: string, e: EmoteId) => void>();
+  private cabinStateListeners = new Set<(peerId: string, state: P2PCabinStateMsg) => void>();
+  private cabinEditListeners = new Set<(peerId: string, edit: P2PCabinEditMsg) => void>();
+  private cabinModeListeners = new Set<(peerId: string, msg: P2PCabinModeMsg) => void>();
+  private peerJoinListeners = new Set<(peerId: string) => void>();
+  private peerLeaveListeners = new Set<(peerId: string) => void>();
 
   private joinCapTimer: any = null;
   private cleanupInterval: any = null;
@@ -57,6 +73,7 @@ export class TrysteroTransport implements TransportAdapter {
   constructor(roomCode: string, options?: TrysteroTransportOptions) {
     this.roomCode = roomCode;
     this.password = options?.password;
+    this.isHost = Boolean(options?.isHost);
     this.joinRoomFn = options?.joinRoomFn ?? (defaultJoinRoom as unknown as TrysteroJoinRoomFn);
     this.clock = options?.clock ?? (() => Date.now());
     this.appId = options?.appId;
@@ -288,6 +305,39 @@ export class TrysteroTransport implements TransportAdapter {
       this.notifyEmote(peerId, validated.e);
     });
 
+    this.sendCabinStateFn = bindAction('cabin_state', (data, peerId) => {
+      if (!this.checkRateLimit(peerId)) {
+        return;
+      }
+      const validated = validateCabinState(data);
+      if (!validated) {
+        return;
+      }
+      this.peerLastSeen.set(peerId, this.clock());
+      this.notifyCabinState(peerId, validated);
+    });
+
+    this.sendCabinEditFn = bindAction('cabin_edit', (data, peerId) => {
+      const validated = validateCabinEdit(data);
+      if (!validated) {
+        return;
+      }
+      this.peerLastSeen.set(peerId, this.clock());
+      this.notifyCabinEdit(peerId, validated);
+    });
+
+    this.sendCabinModeFn = bindAction('cabin_mode', (data, peerId) => {
+      if (!this.checkRateLimit(peerId)) {
+        return;
+      }
+      const validated = validateCabinMode(data);
+      if (!validated) {
+        return;
+      }
+      this.peerLastSeen.set(peerId, this.clock());
+      this.notifyCabinMode(peerId, validated);
+    });
+
     if (this.room && typeof this.room.onPeerJoin === 'function') {
       this.room.onPeerJoin((contextOrPeerId: any) => {
         const peerId =
@@ -301,6 +351,7 @@ export class TrysteroTransport implements TransportAdapter {
         if (this.latestLocalState && this.sendPlayerFn) {
           this.sendPlayerFn(this.latestLocalState, peerId);
         }
+        this.notifyPeerJoin(peerId);
       });
     }
 
@@ -320,6 +371,7 @@ export class TrysteroTransport implements TransportAdapter {
           this.peerMessageTimestamps.delete(peerId);
           this.notifyPlayers();
         }
+        this.notifyPeerLeave(peerId);
       });
     }
 
@@ -407,6 +459,9 @@ export class TrysteroTransport implements TransportAdapter {
 
     this.sendPlayerFn = null;
     this.sendEmoteFn = null;
+    this.sendCabinStateFn = null;
+    this.sendCabinEditFn = null;
+    this.sendCabinModeFn = null;
     this.players.clear();
     this.peerLastSeen.clear();
     this.peerMessageTimestamps.clear();
@@ -430,6 +485,24 @@ export class TrysteroTransport implements TransportAdapter {
     }
   }
 
+  public sendCabinState(state: P2PCabinStateMsg, targetPeerId?: string): void {
+    if (this.sendCabinStateFn && this.status === 'connected') {
+      this.sendCabinStateFn(state, targetPeerId);
+    }
+  }
+
+  public sendCabinEdit(edit: P2PCabinEditMsg, targetPeerId?: string): void {
+    if (this.sendCabinEditFn && this.status === 'connected') {
+      this.sendCabinEditFn(edit, targetPeerId);
+    }
+  }
+
+  public sendCabinMode(msg: P2PCabinModeMsg, targetPeerId?: string): void {
+    if (this.sendCabinModeFn && this.status === 'connected') {
+      this.sendCabinModeFn(msg, targetPeerId);
+    }
+  }
+
   public onPlayersChange(cb: (players: Map<string, PlayerNetState>) => void): () => void {
     this.playersListeners.add(cb);
     cb(new Map(this.players));
@@ -442,6 +515,41 @@ export class TrysteroTransport implements TransportAdapter {
     this.emoteListeners.add(cb);
     return () => {
       this.emoteListeners.delete(cb);
+    };
+  }
+
+  public onCabinState(cb: (peerId: string, state: P2PCabinStateMsg) => void): () => void {
+    this.cabinStateListeners.add(cb);
+    return () => {
+      this.cabinStateListeners.delete(cb);
+    };
+  }
+
+  public onCabinEdit(cb: (peerId: string, edit: P2PCabinEditMsg) => void): () => void {
+    this.cabinEditListeners.add(cb);
+    return () => {
+      this.cabinEditListeners.delete(cb);
+    };
+  }
+
+  public onCabinMode(cb: (peerId: string, msg: P2PCabinModeMsg) => void): () => void {
+    this.cabinModeListeners.add(cb);
+    return () => {
+      this.cabinModeListeners.delete(cb);
+    };
+  }
+
+  public onPeerJoin(cb: (peerId: string) => void): () => void {
+    this.peerJoinListeners.add(cb);
+    return () => {
+      this.peerJoinListeners.delete(cb);
+    };
+  }
+
+  public onPeerLeave(cb: (peerId: string) => void): () => void {
+    this.peerLeaveListeners.add(cb);
+    return () => {
+      this.peerLeaveListeners.delete(cb);
     };
   }
 
@@ -470,6 +578,36 @@ export class TrysteroTransport implements TransportAdapter {
   private notifyEmote(playerId: string, emote: EmoteId): void {
     for (const cb of this.emoteListeners) {
       cb(playerId, emote);
+    }
+  }
+
+  private notifyCabinState(peerId: string, state: P2PCabinStateMsg): void {
+    for (const cb of this.cabinStateListeners) {
+      cb(peerId, state);
+    }
+  }
+
+  private notifyCabinEdit(peerId: string, edit: P2PCabinEditMsg): void {
+    for (const cb of this.cabinEditListeners) {
+      cb(peerId, edit);
+    }
+  }
+
+  private notifyCabinMode(peerId: string, msg: P2PCabinModeMsg): void {
+    for (const cb of this.cabinModeListeners) {
+      cb(peerId, msg);
+    }
+  }
+
+  private notifyPeerJoin(peerId: string): void {
+    for (const cb of this.peerJoinListeners) {
+      cb(peerId);
+    }
+  }
+
+  private notifyPeerLeave(peerId: string): void {
+    for (const cb of this.peerLeaveListeners) {
+      cb(peerId);
     }
   }
 

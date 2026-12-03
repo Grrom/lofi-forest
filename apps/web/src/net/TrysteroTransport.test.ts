@@ -534,4 +534,89 @@ describe('TrysteroTransport', () => {
       globalThis.fetch = originalFetch;
     }
   });
+
+  it('binds cabin_state, cabin_edit, and cabin_mode actions and drops invalid payloads', async () => {
+    const mock = createMockRoom();
+    const transport = new TrysteroTransport('pine-300', {
+      isHost: true,
+      joinRoomFn: (() => mock.room) as any,
+    });
+    await transport.connect();
+    expect(transport.isHost).toBe(true);
+
+    const states: any[] = [];
+    const edits: any[] = [];
+    const modes: any[] = [];
+    const joins: string[] = [];
+
+    transport.onCabinState((peerId, state) => states.push({ peerId, state }));
+    transport.onCabinEdit((peerId, edit) => edits.push({ peerId, edit }));
+    transport.onCabinMode((peerId, msg) => modes.push({ peerId, msg }));
+    transport.onPeerJoin((peerId) => joins.push(peerId));
+
+    // Outbound sends
+    transport.sendCabinState(
+      { mode: 'look', layout: { items: [{ assetId: 'flower', gx: 1, gy: 2 }] } },
+      'peerA'
+    );
+    expect(mock.getActionSender('cabin_state')).toHaveBeenCalledWith(
+      { mode: 'look', layout: { items: [{ assetId: 'flower', gx: 1, gy: 2 }] } },
+      'peerA'
+    );
+
+    transport.sendCabinEdit({ op: 'place', assetId: 'flower', gx: 3, gy: 4 });
+    expect(mock.getActionSender('cabin_edit')).toHaveBeenCalledWith({
+      op: 'place',
+      assetId: 'flower',
+      gx: 3,
+      gy: 4,
+    });
+
+    transport.sendCabinMode({ mode: 'decorate' });
+    expect(mock.getActionSender('cabin_mode')).toHaveBeenCalledWith({
+      mode: 'decorate',
+    });
+
+    // Valid inbound messages are delivered
+    mock.triggerAction(
+      'cabin_state',
+      { mode: 'decorate', layout: { items: [{ assetId: 'flower', gx: 0, gy: 0 }] } },
+      'peerHost'
+    );
+    mock.triggerAction(
+      'cabin_edit',
+      { op: 'remove', gx: 0, gy: 0 },
+      'peerVisitor'
+    );
+    mock.triggerAction('cabin_mode', { mode: 'decorate' }, 'peerHost');
+    mock.triggerPeerJoin('peerNew');
+
+    expect(states).toEqual([
+      {
+        peerId: 'peerHost',
+        state: {
+          mode: 'decorate',
+          layout: { items: [{ assetId: 'flower', gx: 0, gy: 0 }] },
+        },
+      },
+    ]);
+    expect(edits).toEqual([
+      { peerId: 'peerVisitor', edit: { op: 'remove', gx: 0, gy: 0 } },
+    ]);
+    expect(modes).toEqual([
+      { peerId: 'peerHost', msg: { mode: 'decorate' } },
+    ]);
+    expect(joins).toEqual(['peerNew']);
+
+    // Invalid inbound payloads are rejected at transport boundary
+    mock.triggerAction('cabin_state', { mode: 'invalid', layout: { items: [] } }, 'peerBad');
+    mock.triggerAction('cabin_edit', { op: 'place', assetId: 'flower', gx: 99, gy: 0 }, 'peerBad');
+    mock.triggerAction('cabin_mode', { mode: 'owner' }, 'peerBad');
+
+    expect(states).toHaveLength(1);
+    expect(edits).toHaveLength(1);
+    expect(modes).toHaveLength(1);
+
+    transport.disconnect();
+  });
 });

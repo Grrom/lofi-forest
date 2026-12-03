@@ -1,17 +1,31 @@
 import {
+  CABIN_GRID_HEIGHT,
+  CABIN_GRID_WIDTH,
   EMOTE_IDS,
+  MAX_CABIN_EDIT_BYTES,
+  MAX_CABIN_ITEMS,
+  MAX_CABIN_MODE_BYTES,
+  MAX_CABIN_STATE_BYTES,
+  MAX_CABIN_UNLOCKED,
   MAX_FRAME_BYTES,
   MAX_NAME_LEN,
   PUBLIC_ROOM_CODE,
   WORLD_HEIGHT_PX,
   WORLD_WIDTH_PX,
 } from './constants.js';
+import type { AssetDef, CatalogIndex } from './content/types.js';
+import { isSlug } from './content/validators.js';
 import type {
   BiomeId,
+  CabinItem,
+  CabinPermissionMode,
   ClientMessage,
   EmoteId,
   Facing,
   Outfit,
+  P2PCabinEditMsg,
+  P2PCabinModeMsg,
+  P2PCabinStateMsg,
   P2PEmoteMsg,
   P2PPlayerMsg,
   PlayerAction,
@@ -347,4 +361,264 @@ export function validateEmote(v: unknown): P2PEmoteMsg | null {
   }
 
   return null;
+}
+
+export interface CabinProtocolValidationOptions {
+  catalog?: Pick<CatalogIndex, 'assets'> | readonly AssetDef[] | null;
+  unlocked?: ReadonlySet<string> | readonly string[] | null;
+  gridWidth?: number;
+  gridHeight?: number;
+  maxItems?: number;
+  maxBytes?: number;
+}
+
+export function isCabinPermissionMode(v: unknown): v is CabinPermissionMode {
+  return v === 'look' || v === 'decorate';
+}
+
+export function isCabinCell(
+  gx: unknown,
+  gy: unknown,
+  gridWidth: number = CABIN_GRID_WIDTH,
+  gridHeight: number = CABIN_GRID_HEIGHT
+): boolean {
+  return (
+    typeof gx === 'number' &&
+    typeof gy === 'number' &&
+    Number.isInteger(gx) &&
+    Number.isInteger(gy) &&
+    gx >= 0 &&
+    gx < gridWidth &&
+    gy >= 0 &&
+    gy < gridHeight
+  );
+}
+
+function parsePlainObjectWithMaxBytes(
+  v: unknown,
+  maxBytes: number
+): Record<string, unknown> | null {
+  if (v == null) return null;
+  if (typeof v === 'string') {
+    if (textEncoder.encode(v).length > maxBytes) return null;
+    try {
+      v = JSON.parse(v);
+    } catch {
+      return null;
+    }
+  }
+  if (!v || typeof v !== 'object' || Array.isArray(v)) {
+    return null;
+  }
+  try {
+    const serialized = JSON.stringify(v);
+    if (typeof serialized !== 'string' || textEncoder.encode(serialized).length > maxBytes) {
+      return null;
+    }
+  } catch {
+    return null;
+  }
+  return v as Record<string, unknown>;
+}
+
+function resolveCatalogMap(
+  catalog: CabinProtocolValidationOptions['catalog']
+): Map<string, AssetDef> | null {
+  if (!catalog) return null;
+  const list = Array.isArray(catalog)
+    ? catalog
+    : 'assets' in catalog && Array.isArray(catalog.assets)
+      ? catalog.assets
+      : null;
+  if (!list) return null;
+  const map = new Map<string, AssetDef>();
+  for (const asset of list) {
+    map.set(asset.id, asset);
+  }
+  return map;
+}
+
+function resolveUnlockedSet(
+  unlocked: CabinProtocolValidationOptions['unlocked']
+): Set<string> | null {
+  if (!unlocked) return null;
+  return unlocked instanceof Set ? new Set(unlocked) : new Set(unlocked);
+}
+
+function isAllowedCabinAsset(
+  assetId: unknown,
+  catalogMap: Map<string, AssetDef> | null,
+  unlockedSet: Set<string> | null
+): assetId is string {
+  if (!isSlug(assetId)) return false;
+  if (catalogMap) {
+    const asset = catalogMap.get(assetId);
+    if (!asset || asset.cabinPlaceable !== true) return false;
+  }
+  if (unlockedSet && !unlockedSet.has(assetId)) {
+    return false;
+  }
+  return true;
+}
+
+/**
+ * Validate P2P `cabin_mode` message (`{ mode }`). Returns typed message or null. Never throws.
+ */
+export function validateCabinMode(
+  v: unknown,
+  options?: Pick<CabinProtocolValidationOptions, 'maxBytes'>
+): P2PCabinModeMsg | null {
+  const maxBytes = options?.maxBytes ?? MAX_CABIN_MODE_BYTES;
+  const msg = parsePlainObjectWithMaxBytes(v, maxBytes);
+  if (!msg || !isCabinPermissionMode(msg.mode)) {
+    return null;
+  }
+  return { mode: msg.mode };
+}
+
+/**
+ * Validate P2P `cabin_edit` message (`{ op: 'place' | 'move' | 'remove', ... }`).
+ * Rejects invalid, oversized, off-grid, unknown, or non-placeable edits. Never throws.
+ */
+export function validateCabinEdit(
+  v: unknown,
+  options?: CabinProtocolValidationOptions
+): P2PCabinEditMsg | null {
+  const maxBytes = options?.maxBytes ?? MAX_CABIN_EDIT_BYTES;
+  const gridWidth = options?.gridWidth ?? CABIN_GRID_WIDTH;
+  const gridHeight = options?.gridHeight ?? CABIN_GRID_HEIGHT;
+
+  const msg = parsePlainObjectWithMaxBytes(v, maxBytes);
+  if (!msg) return null;
+
+  const catalogMap = resolveCatalogMap(options?.catalog);
+  const unlockedSet = resolveUnlockedSet(options?.unlocked);
+
+  switch (msg.op) {
+    case 'place': {
+      if (!isAllowedCabinAsset(msg.assetId, catalogMap, unlockedSet)) {
+        return null;
+      }
+      if (!isCabinCell(msg.gx, msg.gy, gridWidth, gridHeight)) {
+        return null;
+      }
+      return {
+        op: 'place',
+        assetId: msg.assetId,
+        gx: msg.gx as number,
+        gy: msg.gy as number,
+      };
+    }
+    case 'move': {
+      if (
+        !isCabinCell(msg.fromGx, msg.fromGy, gridWidth, gridHeight) ||
+        !isCabinCell(msg.toGx, msg.toGy, gridWidth, gridHeight)
+      ) {
+        return null;
+      }
+      return {
+        op: 'move',
+        fromGx: msg.fromGx as number,
+        fromGy: msg.fromGy as number,
+        toGx: msg.toGx as number,
+        toGy: msg.toGy as number,
+      };
+    }
+    case 'remove': {
+      if (!isCabinCell(msg.gx, msg.gy, gridWidth, gridHeight)) {
+        return null;
+      }
+      return {
+        op: 'remove',
+        gx: msg.gx as number,
+        gy: msg.gy as number,
+      };
+    }
+    default:
+      return null;
+  }
+}
+
+/**
+ * Validate P2P `cabin_state` message (`{ mode, layout, unlocked? }`).
+ * Enforces size cap and the same rules as `validateLayout`, rejecting any invalid,
+ * oversized, off-grid, overlapping, or unknown-asset layout. Never throws.
+ */
+export function validateCabinState(
+  v: unknown,
+  options?: CabinProtocolValidationOptions
+): P2PCabinStateMsg | null {
+  const maxBytes = options?.maxBytes ?? MAX_CABIN_STATE_BYTES;
+  const maxItems = options?.maxItems ?? MAX_CABIN_ITEMS;
+  const gridWidth = options?.gridWidth ?? CABIN_GRID_WIDTH;
+  const gridHeight = options?.gridHeight ?? CABIN_GRID_HEIGHT;
+
+  const msg = parsePlainObjectWithMaxBytes(v, maxBytes);
+  if (!msg || !isCabinPermissionMode(msg.mode)) {
+    return null;
+  }
+
+  const rawLayout = msg.layout;
+  if (
+    !rawLayout ||
+    typeof rawLayout !== 'object' ||
+    Array.isArray(rawLayout) ||
+    !Array.isArray((rawLayout as Record<string, unknown>).items)
+  ) {
+    return null;
+  }
+
+  const rawItems = (rawLayout as { items: unknown[] }).items;
+  if (rawItems.length > maxItems) {
+    return null;
+  }
+
+  const catalogMap = resolveCatalogMap(options?.catalog);
+  const unlockedSet = resolveUnlockedSet(options?.unlocked);
+  const occupied = new Set<string>();
+  const validItems: CabinItem[] = [];
+
+  for (const entry of rawItems) {
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      return null;
+    }
+    const { assetId, gx, gy } = entry as Record<string, unknown>;
+    if (!isAllowedCabinAsset(assetId, catalogMap, unlockedSet)) {
+      return null;
+    }
+    if (!isCabinCell(gx, gy, gridWidth, gridHeight)) {
+      return null;
+    }
+    const cellKey = `${gx as number},${gy as number}`;
+    if (occupied.has(cellKey)) {
+      return null;
+    }
+    occupied.add(cellKey);
+    validItems.push({ assetId, gx: gx as number, gy: gy as number });
+  }
+
+  let validatedUnlocked: string[] | undefined;
+  if (msg.unlocked !== undefined) {
+    if (!Array.isArray(msg.unlocked) || msg.unlocked.length > MAX_CABIN_UNLOCKED) {
+      return null;
+    }
+    const seen = new Set<string>();
+    const list: string[] = [];
+    for (const id of msg.unlocked) {
+      if (!isSlug(id)) {
+        return null;
+      }
+      if (!seen.has(id)) {
+        seen.add(id);
+        list.push(id);
+      }
+    }
+    validatedUnlocked = list;
+  }
+
+  return {
+    mode: msg.mode,
+    layout: { items: validItems },
+    ...(validatedUnlocked !== undefined ? { unlocked: validatedUnlocked } : {}),
+  };
 }

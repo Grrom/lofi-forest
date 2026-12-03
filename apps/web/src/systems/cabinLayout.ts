@@ -1,4 +1,10 @@
-import type { AssetDef, CatalogIndex } from '@lofi/shared';
+import {
+  MAX_CABIN_ITEMS,
+  type AssetDef,
+  type CabinItem,
+  type CabinLayout,
+  type CatalogIndex,
+} from '@lofi/shared';
 import {
   CABIN_GRID_HEIGHT,
   CABIN_GRID_OFFSET_X,
@@ -7,7 +13,7 @@ import {
 } from '../engine/cabinMapData';
 
 export const CABIN_STORAGE_KEY = 'lofi-forest:cabin:v1';
-export const MAX_CABIN_ITEMS = 64;
+export { MAX_CABIN_ITEMS, type CabinItem, type CabinLayout };
 
 export interface CabinGrid {
   width: number;
@@ -22,16 +28,6 @@ export const DEFAULT_CABIN_GRID: Readonly<Required<CabinGrid>> = Object.freeze({
   offsetX: CABIN_GRID_OFFSET_X,
   offsetY: CABIN_GRID_OFFSET_Y,
 });
-
-export interface CabinItem {
-  assetId: string;
-  gx: number;
-  gy: number;
-}
-
-export interface CabinLayout {
-  items: CabinItem[];
-}
 
 export type CabinEditError =
   | 'off_grid'
