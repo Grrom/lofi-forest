@@ -36,6 +36,7 @@ import { mapFileForSlot } from './mapSlots';
 import { stepPixelSprites } from './art/pixelTextures';
 import { SpectatorCycleController } from '../systems/spectator';
 import { audioEngine } from '../audio/AudioEngine';
+import { FootstepTracker, surfaceAt } from '../audio/footsteps';
 import { setBiomeDefs } from '../audio/zoneMix';
 import { defaultProgressStore, progressStore } from '../systems/ProgressStore';
 import { handleBiomeDiscovery } from '../systems/biomeDiscovery';
@@ -60,6 +61,7 @@ import {
 } from '../systems/cabinVisit';
 
 export const EMITTER_UPDATE_INTERVAL_MS = 100;
+export const FOOTSTEP_CHECK_INTERVAL_MS = 40;
 
 export interface PomoEffectTargets {
   player?: {
@@ -127,6 +129,8 @@ export class GameEngine {
   private keysPressed = new Set<string>();
   private lastTickMs = Date.now();
   private updateIntervalId: any = null;
+  private footstepIntervalId: ReturnType<typeof setInterval> | null = null;
+  private footsteps = new FootstepTracker();
   private unsubBiomeChanged?: () => void;
   private unsubPlayerSat?: () => void;
   private unsubPomoCompleted?: () => void;
@@ -453,6 +457,19 @@ export class GameEngine {
     }
 
     this.syncAudioEmitters();
+    this.startFootsteps();
+  }
+
+  private startFootsteps(): void {
+    if (this.footstepIntervalId) clearInterval(this.footstepIntervalId);
+    this.footstepIntervalId = setInterval(() => {
+      const player = this.player;
+      if (!player || !this.parsedMap) return;
+      const footfall = this.footsteps.update(player, Date.now());
+      if (!footfall) return;
+      const surface = surfaceAt(this.parsedMap, player.x, player.y, assetLoader.getCatalog()?.assets);
+      if (surface) audioEngine.playFootstep(surface, footfall === 'land');
+    }, FOOTSTEP_CHECK_INTERVAL_MS);
   }
 
   public getListenerPosition(): { x: number; y: number } | null {
@@ -1262,6 +1279,10 @@ export class GameEngine {
     if (this.updateIntervalId) {
       clearInterval(this.updateIntervalId);
       this.updateIntervalId = null;
+    }
+    if (this.footstepIntervalId) {
+      clearInterval(this.footstepIntervalId);
+      this.footstepIntervalId = null;
     }
     audioEngine.emitters.stopTracking();
     void audioEngine.syncMapEmitters(null);

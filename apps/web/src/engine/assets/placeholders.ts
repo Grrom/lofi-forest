@@ -1,3 +1,4 @@
+import { COTTAGE_DOOR, cottage } from '../art/house';
 import { BufferImageSource, Texture } from 'pixi.js';
 import type { EmoteId, HatId } from '@lofi/shared';
 import { art, emoteAnim, hatOverlay, statusAnim, textureOf, type IconAnim } from '../art/artTextures';
@@ -82,6 +83,9 @@ const TILE_FACTORIES: Record<string, TextureFactory> = {
   grass_0: () => art.grass(0),
   grass_1: () => art.grassFlowers(0),
   dirt_path: () => art.dirt(0),
+  sand_path: () => art.sand(0),
+  stepping_stone: () => art.steppingStone(0),
+  cottage: () => textureOf('placeholder:cottage', () => cottage().crop(COTTAGE_DOOR.x, COTTAGE_DOOR.y, TILE, TILE)),
   water_0: () => art.water(0, 0),
   water_1: () => art.water(0, 4),
   wooden_floor: () => art.floor(0),
@@ -177,6 +181,9 @@ export function getTilePlaceholder(tileId: string | number): Texture {
       'pier_planks',
       'rug',
       'flower',
+      'sand_path',
+      'stepping_stone',
+      'cottage',
     ];
     const key = tileKeys[tileId % tileKeys.length];
     return getTilePlaceholder(key);

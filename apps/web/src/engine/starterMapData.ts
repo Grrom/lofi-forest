@@ -24,6 +24,9 @@ export const GID = {
   PIER_PLANKS: 15,
   RUG: 16,
   FLOWER: 17,
+  SAND_PATH: 18,
+  STEPPING_STONE: 19,
+  COTTAGE: 20,
 } as const;
 
 export function generateStarterMap(): TiledMapJson {

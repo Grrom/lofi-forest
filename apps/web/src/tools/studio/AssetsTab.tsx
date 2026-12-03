@@ -33,6 +33,7 @@ import {
   saveAssetToStudio,
   validateAssetForm,
 } from './assetFormModel';
+import { BulkPanel } from './BulkPanel';
 import { studioPanelStyles } from './CatalogPlaceholderShell';
 import type { UseCatalogResult } from './useCatalog';
 
@@ -289,6 +290,15 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
       inventoryRef.current?.select();
       setStatusMessage(document.execCommand?.('copy') ? 'Copied asset list' : 'Select the list and copy it');
     }
+  };
+
+  const [bulkOpen, setBulkOpen] = useState(false);
+
+  const handleBulkSaved = async (saved: AssetDef[]) => {
+    // The open form would otherwise keep the old values and overwrite the import on its next save
+    const open = saved.find((def) => !isNewDraft && def.id === selectedId);
+    if (open) loadAssetIntoEditor(open);
+    await refetch();
   };
 
   const handleApplyJson = () => {
@@ -712,6 +722,14 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
           </button>
           <button
             type="button"
+            style={styles.secondaryBtn}
+            disabled={!catalog}
+            onClick={() => setBulkOpen(!bulkOpen)}
+          >
+            {bulkOpen ? 'Close bulk' : 'Bulk edit'}
+          </button>
+          <button
+            type="button"
             style={styles.dangerBtn}
             onClick={() => void handleDelete()}
             disabled={busy || (!originalDef && !isNewDraft)}
@@ -936,6 +954,10 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                 Copy list
               </button>
             </section>
+          )}
+
+          {bulkOpen && catalog && (
+            <BulkPanel assets={catalog.assets} fetchFn={fetchFn} onSaved={handleBulkSaved} />
           )}
 
           {jsonText !== null && (

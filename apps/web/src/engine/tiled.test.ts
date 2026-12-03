@@ -79,9 +79,10 @@ describe('World Layers & Tiled Rendering', () => {
       const footY = (tree.tileY + 1) * parsed.tileHeight;
       expect((tree.trunk as any).footY).toBe(footY);
       expect(tree.trunk.zIndex).toBe(footY);
-      // the crown is centred over the trunk and sits above it
+      // the crown is centred over the trunk, drawn from the same ground line upward
       expect(tree.canopy!.x).toBe(tree.tileX * parsed.tileWidth + parsed.tileWidth / 2);
-      expect(tree.canopy!.y).toBeLessThan(footY);
+      expect(tree.canopy!.y).toBe(footY);
+      expect(tree.canopy!.anchor.y).toBeGreaterThan(0.9);
     }
   });
 

@@ -92,15 +92,15 @@ function icons(): Sheet {
 }
 
 function trees(): Sheet {
-  const CW = 56, CH = 84, rows: [string, number, 0 | 1][] = [];
+  const CW = 176, CH = 192, rows: [(typeof TREE_VARIANTS)[number], number, 0 | 1][] = [];
   for (const v of TREE_VARIANTS) for (let sh = 0; sh < SHAPES_PER_VARIANT; sh++) for (const w of [0, 1] as const) rows.push([v, sh, w]);
   const s = new Sheet(CW * SWAY_FRAMES, CH * rows.length);
   rows.forEach(([v, sh, w], r) => {
     for (let f = 0; f < SWAY_FRAMES; f++) {
-      const variant = v as (typeof TREE_VARIANTS)[number], trunk = renderTrunk(variant, sh), can = renderCanopy(variant, sh, f, w), m = canopyMetrics(variant, sh);
-      const ground = r * CH + CH - 4, x = f * CW + CW / 2;
-      s.blit({ w: trunk.w, h: trunk.h, data: trunk.rgba }, x - 8, ground - trunk.h + 2);
-      s.blit({ w: can.w, h: can.h, data: can.rgba }, x - can.baseX, ground - 16 + 4 - m.bottom + 2);
+      const trunk = renderTrunk(v, sh), can = renderCanopy(v, sh, f, w), m = canopyMetrics(v, sh);
+      const bottom = r * CH + CH - 4, x = f * CW + CW / 2;
+      s.blit({ w: trunk.w, h: trunk.h, data: trunk.rgba }, x - trunk.w / 2, bottom - trunk.h);
+      s.blit({ w: can.w, h: can.h, data: can.rgba }, x - can.w / 2, bottom - m.ground);
     }
   });
   return s;

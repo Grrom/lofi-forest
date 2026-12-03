@@ -1,4 +1,4 @@
-import type { BiomeDef, BiomeId, BiomeRoomTone } from '@lofi/shared';
+import type { BiomeDef, BiomeId, BiomeRoomTone, FootstepSurface } from '@lofi/shared';
 import { StorageManager, type VolumePrefs } from '../systems/StorageManager';
 import { gameEvents } from '../engine/events';
 import { assetLoader, type AssetLoader } from '../engine/assets/AssetLoader';
@@ -17,6 +17,7 @@ import {
 import {
   createBrownNoiseBuffer,
   createCrackleBuffer,
+  createFootstepBuffer,
   createRustleBuffer,
   createWallaBuffer,
   synthesizeWindChime,
@@ -414,6 +415,8 @@ export class AudioEngine {
   private bgmTimer: any = null;
   private trackChangeListeners = new Set<(track: { title: string; artist: string } | null) => void>();
 
+  private footstepBuffers = new Map<string, AudioBuffer>();
+
   // Scheduled chimes
   private activeChimes = new Map<number, ChimeHandle>();
 
@@ -490,6 +493,7 @@ export class AudioEngine {
     this._started = false;
     this.chimeBuffer = null;
     this.ambientSources.clear();
+    this.footstepBuffers.clear();
     this.lastVolumes = { ...StorageManager.get().volumes };
     if (mockCtx) {
       this.initGraph(mockCtx);
@@ -1174,6 +1178,35 @@ export class AudioEngine {
   /**
    * SFX playback (teleport, pomo_chime).
    */
+  /** Plays one footstep or jump landing on the ambience channel; silent until audio is unlocked. */
+  public playFootstep(surface: FootstepSurface, landing = false): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+
+    const key = landing ? `${surface}:land` : surface;
+    let buffer = this.footstepBuffers.get(key);
+    if (!buffer) {
+      buffer = createFootstepBuffer(ctx, surface, landing);
+      this.footstepBuffers.set(key, buffer);
+    }
+
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    if (source.playbackRate) {
+      // Vary the pitch so repeated steps don't sound mechanical
+      source.playbackRate.value = 0.9 + Math.random() * 0.2;
+    }
+    const gain = ctx.createGain();
+    gain.gain.value = landing ? 0.5 : 0.35;
+    source.connect(gain);
+    gain.connect(this.channels.ambience);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+  }
+
   public async playSfx(name: 'teleport' | 'pomo_chime'): Promise<void> {
     const ctx = this.getContext();
     if (!ctx) return;

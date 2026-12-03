@@ -103,7 +103,7 @@
   },
   "maps": {
     "starter": {
-      "src": "/assets/maps/random_forest.tmj"
+      "src": "/assets/maps/forest_cottage.tmj"
     },
     "cabin": {
       "src": "/assets/maps/cabin.tmj"

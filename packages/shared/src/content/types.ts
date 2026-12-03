@@ -93,6 +93,11 @@ export interface EmitterDefaults {
   src?: string;
 }
 
+/** Ground materials that make a sound when walked on. */
+export const FOOTSTEP_SURFACES = ['grass', 'dirt', 'wood', 'rug'] as const;
+
+export type FootstepSurface = (typeof FOOTSTEP_SURFACES)[number];
+
 /** Per-asset JSON definition shared by the game, Studio, and catalog tools. */
 export interface AssetDef {
   schemaVersion: number;
@@ -108,6 +113,8 @@ export interface AssetDef {
   emitter?: EmitterDefaults;
   biomeUnlockId?: string;
   cabinPlaceable?: boolean;
+  /** Sound made when walking on this tile. */
+  footstep?: FootstepSurface;
 }
 
 /** Ambience channel gains (0..1) and rain low-pass cutoff (Hz) for a biome. */

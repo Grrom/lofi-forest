@@ -16,7 +16,7 @@ export interface TreeTextureSet {
   trunkSize: { w: number; h: number };
   /** canopy[wind][frame] */
   canopy: Texture[][];
-  canopySize: { w: number; h: number; bottom: number };
+  canopySize: { w: number; h: number; bottom: number; ground: number };
 }
 
 const cache = new Map<string, TreeTextureSet>();

@@ -726,8 +726,14 @@ const SHADOWS_BY_ASSET_ID: Partial<Record<string, { rx: number; ry: number; y: n
   campfire: { rx: 17, ry: 8, y: 24 },
 };
 
-/** How far a canopy's foliage reaches down over the top of its trunk, in px. */
-const CANOPY_OVERLAP: Record<TreeVariant, number> = { oak: 8, pine: 12, birch: 6 };
+/** Each kind of tree shades as wide a patch of ground as its crown suggests. */
+const TREE_SHADOWS: Record<TreeVariant, { rx: number; ry: number; y: number }> = {
+  oak: { rx: 38, ry: 11, y: 24 },
+  pine: { rx: 25, ry: 8, y: 24 },
+  willow: { rx: 36, ry: 11, y: 24 },
+  birch: { rx: 17, ry: 6, y: 24 },
+  cedar: { rx: 33, ry: 10, y: 24 },
+};
 
 function prefersReducedMotion(): boolean {
   try {
@@ -776,12 +782,10 @@ export function renderTiledMap(
     if (!tree) return false;
     const { canopySize, canopy } = tree.textures;
     const sprite = new Sprite(canopy[0][tree.look.phase % canopy[0].length]);
-    // seated on the trunk: the foliage's lowest row sits a few px below the tile's bottom edge
-    sprite.anchor.set(0.5, canopySize.bottom / canopySize.h);
-    sprite.position.set(
-      x * map.tileWidth + map.tileWidth / 2,
-      (y + 1) * map.tileHeight + CANOPY_OVERLAP[tree.look.variant]
-    );
+    // the canopy is drawn in the trunk's own frame: its ground row sits on the bottom of the trunk's tile
+    sprite.anchor.set(0.5, canopySize.ground / canopySize.h);
+    // (x, y) is the canopy tile, one above the trunk
+    sprite.position.set(x * map.tileWidth + map.tileWidth / 2, (y + 2) * map.tileHeight);
     targetContainer.addChild(sprite);
     tree.canopy = sprite;
     return true;
@@ -943,7 +947,8 @@ export function renderTiledMap(
   shadows.label = 'contactShadows';
   map.entities.forEach((gid, i) => {
     const def = loader.getAssetDefByGid(gid);
-    const spec = def ? SHADOWS_BY_ASSET_ID[def.id] : SHADOWS[gid];
+    const tree = treeAt.get(`${i % map.width},${Math.floor(i / map.width)}`);
+    const spec = tree ? TREE_SHADOWS[tree.look.variant] : def ? SHADOWS_BY_ASSET_ID[def.id] : SHADOWS[gid];
     if (!spec) return;
     const x = (i % map.width) * map.tileWidth + map.tileWidth / 2;
     const y = Math.floor(i / map.width) * map.tileHeight + spec.y;

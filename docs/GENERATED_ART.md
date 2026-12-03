@@ -43,7 +43,7 @@ apps/web/src/engine/
     icons.ts          emotes, status icons, and the flat hat overlays (for non-rigged bodies)
     artTextures.ts    Pix -> Pixi Texture cache (`art.*`), icon animation helpers
   trees/
-    treeArt.ts        oak / pine / birch: trunk + swaying canopy frames, wind, timing (pure)
+    treeArt.ts        oak / pine / willow / birch / cedar: trunk + swaying canopy frames, wind, timing (pure)
     treeTextures.ts   Pixi texture cache for trees
   character/
     rig.ts            the skeleton renderer (3D bones -> shaded pixels), including 3D hats
@@ -156,12 +156,15 @@ make the motion visible at 1x (a steam wisp, a note bobbing, a heart beat). Regi
 
 ### 4.7 A tree (`trees/treeArt.ts`)
 
-A canopy is a list of **leaf clusters** (shaded spheres) in a depth buffer, flattened to 4 tones with an outline.
-Clusters nudge by whole pixels per sway frame: higher clusters move more, with a phase lag, so it steps like hand-drawn
-frames. To add a variant: add it to `TREE_VARIANTS`, a palette in `PALETTES`, a layout in `layoutFor`, and trunk
-proportions in `renderTrunk`. Choose the canvas size so **no pixel touches the border in any frame or wind level**
-(a test enforces this; the first failure is usually a canvas that's 1 to 3 px too small). Wind is `windAt(nowMs, tileX)`
-(gusts roll west to east); timing is `swayFrameAt`. `treeLook(x, y)` picks the variant by tile, deterministically.
+A canopy is a list of **leaf shapes** (ellipses for clumps and pads, tapered spikes for pine boughs and willow strands)
+in a depth buffer, flattened to 4 tones with an outline. Shapes of one group nudge by whole pixels per sway frame: higher
+ones move more, with a phase lag, so it steps like hand-drawn frames. The trunk, limbs and roots are tapered strokes
+(`LIMBS`) in the static trunk sprite; the canopy is drawn over it in the same frame (`canopyMetrics().ground` is the row
+that sits on the ground line). To add a variant: add it to `TREE_VARIANTS`, `SIZE`, `PALETTES`, `layoutFor`, `LIMBS` and
+`TREE_SHADOWS` (`tiled.ts`). Choose canvas sizes so **nothing touches the border in any frame or wind level** (a test
+enforces this). Wind is `windAt(nowMs, tileX)` (gusts roll west to east); timing is `swayFrameAt`. `treeLook(x, y)` picks
+the variant by tile, deterministically. The tree assets hold exported copies of these pictures, which override the
+painters: re-export them after changing a painter.
 
 ### 4.8 The character (`character/`)
 

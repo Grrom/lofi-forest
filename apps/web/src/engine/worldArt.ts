@@ -1,3 +1,4 @@
+import { COTTAGE_EAVE, COTTAGE_H } from './art/house';
 import { behaviorOf } from '@lofi/shared';
 import { Sprite, type Container } from 'pixi.js';
 import type { AssetDef } from '@lofi/shared';
@@ -5,11 +6,15 @@ import { GID } from './starterMapData';
 import type { ParsedTiledMap } from './tiled';
 import { art } from './art/artTextures';
 import { hash3 } from './art/pix';
+import { tileVariant } from './art/pixelArt';
 import {
   DIRT_VARIANTS,
   FLOOR_VARIANTS,
   GRASS_FLOWER_VARIANTS,
   GRASS_VARIANTS,
+  CORNER,
+  SAND_VARIANTS,
+  STONE_VARIANTS,
   SIDE,
   WALL_VARIANTS,
   WATER_FRAMES,
@@ -40,6 +45,29 @@ interface Swayer {
 
 const isWater = (gid: number) => gid === GID.WATER_0 || gid === GID.WATER_1;
 const isGrass = (gid: number) => gid === GID.GRASS_0 || gid === GID.GRASS_1;
+/** Share of the map's tile corners inside a patch, and the patch grain in tiles. */
+const PATCH_COVER = 0.32;
+const PATCH_GRAIN = 3;
+
+/** Smooth noise over tile corners, so patches are a few tiles across and the same on every load. */
+function inPatch(x: number, y: number, seed: number): boolean {
+  const gx = Math.floor(x / PATCH_GRAIN), gy = Math.floor(y / PATCH_GRAIN);
+  const u = x / PATCH_GRAIN - gx, v = y / PATCH_GRAIN - gy;
+  const n = (dx: number, dy: number) => hash3(gx + dx, gy + dy, seed);
+  const value = (n(0, 0) * (1 - u) + n(1, 0) * u) * (1 - v) + (n(0, 1) * (1 - u) + n(1, 1) * u) * v;
+  return value < PATCH_COVER + (hash3(x, y, seed + 1) - 0.5) * 0.2;
+}
+
+/** Which corners of tile (x, y) lie in a patch. */
+export function patchMask(x: number, y: number, seed: number): number {
+  return (
+    (inPatch(x, y, seed) ? CORNER.NW : 0) |
+    (inPatch(x + 1, y, seed) ? CORNER.NE : 0) |
+    (inPatch(x + 1, y + 1, seed) ? CORNER.SE : 0) |
+    (inPatch(x, y + 1, seed) ? CORNER.SW : 0)
+  );
+}
+
 /** Fraction of open meadow that gets a tuft of tall grass. */
 const TUFT_DENSITY = 0.045;
 
@@ -67,6 +95,12 @@ export class WorldArt {
     return x < 0 || y < 0 || x >= this.map.width || y >= this.map.height ? -1 : layer[y * this.map.width + x];
   }
 
+  /** A building drawn over its whole footprint, from the tile at its front left corner. */
+  private cottage(x: number, y: number, into: Container): Sprite {
+    const { tileWidth, tileHeight } = this.map;
+    return this.place(art.cottage(), x - COTTAGE_EAVE / tileWidth, y + 1 - COTTAGE_H / tileHeight, into, false);
+  }
+
   private place(texture: Sprite['texture'], x: number, y: number, into: Container, fit = true): Sprite {
     const sprite = new Sprite(texture);
     sprite.x = x * this.map.tileWidth;
@@ -76,6 +110,28 @@ export class WorldArt {
       sprite.height = this.map.tileHeight;
     }
     into.addChild(sprite);
+    return sprite;
+  }
+
+  /** Lay a patch over tile (x, y) if one reaches it. Patches go on before fringes, so path edges stay on top. */
+  private patch(texture: (mask: number) => Sprite['texture'], x: number, y: number, seed: number): void {
+    const mask = patchMask(x, y, seed);
+    if (mask) this.place(texture(mask), x, y, this.overlay);
+  }
+
+  /** Meadow tile with any deeper-grass patch over it. */
+  private meadow(texture: Sprite['texture'], x: number, y: number, into: Container): Sprite {
+    const sprite = this.place(texture, x, y, into);
+    this.patch(art.grassPatch, x, y, 1200);
+    return sprite;
+  }
+
+  /** Bare earth: its blotches, then meadow growing over the sides that touch grass. */
+  private earth(texture: Sprite['texture'], x: number, y: number, into: Container): Sprite {
+    const sprite = this.place(texture, x, y, into);
+    this.patch(art.dirtPatch, x, y, 1300);
+    const mask = this.sides(this.map.ground, x, y, isGrass);
+    if (mask) this.place(art.dirtFringe(mask, Math.floor(hash3(x, y, 4) * 2)), x, y, this.overlay);
     return sprite;
   }
 
@@ -101,25 +157,23 @@ export class WorldArt {
 
     const m = this.map;
     const pick = (n: number, seed: number) => Math.floor(hash3(x, y, seed) * n);
+    const variant = (key: (v: number) => string, common: number, seed: number) => tileVariant(key, common, x, y, seed);
 
     if (layer === 'ground') {
       switch (gen) {
         case 'proc:grass_0':
-          return this.place(art.grass(pick(GRASS_VARIANTS, 1)), x, y, into);
+          return this.meadow(art.grass(variant((v) => `grass:${v}`, GRASS_VARIANTS, 1)), x, y, into);
         case 'proc:grass_1':
-          return this.place(art.grassFlowers(pick(GRASS_FLOWER_VARIANTS, 2)), x, y, into);
-        case 'proc:dirt_path': {
-          const sprite = this.place(art.dirt(pick(DIRT_VARIANTS, 3)), x, y, into);
-          const mask = this.sides(m.ground, x, y, isGrass);
-          if (mask) this.place(art.dirtFringe(mask, pick(2, 4)), x, y, this.overlay);
-          return sprite;
-        }
+          return this.meadow(art.grassFlowers(variant((v) => `grassFlowers:${v}`, GRASS_FLOWER_VARIANTS, 2)), x, y, into);
+        case 'proc:dirt_path': return this.earth(art.dirt(variant((v) => `dirt:${v}`, DIRT_VARIANTS, 3)), x, y, into);
+        case 'proc:sand_path':
+          return this.earth(art.sand(variant((v) => `sand:${v}`, SAND_VARIANTS, 12)), x, y, into);
         case 'proc:water_0':
         case 'proc:water_1': {
-          const variant = pick(WATER_VARIANTS, 5);
-          const sprite = this.place(art.water(variant, this.currentWaterFrame), x, y, into);
+          const look = variant((v) => `water:${v}:0`, WATER_VARIANTS, 5);
+          const sprite = this.place(art.water(look, this.currentWaterFrame), x, y, into);
           this.waterSprites.push(sprite);
-          this.water.push({ sprite, variant });
+          this.water.push({ sprite, variant: look });
           const mask = this.sides(m.ground, x, y, (g) => g >= 0 && !isWater(g));
           if (mask) {
             const foam = this.place(art.shore(mask, this.currentWaterFrame), x, y, this.overlay);
@@ -128,15 +182,20 @@ export class WorldArt {
           return sprite;
         }
         case 'proc:wooden_floor':
-          return this.place(art.floor(pick(FLOOR_VARIANTS, 6)), x, y, into);
+          return this.place(art.floor(variant((v) => `floor:${v}`, FLOOR_VARIANTS, 6)), x, y, into);
         case 'proc:pier_planks':
-          return this.place(art.pier(this.sides(m.ground, x, y, isWater)), x, y, into);
+          {
+          const mask = this.sides(m.ground, x, y, isWater);
+          const look = variant((v) => (v ? `pier:${mask}:${v}` : `pier:${mask}`), 1, 11);
+          return this.place(art.pier(mask, look), x, y, into);
+        }
         default:
           return null;
       }
     }
 
     if (layer === 'decor') {
+      if (gen === 'proc:stepping_stone') return this.place(art.steppingStone(variant((v) => `stone:${v}`, STONE_VARIANTS, 13)), x, y, into);
       if (gen === 'proc:rug') {
         const rugGid = def.gid ?? GID.RUG;
         return this.place(art.rug(this.sides(m.decor, x, y, (g) => g !== rugGid)), x, y, into);
@@ -155,7 +214,10 @@ export class WorldArt {
     let sprite: Sprite | null = null;
     switch (gen) {
       case 'proc:wall':
-        sprite = this.place(art.wall(pick(WALL_VARIANTS, 9)), x, y, into);
+        sprite = this.place(art.wall(variant((v) => `wall:${v}`, WALL_VARIANTS, 9)), x, y, into);
+        break;
+      case 'proc:cottage':
+        sprite = this.cottage(x, y, into);
         break;
       case 'proc:door':
         sprite = this.place(art.door(), x, y, into);
@@ -192,25 +254,23 @@ export class WorldArt {
   tile(layer: TileLayerName, gid: number, x: number, y: number, into: Container): Sprite | null {
     const m = this.map;
     const pick = (n: number, seed: number) => Math.floor(hash3(x, y, seed) * n);
+    const variant = (key: (v: number) => string, common: number, seed: number) => tileVariant(key, common, x, y, seed);
 
     if (layer === 'ground') {
       switch (gid) {
         case GID.GRASS_0:
-          return this.place(art.grass(pick(GRASS_VARIANTS, 1)), x, y, into);
+          return this.meadow(art.grass(variant((v) => `grass:${v}`, GRASS_VARIANTS, 1)), x, y, into);
         case GID.GRASS_1:
-          return this.place(art.grassFlowers(pick(GRASS_FLOWER_VARIANTS, 2)), x, y, into);
-        case GID.DIRT_PATH: {
-          const sprite = this.place(art.dirt(pick(DIRT_VARIANTS, 3)), x, y, into);
-          const mask = this.sides(m.ground, x, y, isGrass);
-          if (mask) this.place(art.dirtFringe(mask, pick(2, 4)), x, y, this.overlay);
-          return sprite;
-        }
+          return this.meadow(art.grassFlowers(variant((v) => `grassFlowers:${v}`, GRASS_FLOWER_VARIANTS, 2)), x, y, into);
+        case GID.DIRT_PATH: return this.earth(art.dirt(variant((v) => `dirt:${v}`, DIRT_VARIANTS, 3)), x, y, into);
+        case GID.SAND_PATH:
+          return this.earth(art.sand(variant((v) => `sand:${v}`, SAND_VARIANTS, 12)), x, y, into);
         case GID.WATER_0:
         case GID.WATER_1: {
-          const variant = pick(WATER_VARIANTS, 5);
-          const sprite = this.place(art.water(variant, this.currentWaterFrame), x, y, into);
+          const look = variant((v) => `water:${v}:0`, WATER_VARIANTS, 5);
+          const sprite = this.place(art.water(look, this.currentWaterFrame), x, y, into);
           this.waterSprites.push(sprite);
-          this.water.push({ sprite, variant });
+          this.water.push({ sprite, variant: look });
           // foam where the lake meets land (a pier counts: it's something to lap against)
           const mask = this.sides(m.ground, x, y, (g) => g >= 0 && !isWater(g));
           if (mask) {
@@ -220,15 +280,20 @@ export class WorldArt {
           return sprite;
         }
         case GID.WOODEN_FLOOR:
-          return this.place(art.floor(pick(FLOOR_VARIANTS, 6)), x, y, into);
+          return this.place(art.floor(variant((v) => `floor:${v}`, FLOOR_VARIANTS, 6)), x, y, into);
         case GID.PIER_PLANKS:
-          return this.place(art.pier(this.sides(m.ground, x, y, isWater)), x, y, into);
+          {
+          const mask = this.sides(m.ground, x, y, isWater);
+          const look = variant((v) => (v ? `pier:${mask}:${v}` : `pier:${mask}`), 1, 11);
+          return this.place(art.pier(mask, look), x, y, into);
+        }
         default:
           return null;
       }
     }
 
     if (layer === 'decor') {
+      if (gid === GID.STEPPING_STONE) return this.place(art.steppingStone(variant((v) => `stone:${v}`, STONE_VARIANTS, 13)), x, y, into);
       if (gid === GID.RUG) {
         return this.place(art.rug(this.sides(m.decor, x, y, (g) => g !== GID.RUG)), x, y, into);
       }
@@ -245,7 +310,10 @@ export class WorldArt {
     let sprite: Sprite | null = null;
     switch (gid) {
       case GID.WALL:
-        sprite = this.place(art.wall(pick(WALL_VARIANTS, 9)), x, y, into);
+        sprite = this.place(art.wall(variant((v) => `wall:${v}`, WALL_VARIANTS, 9)), x, y, into);
+        break;
+      case GID.COTTAGE:
+        sprite = this.cottage(x, y, into);
         break;
       case GID.DOOR:
         sprite = this.place(art.door(), x, y, into);

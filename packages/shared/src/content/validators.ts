@@ -4,6 +4,8 @@ import {
   CONTENT_KINDS,
   DIAGNOSTIC_SEVERITIES,
   EMITTER_KINDS,
+  FOOTSTEP_SURFACES,
+  type FootstepSurface,
   type AchievementDef,
   type AchievementTrigger,
   type AssetDef,
@@ -403,6 +405,7 @@ const ASSET_KEYS = new Set([
   'emitter',
   'biomeUnlockId',
   'cabinPlaceable',
+  'footstep',
 ]);
 
 function validateSize(raw: unknown): ValidationResult<AssetSize> {
@@ -549,6 +552,14 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
     cabinPlaceable = input.cabinPlaceable;
   }
 
+  let footstep: FootstepSurface | undefined;
+  if (input.footstep !== undefined) {
+    if (!(FOOTSTEP_SURFACES as readonly unknown[]).includes(input.footstep)) {
+      return fail(`"footstep" must be one of: ${FOOTSTEP_SURFACES.join(', ')}`, warnings);
+    }
+    footstep = input.footstep as FootstepSurface;
+  }
+
   return ok(
     {
       schemaVersion: schemaVersion.value,
@@ -564,6 +575,7 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
       ...(emitter !== undefined ? { emitter } : {}),
       ...(biomeUnlockId !== undefined ? { biomeUnlockId } : {}),
       ...(cabinPlaceable !== undefined ? { cabinPlaceable } : {}),
+      ...(footstep !== undefined ? { footstep } : {}),
     },
     warnings
   );

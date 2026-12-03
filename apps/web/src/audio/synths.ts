@@ -1,3 +1,5 @@
+import type { FootstepSurface } from '@lofi/shared';
+
 export interface SynthHandle {
   stop: () => void;
 }
@@ -332,4 +334,65 @@ export function synthesizeTeleportArpeggio(
       }
     },
   };
+}
+
+const FOOTSTEP_SHAPES: Record<
+  FootstepSurface,
+  { sec: number; lowHz: number; highHz: number; grain: number; thumpHz: number; thump: number; level: number }
+> = {
+  // soft, bright swish broken into blades
+  grass: { sec: 0.13, lowHz: 1400, highHz: 6000, grain: 0.6, thumpHz: 90, thump: 0.1, level: 0.5 },
+  // gritty mid-range crunch
+  dirt: { sec: 0.1, lowHz: 400, highHz: 2600, grain: 0.35, thumpHz: 85, thump: 0.35, level: 0.7 },
+  // short hollow knock
+  wood: { sec: 0.09, lowHz: 150, highHz: 1200, grain: 0, thumpHz: 170, thump: 0.8, level: 0.6 },
+  // muffled pat
+  rug: { sec: 0.09, lowHz: 80, highHz: 600, grain: 0, thumpHz: 80, thump: 0.3, level: 0.45 },
+};
+
+/**
+ * Synthesizes one footstep: band-limited, grainy noise plus a low thump, fading out.
+ * A landing is the same surface hit with both feet: longer, deeper and heavier.
+ */
+export function createFootstepBuffer(
+  ctx: AudioContext,
+  surface: FootstepSurface,
+  landing = false
+): AudioBuffer {
+  const base = FOOTSTEP_SHAPES[surface];
+  const shape = landing
+    ? {
+        ...base,
+        sec: base.sec * 1.8,
+        thumpHz: base.thumpHz * 0.7,
+        thump: base.thump + 0.45,
+        level: base.level * 1.25,
+      }
+    : base;
+  const sampleRate = ctx.sampleRate || 44100;
+  const size = Math.max(1, Math.floor(sampleRate * shape.sec));
+  const buffer = ctx.createBuffer(1, size, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  const dt = 1 / sampleRate;
+  const alpha = (hz: number) => dt / (1 / (2 * Math.PI * hz) + dt);
+  const highAlpha = alpha(shape.highHz);
+  const lowAlpha = alpha(shape.lowHz);
+  let upper = 0;
+  let lower = 0;
+  let grainGain = 1;
+
+  for (let i = 0; i < size; i++) {
+    const t = i / sampleRate;
+    if (i % 128 === 0) grainGain = 1 - shape.grain * Math.random();
+    const white = Math.random() * 2 - 1;
+    upper += highAlpha * (white - upper);
+    lower += lowAlpha * (white - lower);
+    const envelope = Math.min(1, t / 0.004) * Math.pow(1 - i / size, 3);
+    const thump = Math.sin(2 * Math.PI * shape.thumpHz * t) * shape.thump;
+    const sample = ((upper - lower) * grainGain + thump) * envelope * shape.level;
+    data[i] = Math.max(-1, Math.min(1, sample));
+  }
+
+  return buffer;
 }

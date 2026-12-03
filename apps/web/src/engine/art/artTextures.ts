@@ -1,3 +1,4 @@
+import { cottage } from './house';
 import { BufferImageSource, Texture } from 'pixi.js';
 import type { Pix } from './pix';
 import { pictureOverride } from './pixelArt';
@@ -43,12 +44,18 @@ export const art = {
   grassFlowers: (v: number) => textureOf(`grassFlowers:${v}`, () => tiles.grassFlowers(v)),
   dirt: (v: number) => textureOf(`dirt:${v}`, () => tiles.dirt(v)),
   dirtFringe: (mask: number, v = 0) => textureOf(`dirtFringe:${mask}:${v}`, () => tiles.dirtFringe(mask, v)),
+  sand: (v: number) => textureOf(`sand:${v}`, () => tiles.sand(v)),
+  cottage: () => textureOf('cottage', () => cottage()),
+  steppingStone: (v: number) => textureOf(`stone:${v}`, () => tiles.steppingStone(v)),
+  grassPatch: (mask: number) => textureOf(`grassPatch:${mask}`, () => tiles.grassPatch(mask)),
+  dirtPatch: (mask: number) => textureOf(`dirtPatch:${mask}`, () => tiles.dirtPatch(mask)),
   water: (v: number, f: number) => textureOf(`water:${v}:${f}`, () => tiles.water(v, f)),
   shore: (mask: number, f: number) => textureOf(`shore:${mask}:${f}`, () => tiles.shore(mask, f)),
   floor: (v = 0) => textureOf(`floor:${v}`, () => tiles.woodenFloor(v)),
   wall: (v = 0) => textureOf(`wall:${v}`, () => tiles.wall(v)),
   door: () => textureOf('door', () => tiles.door()),
-  pier: (mask: number) => textureOf(`pier:${mask}`, () => tiles.pier(mask)),
+  // accents (v > 0) exist only as asset pictures
+  pier: (mask: number, v = 0) => textureOf(v ? `pier:${mask}:${v}` : `pier:${mask}`, () => tiles.pier(mask)),
   rug: (mask: number) => textureOf(`rug:${mask}`, () => tiles.rug(mask)),
   logSeat: () => textureOf('logSeat', () => props.logSeat()),
   stool: () => textureOf('stool', () => props.stool()),

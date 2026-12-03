@@ -104,6 +104,97 @@ export function dirtFringe(mask: number, variant = 0): Pix {
   return p;
 }
 
+// ---- sandy dirt
+export const SAND_VARIANTS = 4;
+
+/** Pale trodden earth with a few grains and pebbles; lighter and warmer than the path. */
+export function sand(variant: number): Pix {
+  const p = new Pix(TILE, TILE);
+  p.rect(0, 0, TILE, TILE, DT.highlight);
+  for (let k = 0; k < 14; k++) {
+    const x = 1 + Math.floor(hash3(variant, k, 41) * 28), y = 1 + Math.floor(hash3(variant, k, 42) * 29);
+    p.hline(x, y, 2, k % 3 === 0 ? PAL.skin.base : DT.mid);
+  }
+  return p;
+}
+
+// ---- stepping stones
+export const STONE_VARIANTS = 4;
+
+/** Flat stones set into the ground: pale tops, a lit upper edge, a shaded lip underneath. Transparent around them. */
+export function steppingStone(variant: number): Pix {
+  const layouts = [
+    [[16, 16, 13, 9]],
+    [[11, 11, 9, 6], [22, 23, 8, 5]],
+    [[15, 11, 11, 7], [9, 25, 6, 4], [24, 24, 5, 4]],
+    [[9, 9, 6, 4], [23, 14, 7, 5], [12, 23, 8, 5]],
+  ];
+  const p = new Pix(TILE, TILE);
+  layouts[variant % layouts.length].forEach(([cx, cy, rx, ry], k) => {
+    const inside = (x: number, y: number) => {
+      const wobble = (hash3(x >> 2, y >> 2, 900 + variant * 7 + k) - 0.5) * 0.35;
+      return ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2 <= 1 + wobble;
+    };
+    for (let y = 0; y < TILE; y++) {
+      for (let x = 0; x < TILE; x++) {
+        if (inside(x, y)) {
+          const c = !inside(x, y - 1) ? ST.highlight : !inside(x, y + 2) ? ST.shadow : ST.mid;
+          p.set(x, y, c);
+        } else if (inside(x, y - 1)) p.set(x, y, ST.deep);
+      }
+    }
+    p.hline(cx - (rx >> 1), cy - 1, rx >> 1, ST.highlight).hline(cx, cy + 1, rx >> 1, ST.shadow);
+  });
+  return p;
+}
+
+// ---- patches: large blotches that run across tile borders
+/** Corners of a tile, as bits of a patch mask. */
+export const CORNER = { NW: 1, NE: 2, SE: 4, SW: 8 } as const;
+
+/**
+ * Which pixels of a tile belong to a patch, given the corners (mask) that are inside one. Along an edge the shape depends
+ * only on that edge's two corners, so neighbouring tiles join up.
+ */
+function patchShape(mask: number): (x: number, y: number) => boolean {
+  const on = (bit: number) => (mask & bit ? 1 : 0);
+  return (x, y) => {
+    if (x < 0 || y < 0 || x >= TILE || y >= TILE) return false;
+    const u = (x + 0.5) / TILE, v = (y + 0.5) / TILE;
+    const top = on(CORNER.NW) * (1 - u) + on(CORNER.NE) * u;
+    const bottom = on(CORNER.SW) * (1 - u) + on(CORNER.SE) * u;
+    return top * (1 - v) + bottom * v > 0.5 + (hash3(x >> 1, y >> 1, 950) - 0.5) * 0.3;
+  };
+}
+
+/** A stretch of deeper meadow with a ragged, tufted edge. Transparent outside it. */
+export function grassPatch(mask: number): Pix {
+  const p = new Pix(TILE, TILE), inside = patchShape(mask);
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) if (inside(x, y)) p.set(x, y, GR.shadow);
+  }
+  // blades poking out of the patch's edge, and a few catching the light within it
+  for (let y = 2; y < TILE - 2; y += 3) {
+    for (let x = 1; x < TILE - 1; x += 3) {
+      if (!inside(x, y)) continue;
+      if (!inside(x, y - 3)) p.vline(x, y - 2, 2, GR.shadow);
+      else if (hash3(x, y, 951) < 0.12) p.vline(x, y - 1, 2, GR.mid).set(x + 1, y + 1, GR.deep);
+    }
+  }
+  return p;
+}
+
+/** A worn, darker blotch on bare earth. Transparent outside it. */
+export function dirtPatch(mask: number): Pix {
+  const p = new Pix(TILE, TILE), inside = patchShape(mask);
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      if (inside(x, y)) p.set(x, y, hash3(x >> 1, y >> 1, 960) < 0.08 ? DT.shadow : DT.mid);
+    }
+  }
+  return p;
+}
+
 // ---- water
 export const WATER_FRAMES = 8;
 export const WATER_VARIANTS = 4;

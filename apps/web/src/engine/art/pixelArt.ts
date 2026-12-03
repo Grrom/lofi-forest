@@ -1,6 +1,6 @@
 // Reads `visual.kind: "pixels"` art, and holds the pictures assets supply for built-in behaviours. Pure: no Pixi.
 import { ART_PALETTE, type PixelRows, type PixelsVisual } from '@lofi/shared';
-import { Pix, type Rgb } from './pix';
+import { Pix, hash3, type Rgb } from './pix';
 
 export const DEFAULT_PIXEL_FRAME_MS = 200;
 
@@ -58,4 +58,26 @@ export function setPictureOverrides(assets: readonly { visual: unknown }[]): boo
 
 export function pictureOverride(key: string): Pix | undefined {
   return overrides.get(key);
+}
+
+/** Fraction of tiles that get an accent, inside an accent patch and outside one. */
+const ACCENT_IN_PATCH = 0.6;
+const ACCENT_OUTSIDE = 0.12;
+/** Share of the map that is accent patch, and the patch size in tiles. */
+const PATCH_SHARE = 0.4;
+const PATCH_TILES = 3;
+
+/**
+ * Which version of a tile goes at (x, y). The first `common` versions are the everyday ones; any further pictures an
+ * asset supplies (`key(common)`, `key(common + 1)`, ...) are accents, used sparingly and mostly in loose patches.
+ */
+export function tileVariant(key: (v: number) => string, common: number, x: number, y: number, seed: number): number {
+  let total = common;
+  while (overrides.has(key(total))) total++;
+  const px = Math.floor((x + (y >> 1)) / PATCH_TILES), py = Math.floor(y / PATCH_TILES);
+  const chance = hash3(px, py, seed + 1000) < PATCH_SHARE ? ACCENT_IN_PATCH : ACCENT_OUTSIDE;
+  if (total > common && hash3(x, y, seed + 2000) < chance) {
+    return common + Math.floor(hash3(x, y, seed + 3000) * (total - common));
+  }
+  return Math.floor(hash3(x, y, seed) * common);
 }

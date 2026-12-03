@@ -1,9 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import {
+  ROOT_MARGIN,
   SHAPES_PER_VARIANT,
   SWAY_FRAMES,
   SWAY_FRAME_MS,
   TREE_VARIANTS,
+  canopyMetrics,
   renderCanopy,
   renderTrunk,
   swayFrameAt,
@@ -71,13 +73,39 @@ describe('tree art', () => {
     }
   });
 
-  it('trunks are 32 px wide and solid, with no shadow baked in', () => {
+  it('trunks stand on their roots with a clear margin and no shadow baked in', () => {
     for (const v of TREE_VARIANTS) {
-      const t = renderTrunk(v, 0);
-      expect(t.w).toBe(32);
-      const shadow = alphaAt(t, 16, t.h - 1); // below the roots
-      expect(shadow).toBe(0);
-      expect(alphaAt(t, 7, t.h - 8)).toBe(255);
+      for (let shape = 0; shape < SHAPES_PER_VARIANT; shape++) {
+        const t = renderTrunk(v, shape);
+        expect(alphaAt(t, t.w / 2, t.h - 1)).toBe(0); // below the roots
+        expect(alphaAt(t, t.w / 2, t.h - ROOT_MARGIN - 2), `${v}/${shape}`).toBe(255);
+        for (let y = 0; y < t.h; y++) expect(alphaAt(t, 0, y) + alphaAt(t, t.w - 1, y)).toBe(0);
+        for (let x = 0; x < t.w; x++) expect(alphaAt(t, x, 0)).toBe(0);
+      }
+    }
+  });
+
+  it('every tree is one piece: the crown overlaps its trunk and limbs', () => {
+    for (const v of TREE_VARIANTS) {
+      const trunk = renderTrunk(v, 0), crown = renderCanopy(v, 0, 0, 0), m = canopyMetrics(v, 0);
+      let shared = 0;
+      for (let y = 0; y < trunk.h; y++) {
+        for (let x = 0; x < trunk.w; x++) {
+          const cx = x - trunk.w / 2 + crown.w / 2, cy = y - trunk.h + m.ground;
+          if (cx >= 0 && cy >= 0 && cx < crown.w && cy < crown.h && alphaAt(trunk, x, y) && alphaAt(crown, cx, cy)) shared++;
+        }
+      }
+      expect(shared, v).toBeGreaterThan(50);
+    }
+  });
+
+  it('there are five kinds, each far taller than a character', () => {
+    expect(TREE_VARIANTS).toEqual(['oak', 'pine', 'willow', 'birch', 'cedar']);
+    for (const v of TREE_VARIANTS) {
+      const crown = renderCanopy(v, 0, 0, 0);
+      let top = 0;
+      while (!crown.rgba.subarray(top * crown.w * 4, (top + 1) * crown.w * 4).some((n) => n)) top++;
+      expect(canopyMetrics(v, 0).ground - ROOT_MARGIN - top, v).toBeGreaterThan(110);
     }
   });
 

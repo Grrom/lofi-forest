@@ -403,6 +403,11 @@ export class LocalPlayer {
     gameEvents.emit('localInput', {});
   }
 
+  /** Wall-clock time the latest jump lands. */
+  public get jumpEndsAtMs(): number {
+    return this.jumpUntilMs;
+  }
+
   /** A short hop you can steer in mid-air; not while sitting, sleeping or celebrating, or already airborne. */
   private tryJump(now: number): void {
     if (this.action === 'sit' || this.action === 'sleep' || this.action === 'celebrate') return;
