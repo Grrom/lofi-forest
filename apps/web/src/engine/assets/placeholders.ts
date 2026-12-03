@@ -1,3 +1,4 @@
+import { woodWall } from '../art/woodWalls';
 import { bush } from '../art/bushes';
 import { boulder } from '../art/boulders';
 import { COTTAGE_DOOR, cottage } from '../art/house';
@@ -87,6 +88,9 @@ const TILE_FACTORIES: Record<string, TextureFactory> = {
   dirt_path: () => art.dirt(0),
   sand_path: () => art.sand(0),
   stepping_stone: () => art.steppingStone(0),
+  wall_wood: () => textureOf('placeholder:wall_wood', () => woodWall('wall_wood').crop(0, 32, TILE, TILE)),
+  wall_wood_window: () => textureOf('placeholder:wall_wood_window', () => woodWall('wall_wood_window').crop(0, 20, TILE, TILE)),
+  wall_wood_low: () => textureOf('placeholder:wall_wood_low', () => woodWall('wall_wood_low').crop(0, 8, TILE, TILE)),
   bush: () => art.bush(0, 0),
   bush_medium: () => textureOf('placeholder:bush_medium', () => bush(0, 0, 'medium').crop(8, 10, TILE, TILE)),
   bush_large: () => textureOf('placeholder:bush_large', () => bush(0, 0, 'large').crop(16, 24, TILE, TILE)),
@@ -198,6 +202,9 @@ export function getTilePlaceholder(tileId: string | number): Texture {
       'bush',
       'bush_medium',
       'bush_large',
+      'wall_wood',
+      'wall_wood_window',
+      'wall_wood_low',
     ];
     const key = tileKeys[tileId % tileKeys.length];
     return getTilePlaceholder(key);

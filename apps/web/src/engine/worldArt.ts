@@ -26,6 +26,7 @@ import {
   type SpillGround,
 } from './art/tiles';
 import { BUSH_FRAMES, BUSH_FRAME_MS, BUSH_SHAKE_FRAME_MS, BUSH_SHAKE_MS, BUSH_VARIANTS, BUSH_SIZES, type BushSize } from './art/bushes';
+import { WOOD_WALL_SIZES, isWoodWall, wallLook, type WoodWallKind } from './art/woodWalls';
 import { bankAt, isWater, neighbourMask } from '../systems/shore';
 import {
   CAMPFIRE_FRAMES,
@@ -113,6 +114,12 @@ export class WorldArt {
     const v = Math.floor(hash3(x, y, 14) * BOULDER_VARIANTS);
     const texture = art.boulder(size, v);
     return this.place(texture, x, y + 1 - texture.height / this.map.tileHeight, into, false);
+  }
+
+  private woodWall(kind: WoodWallKind, x: number, y: number, into: Container): Sprite {
+    const look = wallLook((dx, dy) => isWoodWall(this.at(this.map.entities, x + dx, y + dy)));
+    const { h } = WOOD_WALL_SIZES[kind];
+    return this.place(art.woodWall(kind, look), x, y + 1 - h / this.map.tileHeight, into, false);
   }
 
   /** A bush stands on its tile's bottom edge; a large one spreads over the tile to its right too. */
@@ -263,6 +270,11 @@ export class WorldArt {
       case 'proc:wall':
         sprite = this.place(art.wall(variant((v) => `wall:${v}`, WALL_VARIANTS, 9)), x, y, into);
         break;
+      case 'proc:wall_wood':
+      case 'proc:wall_wood_window':
+      case 'proc:wall_wood_low':
+        sprite = this.woodWall(gen.slice(5) as WoodWallKind, x, y, into);
+        break;
       case 'proc:bush':
         sprite = this.bush('small', x, y, into);
         break;
@@ -365,6 +377,15 @@ export class WorldArt {
     switch (gid) {
       case GID.WALL:
         sprite = this.place(art.wall(variant((v) => `wall:${v}`, WALL_VARIANTS, 9)), x, y, into);
+        break;
+      case GID.WALL_WOOD:
+        sprite = this.woodWall('wall_wood', x, y, into);
+        break;
+      case GID.WALL_WOOD_WINDOW:
+        sprite = this.woodWall('wall_wood_window', x, y, into);
+        break;
+      case GID.WALL_WOOD_LOW:
+        sprite = this.woodWall('wall_wood_low', x, y, into);
         break;
       case GID.BUSH:
         sprite = this.bush('small', x, y, into);

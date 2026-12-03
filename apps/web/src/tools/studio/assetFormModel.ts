@@ -1,3 +1,4 @@
+import { woodWall } from '../../engine/art/woodWalls';
 import { bush } from '../../engine/art/bushes';
 import { cottage } from '../../engine/art/house';
 import { boulder } from '../../engine/art/boulders';
@@ -652,6 +653,9 @@ const PROCEDURAL_PIX_MAP: Readonly<Record<string, () => Pix>> = {
   'proc:dirt_path': () => tilesArt.dirt(0),
   'proc:sand_path': () => tilesArt.sand(0),
   'proc:stepping_stone': () => tilesArt.steppingStone(0),
+  'proc:wall_wood': () => woodWall('wall_wood'),
+  'proc:wall_wood_window': () => woodWall('wall_wood_window'),
+  'proc:wall_wood_low': () => woodWall('wall_wood_low'),
   'proc:bush': () => bush(0, 0),
   'proc:bush_medium': () => bush(0, 0, 'medium'),
   'proc:bush_large': () => bush(0, 0, 'large'),

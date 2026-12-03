@@ -33,6 +33,9 @@ export const GID = {
   BUSH: 24,
   BUSH_MEDIUM: 25,
   BUSH_LARGE: 26,
+  WALL_WOOD: 27,
+  WALL_WOOD_WINDOW: 28,
+  WALL_WOOD_LOW: 29,
 } as const;
 
 export function generateStarterMap(): TiledMapJson {

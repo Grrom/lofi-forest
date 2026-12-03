@@ -7,6 +7,7 @@ import { PLAYER_COLLISION_RADIUS, circleAreaOverlap } from './collision';
 import { COTTAGE_EAVE } from '../engine/art/house';
 import { GID } from '../engine/starterMapData';
 import { bankAt, isWater } from './shore';
+import { isWoodWall, wallLook } from '../engine/art/woodWalls';
 import { treeLook, type TreeLook } from '../engine/trees/treeArt';
 
 /** The share of normal walking speed a bush leaves. */
@@ -83,9 +84,17 @@ function areaAt(map: CollidableMap, gid: number, def: AssetDef | undefined, x: n
   if (!def) return gid === GID.TREE_TRUNK ? tile : null;
 
   if (!isTreeTrunk(def)) {
-    if (!def.collision) return null;
+    // a wall seen edge-on is only as wide as its edge
+    const edgeOn =
+      isWoodWall(gid) &&
+      wallLook((dx, dy) => {
+        const nx = x + dx, ny = y + dy;
+        return nx >= 0 && ny >= 0 && nx < map.width && ny < map.height && isWoodWall(map.entities[ny * map.width + nx]!);
+      }) === 'side';
+    const own = (edgeOn && def.variants?.side?.collision) || def.collision;
+    if (!own) return null;
     const at = pictureOrigin(def, x, y, map.tileWidth, map.tileHeight);
-    return place(def.collision, at.x, at.y);
+    return place(own, at.x, at.y);
   }
 
   const look = treeLook(x, y);

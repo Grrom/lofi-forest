@@ -1,3 +1,4 @@
+import { woodWall, type WallLook, type WoodWallKind } from './woodWalls';
 import { bush, type BushSize } from './bushes';
 import { cottage } from './house';
 import { boulder, type BoulderSize } from './boulders';
@@ -50,6 +51,8 @@ export const art = {
   sand: (v: number) => textureOf(`sand:${v}`, () => tiles.sand(v)),
   bush: (v: number, f: number, size: BushSize = 'small') =>
     textureOf(`${size === 'small' ? 'bush' : `bush_${size}`}:${v}:${f}`, () => bush(v, f, size)),
+  woodWall: (kind: WoodWallKind, look: WallLook = 'front') =>
+    textureOf(`${kind}:${look}`, () => woodWall(kind, look)),
   boulder: (size: BoulderSize, v: number) => textureOf(`boulder_${size}:${v}`, () => boulder(size, v)),
   cottage: () => textureOf('cottage', () => cottage()),
   steppingStone: (v: number) => textureOf(`stone:${v}`, () => tiles.steppingStone(v)),

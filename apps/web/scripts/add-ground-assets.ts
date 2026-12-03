@@ -1,6 +1,7 @@
 // Write the sandy dirt and stepping stone assets, and the patch overlays, from their painters. Existing pictures are
 // never overwritten.
 //   pnpm --filter web exec tsx --conditions=development scripts/add-ground-assets.ts
+import { SIDE_W, SIDE_X, WOOD_WALL_SIZES, woodWall } from '../src/engine/art/woodWalls';
 import { BUSH_FRAMES, BUSH_SIZES, BUSH_VARIANTS, bush } from '../src/engine/art/bushes';
 import { BOULDER_SIZES, BOULDER_VARIANTS, boulder } from '../src/engine/art/boulders';
 import { COTTAGE_H, COTTAGE_W, cottage } from '../src/engine/art/house';
@@ -83,6 +84,18 @@ add('prop/bush', blank('bush', 'Bush', 'prop', 24, { walkSpeed: 0.5 }),
     blank(id, `${size[0]!.toUpperCase()}${size.slice(1)} Bush`, 'prop', 25 + i, { size: { w, h }, baseY: h, walkSpeed: [0.45, 0.4][i] }),
     Object.fromEntries(Array.from({ length: BUSH_VARIANTS }, (_, v) =>
       Array.from({ length: BUSH_FRAMES }, (_, f) => [`${id}:${v}:${f}`, bush(v, f, size)] as const)).flat()));
+});
+const WALL_NAMES = { wall_wood: 'Wooden Wall', wall_wood_window: 'Wooden Window Wall', wall_wood_low: 'Low Wooden Wall' };
+(Object.keys(WALL_NAMES) as (keyof typeof WALL_NAMES)[]).forEach((kind, i) => {
+  const { w, h } = WOOD_WALL_SIZES[kind];
+  add(`prop/${kind}`,
+    blank(kind, WALL_NAMES[kind], 'prop', 27 + i, {
+      size: { w, h },
+      baseY: h,
+      collision: { x: 0, y: h - 20, w, h: 20 },
+      variants: { side: { collision: { x: SIDE_X, y: h - 32, w: SIDE_W, h: 32 } } },
+    }),
+    { [`${kind}:front`]: woodWall(kind), [`${kind}:corner`]: woodWall(kind, 'corner'), [`${kind}:side`]: woodWall(kind, 'side') });
 });
 // every neighbour mask that looks different from the others
 const spills = [...new Set(Array.from({ length: 256 }, (_, m) => T.bankMask(m)))].filter(Boolean);
