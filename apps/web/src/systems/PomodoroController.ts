@@ -7,6 +7,8 @@ import {
 } from './StorageManager';
 import { gameEvents, type GameEvents } from '../engine/events';
 import { audioEngine, type ChimeHandle } from '../audio/AudioEngine';
+import { ProgressStore, defaultProgressStore } from './ProgressStore';
+import { awardPomodoro } from './progression';
 
 export type PomodoroPhase = 'idle' | 'focus' | 'break';
 
@@ -47,6 +49,7 @@ export interface PomodoroControllerOptions {
   audio?: ChimeScheduler;
   gameEvents?: GameEvents;
   storage?: StorageManager;
+  progressStore?: ProgressStore;
   autoDriver?: boolean;
 }
 
@@ -69,6 +72,7 @@ export class PomodoroController {
   private audio?: ChimeScheduler;
   private events: GameEvents;
   private storage: StorageManager;
+  private progressStore: ProgressStore;
   private chimeHandle: any = null;
   private chimeScheduled = false;
   private listeners = new Set<(state: PomodoroState) => void>();
@@ -81,6 +85,7 @@ export class PomodoroController {
     this.audio = options?.audio ?? audioEngine;
     this.events = options?.gameEvents ?? gameEvents;
     this.storage = options?.storage ?? defaultStorageManager;
+    this.progressStore = options?.progressStore ?? defaultProgressStore;
 
     const initialPrefs = this.storage.get().pomo;
     this.preset = options?.preset ?? initialPrefs.preset ?? '25/5';
@@ -286,6 +291,22 @@ export class PomodoroController {
       }
     }
 
+    let completedFocusCount = 0;
+    if (prevPhase === 'focus') {
+      completedFocusCount =
+        cycleDuration > 0
+          ? 1 + Math.floor((currentNow - this.endsAtMs) / cycleDuration)
+          : 1;
+    } else {
+      const firstFocusEndMs = this.endsAtMs + focusDuration;
+      if (currentNow >= firstFocusEndMs) {
+        completedFocusCount =
+          cycleDuration > 0
+            ? 1 + Math.floor((currentNow - firstFocusEndMs) / cycleDuration)
+            : 1;
+      }
+    }
+
     this.phase = newPhase;
     this.endsAtMs = newEndsAtMs;
 
@@ -294,6 +315,16 @@ export class PomodoroController {
       this.scheduleChime();
     } else {
       this.releaseChime();
+    }
+
+    if (completedFocusCount > 0) {
+      this.progressStore.update((prev) => {
+        let next = prev;
+        for (let i = 0; i < completedFocusCount; i++) {
+          next = awardPomodoro(next);
+        }
+        return next;
+      });
     }
 
     this.emitPhaseChanged();
