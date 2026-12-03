@@ -1,8 +1,16 @@
 import React from 'react';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
-import type { AssetDef, BiomeDef, CatalogIndex } from '@lofi/shared';
-import { BiomeDiscoveryToast } from './BiomeDiscoveryToast';
+import type {
+  AchievementDef,
+  AssetDef,
+  BiomeDef,
+  CatalogIndex,
+} from '@lofi/shared';
+import {
+  BiomeDiscoveryToast,
+  type DiscoveryCatalogProp,
+} from './BiomeDiscoveryToast';
 import { GameEvents } from '../engine/events';
 import { ProgressStore } from '../systems/ProgressStore';
 import { BIOME_TOAST_DURATION_MS } from '../systems/biomeDiscovery';
@@ -309,5 +317,150 @@ describe('BiomeDiscoveryToast', () => {
     const toast = screen.getByTestId('biome-discovery-toast');
     expect(toast.textContent).toContain('secret_cavern');
     expect(store.get().discoveredBiomes).toEqual(['secret_cavern']);
+  });
+
+  // Acceptance criteria:
+  // "show unlocks with the same toast component."
+  // "An achievement is never granted twice."
+  it('queues achievement unlock toasts after biome discovery and never grants twice', () => {
+    vi.useFakeTimers();
+    const achievements: AchievementDef[] = [
+      {
+        id: 'first_biome',
+        name: 'First Footsteps',
+        description: 'Discover your first biome.',
+        trigger: { kind: 'biomes_discovered', count: 1 },
+      },
+      {
+        id: 'all_biomes',
+        name: 'Forest Cartographer',
+        description: 'Discover every biome in the world.',
+        trigger: { kind: 'biomes_discovered', all: true },
+      },
+    ];
+    const catalog: DiscoveryCatalogProp = {
+      ...makeCatalog(),
+      achievements,
+    };
+
+    render(
+      <BiomeDiscoveryToast
+        catalog={catalog}
+        store={store}
+        events={events}
+      />
+    );
+
+    act(() => {
+      events.emit('biomeChanged', { biome: 'lake' });
+    });
+
+    // Biome discovery toast shows first
+    expect(screen.getByTestId('biome-discovery-toast').textContent).toContain(
+      'Misty Lake'
+    );
+    expect(store.get().achievements.first_biome).toBeTypeOf('number');
+    expect(store.get().achievements.all_biomes).toBeUndefined();
+
+    // After BIOME_TOAST_DURATION_MS, achievement toast appears with same non-blocking style
+    act(() => {
+      vi.advanceTimersByTime(BIOME_TOAST_DURATION_MS);
+    });
+    const achToast = screen.getByTestId('achievement-toast');
+    expect(achToast.textContent).toContain('Achievement Unlocked');
+    expect(achToast.textContent).toContain('First Footsteps');
+    expect(achToast.textContent).toContain('Discover your first biome.');
+    expect(achToast.style.pointerEvents).toBe('none');
+
+    // Auto-dismisses after duration
+    act(() => {
+      vi.advanceTimersByTime(BIOME_TOAST_DURATION_MS);
+    });
+    expect(screen.queryByTestId('achievement-toast')).toBeNull();
+
+    // Discovering second (all) biome unlocks all_biomes, never re-grants first_biome
+    act(() => {
+      events.emit('biomeChanged', { biome: 'pub' });
+    });
+    act(() => {
+      vi.advanceTimersByTime(BIOME_TOAST_DURATION_MS);
+    });
+    const allToast = screen.getByTestId('achievement-toast');
+    expect(allToast.textContent).toContain('Forest Cartographer');
+    expect(store.get().achievements.all_biomes).toBeTypeOf('number');
+  });
+
+  // Acceptance criteria:
+  // "Sitting while raining earns sit_in_rain; sitting dry does not."
+  // "Pomodoro completed in a newly discovered biome earns its achievement; in an old biome does not."
+  it('shows achievement toast for sit_in_rain and pomodoro_in_new_biome', () => {
+    vi.useFakeTimers();
+    const achievements: AchievementDef[] = [
+      {
+        id: 'sit_in_rain',
+        name: 'Rain Watcher',
+        description: 'Take a seat while the rain falls.',
+        trigger: { kind: 'sit_in_rain' },
+      },
+      {
+        id: 'pomodoro_in_new_biome',
+        name: 'Fresh Focus',
+        description: 'Complete a Pomodoro in a newly discovered biome.',
+        trigger: { kind: 'pomodoro_in_new_biome' },
+      },
+    ];
+    const catalog: DiscoveryCatalogProp = {
+      ...makeCatalog(),
+      achievements,
+    };
+
+    render(
+      <BiomeDiscoveryToast
+        catalog={catalog}
+        store={store}
+        events={events}
+      />
+    );
+
+    // Dry sit -> no toast
+    act(() => {
+      events.emit('playerSat', { biome: 'forest', raining: false });
+    });
+    expect(screen.queryByTestId('achievement-toast')).toBeNull();
+
+    // Rainy sit -> Rain Watcher toast
+    act(() => {
+      events.emit('playerSat', { biome: 'lake', raining: true });
+    });
+    expect(screen.getByTestId('achievement-toast').textContent).toContain(
+      'Rain Watcher'
+    );
+
+    act(() => {
+      vi.advanceTimersByTime(BIOME_TOAST_DURATION_MS);
+    });
+    expect(screen.queryByTestId('achievement-toast')).toBeNull();
+
+    // Pomodoro in old biome -> no toast
+    act(() => {
+      events.emit('pomodoroCompleted', {
+        count: 1,
+        biome: 'forest',
+        discoveredInSession: false,
+      });
+    });
+    expect(screen.queryByTestId('achievement-toast')).toBeNull();
+
+    // Pomodoro in newly discovered biome -> Fresh Focus toast
+    act(() => {
+      events.emit('pomodoroCompleted', {
+        count: 1,
+        biome: 'lake',
+        discoveredInSession: true,
+      });
+    });
+    expect(screen.getByTestId('achievement-toast').textContent).toContain(
+      'Fresh Focus'
+    );
   });
 });

@@ -1,0 +1,9 @@
+{
+  "id": "first_biome",
+  "name": "First Footsteps",
+  "description": "Discover your first biome.",
+  "trigger": {
+    "kind": "biomes_discovered",
+    "count": 1
+  }
+}

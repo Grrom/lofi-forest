@@ -33,7 +33,9 @@ import { generateCabinMap } from './cabinMapData';
 import { SpectatorCycleController } from '../systems/spectator';
 import { audioEngine } from '../audio/AudioEngine';
 import { setBiomeDefs } from '../audio/zoneMix';
-import { progressStore } from '../systems/ProgressStore';
+import { defaultProgressStore, progressStore } from '../systems/ProgressStore';
+import { handleBiomeDiscovery } from '../systems/biomeDiscovery';
+import { processAchievementEvent } from '../systems/achievements';
 import { StorageManager } from '../systems/StorageManager';
 import {
   createEmptyCabinLayout,
@@ -122,6 +124,8 @@ export class GameEngine {
   private lastTickMs = Date.now();
   private updateIntervalId: any = null;
   private unsubBiomeChanged?: () => void;
+  private unsubPlayerSat?: () => void;
+  private unsubPomoCompleted?: () => void;
   private unsubPomo?: () => void;
   private unsubProgress?: () => void;
   private keydownListener?: (e: KeyboardEvent) => void;
@@ -201,6 +205,32 @@ export class GameEngine {
     }
   }
 
+  private handleBiomeEntered(biome: BiomeId): void {
+    this.currentBiome = biome;
+    this.atmosphere?.setBiome(biome);
+    const catalog = assetLoader.getCatalog();
+    const toast = handleBiomeDiscovery(biome, {
+      catalog,
+      store: defaultProgressStore,
+    });
+    if (toast) {
+      gameEvents.emit('biomeDiscovered', { biome, toast });
+      processAchievementEvent(
+        {
+          kind: 'biomeDiscovered',
+          biome,
+          catalogBiomes: catalog?.biomes.map((b) => b.id),
+          totalBiomes: catalog?.biomes.length,
+        },
+        {
+          catalog,
+          store: defaultProgressStore,
+          events: gameEvents,
+        }
+      );
+    }
+  }
+
   public async setupSession(params?: SpectatorParams): Promise<void> {
     const p =
       params ??
@@ -220,6 +250,14 @@ export class GameEngine {
     if (this.unsubBiomeChanged) {
       this.unsubBiomeChanged();
       this.unsubBiomeChanged = undefined;
+    }
+    if (this.unsubPlayerSat) {
+      this.unsubPlayerSat();
+      this.unsubPlayerSat = undefined;
+    }
+    if (this.unsubPomoCompleted) {
+      this.unsubPomoCompleted();
+      this.unsubPomoCompleted = undefined;
     }
     if (this.unsubPomo) {
       this.unsubPomo();
@@ -331,18 +369,45 @@ export class GameEngine {
         this.cabinVisit?.notifyHostUnlocksChanged();
       });
 
-      this.currentBiome = this.player.biome;
-      this.atmosphere?.setBiome(this.player.biome);
-      progressStore.discoverBiome(
-        this.player.biome,
-        assetLoader.getBiomeDef(this.player.biome)
-      );
+      this.handleBiomeEntered(this.player.biome);
 
       this.unsubBiomeChanged = gameEvents.on('biomeChanged', ({ biome }) => {
-        this.currentBiome = biome;
-        this.atmosphere?.setBiome(biome);
-        progressStore.discoverBiome(biome, assetLoader.getBiomeDef(biome));
+        this.handleBiomeEntered(biome);
       });
+
+      this.unsubPlayerSat = gameEvents.on('playerSat', ({ biome, raining }) => {
+        const isRaining = raining ?? this.atmosphere?.isRaining() ?? false;
+        processAchievementEvent(
+          { kind: 'sat', biome, raining: isRaining },
+          {
+            catalog: assetLoader.getCatalog(),
+            store: defaultProgressStore,
+            events: gameEvents,
+          }
+        );
+      });
+
+      this.unsubPomoCompleted = gameEvents.on(
+        'pomodoroCompleted',
+        ({ biome: eventBiome, discoveredInSession }) => {
+          const biome = eventBiome ?? this.player?.biome ?? this.currentBiome;
+          const isNewBiome =
+            discoveredInSession ??
+            defaultProgressStore.isBiomeDiscoveredInSession(biome);
+          processAchievementEvent(
+            {
+              kind: 'pomodoroCompleted',
+              biome,
+              discoveredInSession: isNewBiome,
+            },
+            {
+              catalog: assetLoader.getCatalog(),
+              store: defaultProgressStore,
+              events: gameEvents,
+            }
+          );
+        }
+      );
 
       // Initial Pomodoro sync and event subscription
       const initialBadge = pomodoroController.localBadge();
@@ -1045,6 +1110,14 @@ export class GameEngine {
     if (this.unsubBiomeChanged) {
       this.unsubBiomeChanged();
       this.unsubBiomeChanged = undefined;
+    }
+    if (this.unsubPlayerSat) {
+      this.unsubPlayerSat();
+      this.unsubPlayerSat = undefined;
+    }
+    if (this.unsubPomoCompleted) {
+      this.unsubPomoCompleted();
+      this.unsubPomoCompleted = undefined;
     }
     if (this.unsubPomo) {
       this.unsubPomo();

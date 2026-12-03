@@ -685,6 +685,64 @@ describe('apps/web HUD and Audio UI', () => {
   });
 
   // Acceptance criteria:
+  // "Wire events from the game (existing weather/atmosphere state, seat sit action, Pomodoro controller); persist via the progress store; show unlocks with the same toast component."
+  it('shows achievement unlock toast in App via BiomeDiscoveryToast when GameEngine unlocks an achievement', async () => {
+    const { assetLoader } = await import('./engine/assets/AssetLoader');
+    const { gameEvents } = await import('./engine/events');
+    const { defaultProgressStore, resetProgressStore } = await import('./systems/ProgressStore');
+    const { Atmosphere } = await import('./engine/atmosphere');
+    const { Container } = await import('pixi.js');
+
+    localStorage.clear();
+    resetProgressStore();
+    assetLoader.setCatalog({
+      schemaVersion: 1,
+      assets: [],
+      biomes: [],
+      achievements: [
+        {
+          id: 'sit_in_rain',
+          name: 'Rain Watcher',
+          description: 'Take a seat while the rain falls.',
+          trigger: { kind: 'sit_in_rain' },
+        },
+      ],
+      diagnostics: [],
+    });
+
+    await gameEngine.setupSession({
+      spectator: false,
+      biome: 'lake',
+      hideNames: false,
+      overlay: false,
+      focusMin: 25,
+      breakMin: 5,
+    });
+    gameEngine.atmosphere = new Atmosphere(new Container(), []);
+    gameEngine.atmosphere.setWeather('rain');
+
+    try {
+      render(<App />);
+
+      expect(screen.queryByTestId('achievement-toast')).toBeNull();
+
+      act(() => {
+        gameEvents.emit('playerSat', { biome: 'lake' });
+      });
+
+      const toast = screen.getByTestId('achievement-toast');
+      expect(toast.textContent).toContain('Rain Watcher');
+      expect(defaultProgressStore.get().achievements.sit_in_rain).toBeTypeOf('number');
+    } finally {
+      gameEngine.destroy();
+      gameEngine.atmosphere = undefined as any;
+      assetLoader.setCatalog(null);
+      resetProgressStore();
+      localStorage.clear();
+    }
+  });
+
+  // Acceptance criteria:
   // - Default selected option is "Just look around".
   // - Selecting "Let friends decorate" updates stored mode and triggers the cabin_mode send (test with mock transport).
   // - Visitor view shows the matching label for each mode and hides decorate tools in look mode.

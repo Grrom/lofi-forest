@@ -1,4 +1,5 @@
 import type {
+  AchievementDef,
   BiomeId,
   CabinPermissionMode,
   EmoteId,
@@ -7,10 +8,19 @@ import type {
 } from '@lofi/shared';
 import type { TransportStatus } from '../net/TransportAdapter';
 import type { MapEmittersSource } from '../audio/emitters';
+import type { BiomeDiscoveryToastData } from '../systems/biomeDiscovery';
 import type { CabinRole } from '../systems/cabinVisit';
 
 export interface GameEventPayloads {
   biomeChanged: { biome: BiomeId };
+  biomeDiscovered: { biome: BiomeId; toast: BiomeDiscoveryToastData };
+  playerSat: { biome: BiomeId; raining?: boolean };
+  pomodoroCompleted: {
+    count: number;
+    biome?: BiomeId;
+    discoveredInSession?: boolean;
+  };
+  achievementUnlocked: { achievement: AchievementDef };
   teleported: { x: number; y: number };
   mapLoaded: { map: MapEmittersSource };
   mapChanged: { mapId: string };

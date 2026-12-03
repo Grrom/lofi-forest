@@ -523,6 +523,7 @@ export class LocalPlayer {
     if (this.promptContainer) {
       this.promptContainer.visible = false;
     }
+    gameEvents.emit('playerSat', { biome: this.biome });
     return true;
   }
 

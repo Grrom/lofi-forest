@@ -1,0 +1,8 @@
+{
+  "id": "pomodoro_in_new_biome",
+  "name": "Fresh Focus",
+  "description": "Complete a Pomodoro in a newly discovered biome.",
+  "trigger": {
+    "kind": "pomodoro_in_new_biome"
+  }
+}

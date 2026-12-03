@@ -325,6 +325,7 @@ export class PomodoroController {
         }
         return next;
       });
+      this.events.emit('pomodoroCompleted', { count: completedFocusCount });
     }
 
     this.emitPhaseChanged();
