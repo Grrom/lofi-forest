@@ -357,6 +357,49 @@ describe('Issue #42 Acceptance Criteria: Shared content schemas and validators',
       expect(resMissingUnlocks.ok).toBe(false);
       if (!resMissingUnlocks.ok) expect(resMissingUnlocks.error).toContain('unlocks');
     });
+
+    it('accepts optional roomTone with kind walla and liveliness in [0, 1]', () => {
+      const withRoomTone: BiomeDef = {
+        ...minimalBiome,
+        id: 'pub',
+        roomTone: { kind: 'walla', liveliness: 0.75 },
+      };
+      expect(validateBiomeDef(withRoomTone)).toEqual({
+        ok: true,
+        value: withRoomTone,
+        warnings: [],
+      });
+
+      const withSrc: BiomeDef = {
+        ...withRoomTone,
+        roomTone: { kind: 'walla', liveliness: 0.5, src: '/assets/audio/walla.ogg' },
+      };
+      expect(validateBiomeDef(withSrc)).toEqual({
+        ok: true,
+        value: withSrc,
+        warnings: [],
+      });
+
+      const badKind = validateBiomeDef({
+        ...minimalBiome,
+        roomTone: { kind: 'speech', liveliness: 0.5 },
+      });
+      expect(badKind.ok).toBe(false);
+      if (!badKind.ok) expect(badKind.error).toContain('roomTone.kind');
+
+      const badLiveliness = validateBiomeDef({
+        ...minimalBiome,
+        roomTone: { kind: 'walla', liveliness: 1.5 },
+      });
+      expect(badLiveliness.ok).toBe(false);
+      if (!badLiveliness.ok) expect(badLiveliness.error).toContain('roomTone.liveliness');
+
+      const badType = validateBiomeDef({
+        ...minimalBiome,
+        roomTone: 'walla',
+      });
+      expect(badType.ok).toBe(false);
+    });
   });
 
   describe('validateAchievementDef', () => {

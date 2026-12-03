@@ -149,6 +149,24 @@ export interface ParsedEmitter {
   falloff: number;
   volume: number;
   pan: number;
+  liveliness?: number;
+}
+
+export interface ParsedProp {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  tileX: number;
+  tileY: number;
+  assetId: string;
+  src?: string;
+  radius?: number;
+  falloff?: number;
+  volume?: number;
+  pan?: number;
 }
 
 export interface ParsedDoor {
@@ -190,6 +208,7 @@ export interface ParsedTiledMap {
   biomeTriggers: ParsedBiomeTrigger[];
   campfires: ParsedCampfire[];
   emitters?: ParsedEmitter[];
+  props?: ParsedProp[];
   doors: ParsedDoor[];
   cameraFoci: ParsedCameraFocus[];
 }
@@ -239,6 +258,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
   const biomeTriggers: ParsedBiomeTrigger[] = [];
   const campfires: ParsedCampfire[] = [];
   const emitters: ParsedEmitter[] = [];
+  const props: ParsedProp[] = [];
   const doors: ParsedDoor[] = [];
   const cameraFoci: ParsedCameraFocus[] = [];
 
@@ -342,6 +362,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
       const rawFalloff = Number(getPropValue(obj.properties, 'falloff'));
       const rawVolume = Number(getPropValue(obj.properties, 'volume'));
       const rawPan = Number(getPropValue(obj.properties, 'pan'));
+      const rawLiveliness = getPropValue(obj.properties, 'liveliness');
 
       emitters.push({
         id: obj.id,
@@ -372,7 +393,43 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
         pan: Number.isFinite(rawPan)
           ? Math.max(0, Math.min(1, rawPan))
           : DEFAULT_EMITTER_MAX_PAN,
+        ...(typeof rawLiveliness === 'number' && Number.isFinite(rawLiveliness)
+          ? { liveliness: Math.max(0, Math.min(1, rawLiveliness)) }
+          : {}),
       });
+    } else if (type === 'prop' || type === 'asset') {
+      const rawAssetId = getPropValue(obj.properties, 'assetId');
+      if (typeof rawAssetId === 'string' && rawAssetId.length > 0) {
+        const rawSrc = getPropValue(obj.properties, 'src');
+        const rawRadius = getPropValue(obj.properties, 'radius');
+        const rawFalloff = getPropValue(obj.properties, 'falloff');
+        const rawVolume = getPropValue(obj.properties, 'volume');
+        const rawPan = getPropValue(obj.properties, 'pan');
+        props.push({
+          id: obj.id,
+          name: obj.name,
+          x,
+          y,
+          width: obj.width !== undefined ? obj.width : tileWidth,
+          height: obj.height !== undefined ? obj.height : tileHeight,
+          tileX,
+          tileY,
+          assetId: rawAssetId,
+          ...(typeof rawSrc === 'string' && rawSrc.length > 0 ? { src: rawSrc } : {}),
+          ...(typeof rawRadius === 'number' && Number.isFinite(rawRadius) && rawRadius > 0
+            ? { radius: rawRadius }
+            : {}),
+          ...(typeof rawFalloff === 'number' && Number.isFinite(rawFalloff) && rawFalloff >= 0
+            ? { falloff: rawFalloff }
+            : {}),
+          ...(typeof rawVolume === 'number' && Number.isFinite(rawVolume)
+            ? { volume: Math.max(0, Math.min(1, rawVolume)) }
+            : {}),
+          ...(typeof rawPan === 'number' && Number.isFinite(rawPan)
+            ? { pan: Math.max(0, Math.min(1, rawPan)) }
+            : {}),
+        });
+      }
     } else if (type === 'door') {
       const doorId = String(
         getPropValue(obj.properties, 'doorId') || obj.name || obj.id
@@ -434,6 +491,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
     biomeTriggers,
     campfires,
     emitters,
+    ...(props.length > 0 ? { props } : {}),
     doors,
     cameraFoci,
   };

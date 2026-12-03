@@ -371,13 +371,14 @@ export class GameEngine {
     // 1. Ensure nearest neighbor scaleMode
     setupPixi();
 
-    // 2. Load manifest
-    const manifest: AssetManifest | null = await assetLoader
-      .loadManifest()
-      .catch((err) => {
+    // 2. Load catalog & manifest
+    const [, manifest] = await Promise.all([
+      assetLoader.loadCatalog().catch(() => null),
+      assetLoader.loadManifest().catch((err) => {
         console.warn('Initial manifest load failed, using fallbacks:', err);
-        return null;
-      });
+        return null as AssetManifest | null;
+      }),
+    ]);
 
     // 3. Initialize Pixi Application:
     // antialias:false, roundPixels:true, resolution matches the display so that

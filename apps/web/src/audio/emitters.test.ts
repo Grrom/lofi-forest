@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest';
+import type { AssetDef, CatalogIndex } from '@lofi/shared';
 import {
   emitterGain,
   emitterPan,
   variation,
+  channelForEmitterKind,
+  emitterSpecFromAsset,
   mapEmittersFromParsedMap,
   VARIATION_BOUNDS,
 } from './emitters';
@@ -156,6 +159,83 @@ describe('audio/emitters', () => {
           falloff: 2,
           volume: 0.75,
           maxPan: 0.4,
+        },
+      });
+    });
+
+    it('routes crackle props to ambience channel and resolves catalog emitter defaults', () => {
+      expect(channelForEmitterKind('crackle')).toBe('ambience');
+      expect(channelForEmitterKind('walla')).toBe('chatter');
+      expect(channelForEmitterKind('chatter')).toBe('chatter');
+      expect(channelForEmitterKind('loop')).toBe('ambience');
+
+      const recordPlayerAsset: AssetDef = {
+        schemaVersion: 1,
+        id: 'record_player',
+        name: 'Record Player',
+        category: 'prop',
+        visual: { kind: 'procedural', generator: 'recordPlayer' },
+        baseY: 24,
+        size: { w: 32, h: 32 },
+        emitter: {
+          kind: 'crackle',
+          radius: 180,
+          falloff: 1.5,
+          volume: 0.65,
+          pan: 0.5,
+          variation: { offset: 0.4, pitch: 0.03 },
+          src: '/assets/audio/vinyl.ogg',
+        },
+      };
+
+      const catalog: CatalogIndex = {
+        assets: [recordPlayerAsset],
+        biomes: [],
+        achievements: [],
+        diagnostics: [],
+      };
+
+      const direct = emitterSpecFromAsset(recordPlayerAsset, { x: 100, y: 200 });
+      expect(direct).toMatchObject({
+        x: 100,
+        y: 200,
+        channel: 'ambience',
+        kind: 'crackle',
+        src: '/assets/audio/vinyl.ogg',
+        assetId: 'record_player',
+        radius: 180,
+        volume: 0.65,
+        maxPan: 0.5,
+        variationBounds: { maxOffset: 0.4, maxPitch: 0.03 },
+      });
+
+      const fromMap = mapEmittersFromParsedMap(
+        {
+          tileWidth: 32,
+          tileHeight: 32,
+          props: [
+            {
+              id: 77,
+              name: 'cabin_turntable',
+              x: 64,
+              y: 96,
+              assetId: 'record_player',
+            },
+          ],
+        },
+        catalog
+      );
+
+      expect(fromMap).toHaveLength(1);
+      expect(fromMap[0]).toMatchObject({
+        id: 'cabin_turntable',
+        spec: {
+          x: 80,
+          y: 112,
+          channel: 'ambience',
+          kind: 'crackle',
+          src: '/assets/audio/vinyl.ogg',
+          assetId: 'record_player',
         },
       });
     });

@@ -1,5 +1,5 @@
 import { Assets, Texture } from 'pixi.js';
-import type { AssetManifest, EmoteId, HatId } from '@lofi/shared';
+import type { AssetManifest, CatalogIndex, EmoteId, HatId } from '@lofi/shared';
 import type { IconAnim } from '../art/artTextures';
 import {
   getEmoteAnimation,
@@ -12,6 +12,7 @@ import {
 
 export class AssetLoader {
   private manifest: AssetManifest | null = null;
+  private catalog: CatalogIndex | null = null;
   private textureCache = new Map<string, Texture>();
   private audioCache = new Map<string, AudioBuffer>();
   private failedAudioKeys = new Set<string>();
@@ -30,6 +31,7 @@ export class AssetLoader {
     this.failedAudioKeys.clear();
     this.warnedKeys.clear();
     this.manifest = null;
+    this.catalog = null;
   }
 
   public setManifest(manifest: AssetManifest | null): void {
@@ -38,6 +40,39 @@ export class AssetLoader {
 
   public getManifest(): AssetManifest | null {
     return this.manifest;
+  }
+
+  public setCatalog(catalog: CatalogIndex | null): void {
+    this.catalog = catalog;
+  }
+
+  public getCatalog(): CatalogIndex | null {
+    return this.catalog;
+  }
+
+  public async loadCatalog(url = '/assets/catalog.json'): Promise<CatalogIndex | null> {
+    if (this.catalog) return this.catalog;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        this.warnOnce(
+          'catalog',
+          `[AssetLoader] Failed to fetch catalog from "${url}" (HTTP ${res.status}).`
+        );
+        this.catalog = null;
+        return null;
+      }
+      const data = (await res.json()) as CatalogIndex;
+      this.catalog = data;
+      return data;
+    } catch (err) {
+      this.warnOnce(
+        'catalog',
+        `[AssetLoader] Error reading catalog from "${url}": ${err}`
+      );
+      this.catalog = null;
+      return null;
+    }
   }
 
   public async loadManifest(url = '/assets/manifest.json'): Promise<AssetManifest | null> {
@@ -287,6 +322,19 @@ export class AssetLoader {
     }
   }
 
+  private isAudioUrlOrPath(key: string): boolean {
+    return (
+      key.startsWith('/') ||
+      key.startsWith('./') ||
+      key.startsWith('../') ||
+      key.startsWith('http://') ||
+      key.startsWith('https://') ||
+      key.startsWith('blob:') ||
+      key.startsWith('data:') ||
+      /\.(?:ogg|wav|mp3|m4a|opus|webm|aac|flac)(?:[?#].*)?$/i.test(key)
+    );
+  }
+
   public async loadAudioBuffer(
     ctx: AudioContext,
     key: string
@@ -299,7 +347,12 @@ export class AssetLoader {
     }
 
     let src = '';
-    if (this.manifest) {
+    const catalogAsset = this.catalog?.assets?.find((a) => a.id === key);
+    if (catalogAsset?.emitter?.src) {
+      src = catalogAsset.emitter.src;
+    }
+
+    if (!src && this.manifest) {
       const ambience = this.manifest.audio?.ambience as
         | Record<string, { src: string }>
         | undefined;
@@ -316,6 +369,10 @@ export class AssetLoader {
         const match = bgm.find((b) => b.id === key);
         if (match?.src) src = match.src;
       }
+    }
+
+    if (!src && this.isAudioUrlOrPath(key)) {
+      src = key;
     }
 
     if (!src) {
