@@ -104,6 +104,9 @@
   "maps": {
     "starter": {
       "src": "/assets/maps/starter.tmj"
+    },
+    "cabin": {
+      "src": "/assets/maps/cabin.tmj"
     }
   }
 }

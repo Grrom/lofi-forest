@@ -6,6 +6,9 @@ export interface GameEventPayloads {
   biomeChanged: { biome: BiomeId };
   teleported: { x: number; y: number };
   mapLoaded: { map: MapEmittersSource };
+  mapChanged: { mapId: string };
+  cabinDecorModeChanged: { active: boolean; selectedAssetId: string | null };
+  cabinLayoutChanged: { items: ReadonlyArray<{ assetId: string; gx: number; gy: number }> };
   pomoPhaseChanged: { phase: PomoBadge; endsAtMs: number | null };
   localEmote: { emote: EmoteId };
   localInput: Record<string, never>;

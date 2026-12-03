@@ -34,6 +34,8 @@ export class Camera {
   public zoomSetting: ZoomSetting = 'auto';
   public viewportW = 0;
   public viewportH = 0;
+  public worldWidthPx = WORLD_WIDTH_PX;
+  public worldHeightPx = WORLD_HEIGHT_PX;
   public target: { x: number; y: number; [key: string]: any } | null = null;
 
   constructor() {
@@ -44,6 +46,12 @@ export class Camera {
     this.viewportW = w;
     this.viewportH = h;
     this.recalculateZoom();
+    this.clamp();
+  }
+
+  public setWorldBounds(widthPx: number, heightPx: number): void {
+    if (widthPx > 0) this.worldWidthPx = widthPx;
+    if (heightPx > 0) this.worldHeightPx = heightPx;
     this.clamp();
   }
 
@@ -90,16 +98,16 @@ export class Camera {
     const viewW = this.viewportW / this.zoom;
     const viewH = this.viewportH / this.zoom;
 
-    if (viewW >= WORLD_WIDTH_PX) {
-      this.x = (WORLD_WIDTH_PX - viewW) / 2;
+    if (viewW >= this.worldWidthPx) {
+      this.x = (this.worldWidthPx - viewW) / 2;
     } else {
-      this.x = Math.max(0, Math.min(this.x, WORLD_WIDTH_PX - viewW));
+      this.x = Math.max(0, Math.min(this.x, this.worldWidthPx - viewW));
     }
 
-    if (viewH >= WORLD_HEIGHT_PX) {
-      this.y = (WORLD_HEIGHT_PX - viewH) / 2;
+    if (viewH >= this.worldHeightPx) {
+      this.y = (this.worldHeightPx - viewH) / 2;
     } else {
-      this.y = Math.max(0, Math.min(this.y, WORLD_HEIGHT_PX - viewH));
+      this.y = Math.max(0, Math.min(this.y, this.worldHeightPx - viewH));
     }
   }
 

@@ -10,5 +10,5 @@
     "rainFilterCutoff": 20000
   },
   "atmospherePreset": "forest",
-  "unlocks": []
+  "unlocks": ["flower", "log_seat"]
 }
