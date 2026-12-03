@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "tree_canopy",
+  "name": "Tree Canopy",
+  "category": "tree",
+  "gid": 10,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:tree_canopy"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32
+}

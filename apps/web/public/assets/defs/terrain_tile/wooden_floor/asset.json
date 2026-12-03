@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "wooden_floor",
+  "name": "Wooden Floor",
+  "category": "terrain_tile",
+  "gid": 6,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:wooden_floor"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32
+}

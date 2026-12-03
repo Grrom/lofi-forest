@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "grass_0",
+  "name": "Grass",
+  "category": "terrain_tile",
+  "gid": 1,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:grass_0"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32
+}

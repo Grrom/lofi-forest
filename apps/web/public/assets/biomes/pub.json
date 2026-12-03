@@ -1,0 +1,14 @@
+{
+  "id": "pub",
+  "name": "Cozy Pub",
+  "ambience": {
+    "forest": 0,
+    "campfire": 1,
+    "rain": 0.35,
+    "pub": 1,
+    "rainLowPass": true,
+    "rainFilterCutoff": 900
+  },
+  "atmospherePreset": "pub",
+  "unlocks": []
+}

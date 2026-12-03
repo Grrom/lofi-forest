@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "grass_1",
+  "name": "Meadow Grass",
+  "category": "terrain_tile",
+  "gid": 2,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:grass_1"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32
+}

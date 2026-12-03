@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "id": "log_seat",
+  "name": "Log Seat",
+  "category": "seat",
+  "gid": 11,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:log_seat"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 22,
+  "interaction": {
+    "sittable": true
+  }
+}

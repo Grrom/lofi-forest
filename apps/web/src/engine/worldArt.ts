@@ -1,4 +1,5 @@
 import { Sprite, type Container } from 'pixi.js';
+import type { AssetDef } from '@lofi/shared';
 import { GID } from './starterMapData';
 import type { ParsedTiledMap } from './tiled';
 import { art } from './art/artTextures';
@@ -81,6 +82,106 @@ export class WorldArt {
   private sides(layer: number[], x: number, y: number, test: (gid: number) => boolean): number {
     const n = (dx: number, dy: number) => test(this.at(layer, x + dx, y + dy));
     return (n(0, -1) ? SIDE.N : 0) | (n(1, 0) ? SIDE.E : 0) | (n(0, 1) ? SIDE.S : 0) | (n(-1, 0) ? SIDE.W : 0);
+  }
+
+  /**
+   * Draw tile (x, y) of `layer` from a catalog AssetDef when it uses a built-in
+   * procedural world generator, returning its sprite or null if unhandled.
+   */
+  tileFromDef(
+    layer: TileLayerName,
+    def: AssetDef,
+    x: number,
+    y: number,
+    into: Container
+  ): Sprite | null {
+    if (def.visual.kind !== 'procedural') return null;
+
+    const m = this.map;
+    const pick = (n: number, seed: number) => Math.floor(hash3(x, y, seed) * n);
+    const gen = def.visual.generator;
+
+    if (layer === 'ground') {
+      switch (gen) {
+        case 'proc:grass_0':
+          return this.place(art.grass(pick(GRASS_VARIANTS, 1)), x, y, into);
+        case 'proc:grass_1':
+          return this.place(art.grassFlowers(pick(GRASS_FLOWER_VARIANTS, 2)), x, y, into);
+        case 'proc:dirt_path': {
+          const sprite = this.place(art.dirt(pick(DIRT_VARIANTS, 3)), x, y, into);
+          const mask = this.sides(m.ground, x, y, isGrass);
+          if (mask) this.place(art.dirtFringe(mask, pick(2, 4)), x, y, this.overlay);
+          return sprite;
+        }
+        case 'proc:water_0':
+        case 'proc:water_1': {
+          const variant = pick(WATER_VARIANTS, 5);
+          const sprite = this.place(art.water(variant, this.currentWaterFrame), x, y, into);
+          this.waterSprites.push(sprite);
+          this.water.push({ sprite, variant });
+          const mask = this.sides(m.ground, x, y, (g) => g >= 0 && !isWater(g));
+          if (mask) {
+            const foam = this.place(art.shore(mask, this.currentWaterFrame), x, y, this.overlay);
+            this.shores.push({ sprite: foam, mask });
+          }
+          return sprite;
+        }
+        case 'proc:wooden_floor':
+          return this.place(art.floor(pick(FLOOR_VARIANTS, 6)), x, y, into);
+        case 'proc:pier_planks':
+          return this.place(art.pier(this.sides(m.ground, x, y, isWater)), x, y, into);
+        default:
+          return null;
+      }
+    }
+
+    if (layer === 'decor') {
+      if (gen === 'proc:rug') {
+        const rugGid = def.gid ?? GID.RUG;
+        return this.place(art.rug(this.sides(m.decor, x, y, (g) => g !== rugGid)), x, y, into);
+      }
+      if (gen === 'proc:flower') {
+        const kind = pick(FLOWER_KINDS, 7);
+        const phase = pick(SWAY_FRAMES_SMALL, 8);
+        const sprite = this.place(art.flower(kind, 0), x, y, into);
+        this.swayers.push({ sprite, kind: 'flower', variant: kind, phase, frame: 0 });
+        return sprite;
+      }
+      return null;
+    }
+
+    // entities: sort by baseY from the asset definition
+    let sprite: Sprite | null = null;
+    switch (gen) {
+      case 'proc:wall':
+        sprite = this.place(art.wall(pick(WALL_VARIANTS, 9)), x, y, into);
+        break;
+      case 'proc:door':
+        sprite = this.place(art.door(), x, y, into);
+        break;
+      case 'proc:log_seat':
+        sprite = this.place(art.logSeat(), x, y, into);
+        break;
+      case 'proc:stool':
+        sprite = this.place(art.stool(), x, y, into);
+        break;
+      case 'proc:bench':
+        sprite = this.place(art.bench(), x, y, into);
+        break;
+      case 'proc:campfire': {
+        sprite = this.place(art.campfire(0), x, y + 1 - def.size.h / m.tileHeight, into, false);
+        this.fires.push({ sprite, phase: pick(CAMPFIRE_FRAMES, 10), frame: 0 });
+        break;
+      }
+      default:
+        return null;
+    }
+
+    const lift = def.size.h - def.baseY;
+    const footY = (y + 1) * m.tileHeight - lift;
+    (sprite as any).footY = footY;
+    sprite.zIndex = Math.round(footY);
+    return sprite;
   }
 
   /**

@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "door",
+  "name": "Door",
+  "category": "prop",
+  "gid": 8,
+  "visual": {
+    "kind": "procedural",
+    "generator": "proc:door"
+  },
+  "size": {
+    "w": 32,
+    "h": 32
+  },
+  "baseY": 32
+}
