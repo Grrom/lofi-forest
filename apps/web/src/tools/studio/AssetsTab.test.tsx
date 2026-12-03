@@ -10,6 +10,7 @@ import { useCatalog, type HotChannelLike } from './useCatalog';
 import {
   ALLOWED_PALETTE_HEXES,
   encodeRgbaToPngBytes,
+  paintAssetPixel,
   parsePngDimensions,
 } from './assetFormModel';
 
@@ -226,6 +227,16 @@ describe('AssetsTab', () => {
     expect(typeof pngSave!.base64).toBe('string');
     const decodedBytes = new Uint8Array(Buffer.from(pngSave!.base64!, 'base64'));
     expect(parsePngDimensions(decodedBytes)).toEqual({ width: 32, height: 32 });
+    // Painted at (16, 16) with default paintZoom=8 -> pixel (2, 2) with #ffc45c
+    const expectedPaint = paintAssetPixel(
+      new Uint8ClampedArray(32 * 32 * 4),
+      32,
+      32,
+      2,
+      2,
+      ART_PALETTE.light.inner
+    );
+    expect(decodedBytes).toEqual(encodeRgbaToPngBytes(32, 32, expectedPaint.rgba));
 
     expect(jsonSave).toBeDefined();
     expect(jsonSave!.path).toBe('defs/prop/cozy_lantern/asset.json');
@@ -380,5 +391,131 @@ describe('AssetsTab', () => {
     expect(saved.emitter?.kind).toBe('loop');
     expect(saved.biomeUnlockId).toBe('forest');
     expect(saved.cabinPlaceable).toBe(true);
+  });
+
+  it('renaming an existing PNG asset posts the PNG to the new path before deleting the old one', async () => {
+    const existingPngAsset: AssetDef = {
+      schemaVersion: 1,
+      id: 'tea_pot',
+      name: 'Tea Pot',
+      category: 'decor',
+      visual: {
+        kind: 'png',
+        src: '/assets/defs/decor/tea_pot/tea_pot.png',
+        frameW: 16,
+        frameH: 16,
+      },
+      size: { w: 16, h: 16 },
+      baseY: 16,
+    };
+    const catalog = makeCatalog([existingPngAsset]);
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      if (input === '/assets/catalog.json') {
+        return { ok: true, status: 200, json: async () => catalog } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
+    });
+
+    render(<AssetsTabHarness fetchFn={fetchMock} />);
+    await waitFor(() => {
+      expect(screen.getByText('Tea Pot')).toBeDefined();
+    });
+    fireEvent.click(screen.getByText('Tea Pot'));
+
+    // Rename id without touching pixels -> PNG must still be written to new path before old PNG is deleted
+    fireEvent.change(screen.getByLabelText('ID'), { target: { value: 'tea_kettle' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Asset' }));
+
+    await waitFor(() => {
+      const mutationCalls = fetchMock.mock.calls.filter(
+        ([url]) => url === '/__studio/save' || url === '/__studio/delete'
+      );
+      expect(mutationCalls).toHaveLength(4);
+    });
+
+    const mutationLog = fetchMock.mock.calls
+      .filter(([url]) => url === '/__studio/save' || url === '/__studio/delete')
+      .map(([url, init]) => ({
+        url,
+        body: JSON.parse(String(init?.body)) as { path: string; base64?: string; text?: string },
+      }));
+
+    expect(mutationLog.map((m) => [m.url, m.body.path])).toEqual([
+      ['/__studio/save', 'defs/decor/tea_kettle/tea_kettle.png'],
+      ['/__studio/save', 'defs/decor/tea_kettle/asset.json'],
+      ['/__studio/delete', 'defs/decor/tea_pot/asset.json'],
+      ['/__studio/delete', 'defs/decor/tea_pot/tea_pot.png'],
+    ]);
+    expect(typeof mutationLog[0].body.base64).toBe('string');
+    const writtenPngBytes = new Uint8Array(Buffer.from(mutationLog[0].body.base64!, 'base64'));
+    expect(parsePngDimensions(writtenPngBytes)).toEqual({ width: 16, height: 16 });
+  });
+
+  it('blocks saving when a new draft, duplicate, or rename collides with an existing catalog ID', async () => {
+    const catalog = makeCatalog();
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      if (input === '/assets/catalog.json') {
+        return { ok: true, status: 200, json: async () => catalog } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
+    });
+
+    render(<AssetsTabHarness fetchFn={fetchMock} />);
+    await waitFor(() => {
+      expect(screen.getByText('Campfire')).toBeDefined();
+    });
+
+    // 1. New draft taking existing ID "campfire"
+    fireEvent.click(screen.getByRole('button', { name: '+ New Asset' }));
+    fireEvent.change(screen.getByLabelText('ID'), { target: { value: 'campfire' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Duplicate Fire' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Asset' }));
+
+    const newDraftAlert = await screen.findByRole('alert');
+    expect(newDraftAlert.textContent).toMatch(/already exists/i);
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/__studio/save')).toHaveLength(0);
+
+    // 2. Renaming existing asset "Campfire" to "grass_0"
+    fireEvent.click(screen.getByText('Campfire'));
+    fireEvent.change(screen.getByLabelText('ID'), { target: { value: 'grass_0' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Asset' }));
+
+    const renameAlert = await screen.findByRole('alert');
+    expect(renameAlert.textContent).toMatch(/already exists/i);
+    expect(fetchMock.mock.calls.filter(([url]) => url === '/__studio/save')).toHaveLength(0);
+
+    // 3. Recategorizing existing asset "Campfire" without changing its ID is allowed
+    fireEvent.change(screen.getByLabelText('ID'), { target: { value: 'campfire' } });
+    fireEvent.change(screen.getByLabelText('Category'), { target: { value: 'decor' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Asset' }));
+
+    await waitFor(() => {
+      expect(fetchMock.mock.calls.filter(([url]) => url === '/__studio/save')).toHaveLength(1);
+    });
+  });
+
+  it('surfaces a status warning when rename cleanup fails with a non-404 error', async () => {
+    const catalog = makeCatalog();
+    const fetchMock = vi.fn<typeof fetch>(async (input) => {
+      if (input === '/assets/catalog.json') {
+        return { ok: true, status: 200, json: async () => catalog } as Response;
+      }
+      if (input === '/__studio/delete') {
+        return { ok: false, status: 500, json: async () => ({ error: 'EACCES' }) } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
+    });
+
+    render(<AssetsTabHarness fetchFn={fetchMock} />);
+    await waitFor(() => {
+      expect(screen.getByText('Campfire')).toBeDefined();
+    });
+    fireEvent.click(screen.getByText('Campfire'));
+    fireEvent.change(screen.getByLabelText('ID'), { target: { value: 'campfire_v2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save Asset' }));
+
+    const status = await screen.findByRole('status');
+    expect(status.textContent).toMatch(/Cleanup warning/i);
+    expect(status.textContent).toMatch(/EACCES/);
   });
 });

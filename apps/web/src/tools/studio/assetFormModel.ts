@@ -285,6 +285,20 @@ export function validateAssetForm(form: AssetFormState): ValidationResult<AssetD
   return validateAssetDef(formToDef(form));
 }
 
+/**
+ * Check whether saving `id` would collide with an existing catalog asset.
+ * When editing an existing asset (`editingOriginalId` is set), keeping its own
+ * id is allowed even if its category changes.
+ */
+export function hasAssetIdConflict(
+  id: string,
+  existingIds: ReadonlySet<string>,
+  editingOriginalId: string | null
+): boolean {
+  if (!existingIds.has(id)) return false;
+  return editingOriginalId === null || id !== editingOriginalId;
+}
+
 /** Build a duplicated draft form with a unique slug id and cleared `gid`. */
 export function duplicateAssetForm(
   source: AssetDef,
@@ -622,7 +636,10 @@ export interface SaveAssetOptions {
  */
 export async function saveAssetToStudio(
   options: SaveAssetOptions
-): Promise<{ ok: true; savedPaths: string[]; def: AssetDef } | { ok: false; error: string }> {
+): Promise<
+  | { ok: true; savedPaths: string[]; def: AssetDef; warnings: string[] }
+  | { ok: false; error: string }
+> {
   const validated = validateAssetDef(options.def);
   if (!validated.ok) {
     return { ok: false, error: validated.error };
@@ -632,6 +649,7 @@ export async function saveAssetToStudio(
   const doFetch = options.fetchFn ?? fetch;
   const jsonPath = assetJsonRelPath(def.category, def.id);
   const savedPaths: string[] = [];
+  let wrotePngPath: string | null = null;
 
   if (def.visual.kind === 'png' && options.pngBase64) {
     const pngPath = assetPngRelPath(def.category, def.id, def.visual.src);
@@ -643,6 +661,7 @@ export async function saveAssetToStudio(
       return { ok: false, error: pngRes.error };
     }
     savedPaths.push(pngPath);
+    wrotePngPath = pngPath;
   }
 
   const jsonRes = await postStudioJson(doFetch, STUDIO_SAVE_ENDPOINT, {
@@ -654,22 +673,35 @@ export async function saveAssetToStudio(
   }
   savedPaths.push(jsonPath);
 
+  const warnings: string[] = [];
   if (options.originalDef) {
     const oldJsonPath = assetJsonRelPath(options.originalDef.category, options.originalDef.id);
     if (oldJsonPath !== jsonPath) {
-      await postStudioJson(doFetch, STUDIO_DELETE_ENDPOINT, { path: oldJsonPath });
-      if (options.originalDef.visual.kind === 'png') {
-        const oldPngPath = assetPngRelPath(
-          options.originalDef.category,
-          options.originalDef.id,
-          options.originalDef.visual.src
-        );
-        await postStudioJson(doFetch, STUDIO_DELETE_ENDPOINT, { path: oldPngPath });
+      const delJsonRes = await postStudioJson(doFetch, STUDIO_DELETE_ENDPOINT, {
+        path: oldJsonPath,
+      });
+      if (!delJsonRes.ok && delJsonRes.status !== 404) {
+        warnings.push(`Could not remove old definition ${oldJsonPath}: ${delJsonRes.error}`);
+      }
+    }
+    if (options.originalDef.visual.kind === 'png') {
+      const oldPngPath = assetPngRelPath(
+        options.originalDef.category,
+        options.originalDef.id,
+        options.originalDef.visual.src
+      );
+      if (wrotePngPath !== null && wrotePngPath !== oldPngPath) {
+        const delPngRes = await postStudioJson(doFetch, STUDIO_DELETE_ENDPOINT, {
+          path: oldPngPath,
+        });
+        if (!delPngRes.ok && delPngRes.status !== 404) {
+          warnings.push(`Could not remove old PNG ${oldPngPath}: ${delPngRes.error}`);
+        }
       }
     }
   }
 
-  return { ok: true, savedPaths, def };
+  return { ok: true, savedPaths, def, warnings };
 }
 
 /** Delete an asset's `asset.json` (and its PNG if `visual.kind === 'png'`) via `/__studio/delete`. */

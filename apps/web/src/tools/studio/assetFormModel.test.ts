@@ -16,6 +16,7 @@ import {
   encodeRgbaToPngBytes,
   formToDef,
   groupAssetsByCategory,
+  hasAssetIdConflict,
   isAllowedPaletteColor,
   paintAssetPixel,
   parsePngDimensions,
@@ -267,5 +268,82 @@ describe('assetFormModel', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(fetchMock.mock.calls[0][0]).toBe('/__studio/delete');
     expect(fetchMock.mock.calls[1][0]).toBe('/__studio/delete');
+  });
+
+  it('detects asset ID conflicts for new drafts and renames while allowing same-ID recategorization', () => {
+    const existing = new Set(['grass_0', 'campfire']);
+    expect(hasAssetIdConflict('campfire', existing, null)).toBe(true);
+    expect(hasAssetIdConflict('new_lamp', existing, null)).toBe(false);
+    expect(hasAssetIdConflict('grass_0', existing, 'campfire')).toBe(true);
+    expect(hasAssetIdConflict('campfire', existing, 'campfire')).toBe(false);
+  });
+
+  it('skips deleting the old PNG on rename if no new PNG was written, and surfaces cleanup warnings', async () => {
+    const oldPngDef: AssetDef = {
+      schemaVersion: 1,
+      id: 'tea_cup',
+      name: 'Tea Cup',
+      category: 'decor',
+      visual: {
+        kind: 'png',
+        src: '/assets/defs/decor/tea_cup/tea_cup.png',
+        frameW: 16,
+        frameH: 16,
+      },
+      baseY: 16,
+      size: { w: 16, h: 16 },
+    };
+    const renamedDef: AssetDef = {
+      ...oldPngDef,
+      id: 'tea_mug',
+      visual: {
+        kind: 'png',
+        src: '/assets/defs/decor/tea_mug/tea_mug.png',
+        frameW: 16,
+        frameH: 16,
+      },
+    };
+
+    // Case 1: without pngBase64, old PNG must NOT be deleted
+    const fetchNoPng = vi.fn<typeof fetch>().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    } as Response);
+    const noPngRes = await saveAssetToStudio({
+      def: renamedDef,
+      originalDef: oldPngDef,
+      pngBase64: null,
+      fetchFn: fetchNoPng,
+    });
+    expect(noPngRes.ok).toBe(true);
+    const deleteBodiesNoPng = fetchNoPng.mock.calls
+      .filter(([url]) => url === '/__studio/delete')
+      .map(([, init]) => (JSON.parse(String(init?.body)) as { path: string }).path);
+    expect(deleteBodiesNoPng).toEqual(['defs/decor/tea_cup/asset.json']);
+
+    // Case 2: 404 on cleanup is fine (no warning), 500 surfaces warning
+    const fetchCleanupErr = vi.fn<typeof fetch>(async (url, init) => {
+      if (url === '/__studio/delete') {
+        const body = JSON.parse(String(init?.body)) as { path: string };
+        if (body.path.endsWith('asset.json')) {
+          return { ok: false, status: 404, json: async () => ({ error: 'Not found' }) } as Response;
+        }
+        return { ok: false, status: 500, json: async () => ({ error: 'Disk locked' }) } as Response;
+      }
+      return { ok: true, status: 200, json: async () => ({ ok: true }) } as Response;
+    });
+    const warnRes = await saveAssetToStudio({
+      def: renamedDef,
+      originalDef: oldPngDef,
+      pngBase64: 'AQID',
+      fetchFn: fetchCleanupErr,
+    });
+    expect(warnRes.ok).toBe(true);
+    if (warnRes.ok) {
+      expect(warnRes.warnings).toHaveLength(1);
+      expect(warnRes.warnings[0]).toContain('defs/decor/tea_cup/tea_cup.png');
+      expect(warnRes.warnings[0]).toContain('Disk locked');
+    }
   });
 });

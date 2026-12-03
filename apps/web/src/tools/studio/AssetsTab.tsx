@@ -11,6 +11,7 @@ import {
   ASSET_PALETTE_SWATCHES,
   type AssetFormState,
   type PixelBuffer,
+  assetPngRelPath,
   bytesToBase64,
   createEmptyAssetForm,
   defaultPngSrc,
@@ -20,6 +21,7 @@ import {
   encodeRgbaToPngBase64,
   formToDef,
   groupAssetsByCategory,
+  hasAssetIdConflict,
   isAllowedPaletteColor,
   paintAssetPixel,
   parsePngDimensions,
@@ -335,11 +337,27 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
     }
 
     const def = validated.value;
+    const editingOriginalId = !isNewDraft && originalDef ? originalDef.id : null;
+    if (hasAssetIdConflict(def.id, existingIds, editingOriginalId)) {
+      setValidationError(`Asset id "${def.id}" already exists in the catalog.`);
+      return;
+    }
+
+    const originalPngPath =
+      !isNewDraft && originalDef?.visual.kind === 'png'
+        ? assetPngRelPath(originalDef.category, originalDef.id, originalDef.visual.src)
+        : null;
+    const nextPngPath =
+      def.visual.kind === 'png'
+        ? assetPngRelPath(def.category, def.id, def.visual.src)
+        : null;
+    const pngPathChanged = nextPngPath !== null && nextPngPath !== originalPngPath;
+
     let pngBase64: string | null = null;
     if (def.visual.kind === 'png') {
       if (importedPngBase64) {
         pngBase64 = importedPngBase64;
-      } else if (isNewDraft || pngDirty) {
+      } else if (isNewDraft || pngDirty || pngPathChanged) {
         pngBase64 = encodeRgbaToPngBase64(
           pixelBuffer.width,
           pixelBuffer.height,
@@ -366,7 +384,11 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
       setIsNewDraft(false);
       setPngDirty(false);
       setImportedPngBase64(null);
-      setStatusMessage(`Saved ${result.savedPaths.join(', ')}`);
+      setStatusMessage(
+        result.warnings.length > 0
+          ? `Saved ${result.savedPaths.join(', ')} (Cleanup warning: ${result.warnings.join('; ')})`
+          : `Saved ${result.savedPaths.join(', ')}`
+      );
       await refetch();
     } catch (err) {
       setValidationError(err instanceof Error ? err.message : String(err));
