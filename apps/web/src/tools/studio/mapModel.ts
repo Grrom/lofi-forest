@@ -9,6 +9,9 @@ import type {
 
 export type MapTileLayerId = 'ground' | 'decor' | 'entities' | 'canopy';
 
+/** Any tile layer in the document, including the non-visual collision layer. */
+export type MapAnyLayerId = MapTileLayerId | 'collision';
+
 export const MAP_TILE_LAYERS: readonly MapTileLayerId[] = [
   'ground',
   'decor',
@@ -150,7 +153,7 @@ export function createMap(options: CreateMapOptions = {}): MapDocument {
 /** Read a tile GID on `layer` at `(x, y)`, returning 0 when out of bounds. */
 export function getTile(
   doc: MapDocument,
-  layer: MapTileLayerId,
+  layer: MapAnyLayerId,
   x: number,
   y: number
 ): number {
@@ -161,7 +164,7 @@ export function getTile(
 /** Paint a tile `gid` onto `(layer, x, y)`. Returns `doc` unchanged if no-op or out of bounds. */
 export function paintTile(
   doc: MapDocument,
-  layer: MapTileLayerId,
+  layer: MapAnyLayerId,
   x: number,
   y: number,
   gid: number
@@ -188,7 +191,7 @@ export function paintTile(
 /** Erase the tile on `(layer, x, y)` by setting its GID to 0. */
 export function eraseTile(
   doc: MapDocument,
-  layer: MapTileLayerId,
+  layer: MapAnyLayerId,
   x: number,
   y: number
 ): MapDocument {
