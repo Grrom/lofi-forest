@@ -14,7 +14,17 @@ export interface VolumePrefs {
   rain: number;
   campfire: number;
   ambience: number;
+  chatter: number;
 }
+
+const VOLUME_KEYS: (keyof VolumePrefs)[] = [
+  'master',
+  'music',
+  'rain',
+  'campfire',
+  'ambience',
+  'chatter',
+];
 
 export type PomoPreset = '25/5' | '50/10' | 'custom';
 
@@ -68,6 +78,7 @@ export const DEFAULT_PREFERENCES: StoragePrefs = deepFreeze({
     rain: 0.5,
     campfire: 0.5,
     ambience: 0.5,
+    chatter: 0.5,
   },
   pomo: {
     preset: '25/5',
@@ -252,14 +263,7 @@ export class StorageManager {
         hasWrongType = true;
       } else {
         const v = p.volumes as Record<string, unknown>;
-        const volKeys: (keyof VolumePrefs)[] = [
-          'master',
-          'music',
-          'rain',
-          'campfire',
-          'ambience',
-        ];
-        for (const key of volKeys) {
+        for (const key of VOLUME_KEYS) {
           if (v[key] !== undefined) {
             if (typeof v[key] === 'number' && Number.isFinite(v[key])) {
               volumes[key] = Math.max(0, Math.min(1, v[key] as number));
@@ -397,28 +401,14 @@ export class StorageManager {
       }
     }
 
-    const volumes: VolumePrefs = {
-      master:
-        volumesPatch?.master !== undefined
-          ? clampVolume(volumesPatch.master, current.volumes.master)
-          : current.volumes.master,
-      music:
-        volumesPatch?.music !== undefined
-          ? clampVolume(volumesPatch.music, current.volumes.music)
-          : current.volumes.music,
-      rain:
-        volumesPatch?.rain !== undefined
-          ? clampVolume(volumesPatch.rain, current.volumes.rain)
-          : current.volumes.rain,
-      campfire:
-        volumesPatch?.campfire !== undefined
-          ? clampVolume(volumesPatch.campfire, current.volumes.campfire)
-          : current.volumes.campfire,
-      ambience:
-        volumesPatch?.ambience !== undefined
-          ? clampVolume(volumesPatch.ambience, current.volumes.ambience)
-          : current.volumes.ambience,
-    };
+    const volumes: VolumePrefs = { ...current.volumes };
+    if (volumesPatch) {
+      for (const key of VOLUME_KEYS) {
+        if (volumesPatch[key] !== undefined) {
+          volumes[key] = clampVolume(volumesPatch[key], current.volumes[key]);
+        }
+      }
+    }
 
     const pomo: PomoPrefs = {
       preset:

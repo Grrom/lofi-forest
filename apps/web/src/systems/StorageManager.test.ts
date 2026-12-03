@@ -26,6 +26,7 @@ const DOCUMENTED_DEFAULTS = {
     rain: 0.5,
     campfire: 0.5,
     ambience: 0.5,
+    chatter: 0.5,
   },
   pomo: {
     preset: '25/5' as const,
@@ -63,6 +64,7 @@ describe('StorageManager', () => {
         rain: 0.5,
         campfire: 0.5,
         ambience: 0.5,
+        chatter: 0.5,
       },
       pomo: {
         preset: '25/5',
@@ -187,6 +189,7 @@ describe('StorageManager', () => {
       expect(prefs.volumes.music).toBe(DOCUMENTED_DEFAULTS.volumes.music);
       expect(prefs.volumes.campfire).toBe(DOCUMENTED_DEFAULTS.volumes.campfire);
       expect(prefs.volumes.ambience).toBe(DOCUMENTED_DEFAULTS.volumes.ambience);
+      expect(prefs.volumes.chatter).toBe(DOCUMENTED_DEFAULTS.volumes.chatter);
     });
 
     it('drops unknown keys on load and sanitizes profile name', () => {
@@ -349,6 +352,64 @@ describe('StorageManager', () => {
       const prefs = get();
       expect(prefs.zoom).toBe('auto');
       expect(localStorage.getItem('lofi_zoom')).toBeNull();
+    });
+
+    // Acceptance criterion:
+    // Default prefs include `chatter: 0.5`; stored prefs without `chatter` load with the default.
+    it('default prefs include chatter: 0.5 and stored prefs without chatter load with the default', () => {
+      expect(get().volumes.chatter).toBe(0.5);
+
+      resetStorageManager();
+      localStorage.setItem(
+        STORAGE_KEY,
+        JSON.stringify({
+          volumes: {
+            master: 0.7,
+            music: 0.4,
+            rain: 0.3,
+            campfire: 0.2,
+            ambience: 0.1,
+          },
+        })
+      );
+
+      const loaded = get();
+      expect(loaded.volumes).toEqual({
+        master: 0.7,
+        music: 0.4,
+        rain: 0.3,
+        campfire: 0.2,
+        ambience: 0.1,
+        chatter: 0.5,
+      });
+    });
+
+    // Acceptance criterion:
+    // Out-of-range or wrong-type `chatter` is clamped or defaulted like other channels.
+    it('out-of-range or wrong-type chatter is clamped or defaulted like other channels', () => {
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { chatter: 3 } }));
+      expect(get().volumes.chatter).toBe(1);
+
+      resetStorageManager();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { chatter: -0.4 } }));
+      expect(get().volumes.chatter).toBe(0);
+
+      resetStorageManager();
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { chatter: 'loud' } }));
+      expect(get().volumes.chatter).toBe(0.5);
+      expect(warnSpy).toHaveBeenCalledTimes(1);
+
+      update({ volumes: { chatter: 1.5 } });
+      expect(get().volumes.chatter).toBe(1);
+
+      update({ volumes: { chatter: -1 } });
+      expect(get().volumes.chatter).toBe(0);
+
+      update({ volumes: { chatter: 0.35 } });
+      update({ volumes: { chatter: 'invalid' as unknown as number } });
+      expect(get().volumes.chatter).toBe(0.35);
     });
   });
 });
