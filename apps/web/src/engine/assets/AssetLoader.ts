@@ -32,6 +32,8 @@ export class AssetLoader {
   private audioCache = new Map<string, AudioBuffer>();
   private failedAudioKeys = new Set<string>();
   private warnedKeys = new Set<string>();
+  private bustSeq = 0;
+  private bustTokens = new Map<string, number>();
 
   constructor() {
     registerProceduralGenerators(this);
@@ -49,27 +51,30 @@ export class AssetLoader {
     this.audioCache.clear();
     this.failedAudioKeys.clear();
     this.warnedKeys.clear();
+    this.bustTokens.clear();
     this.manifest = null;
     this.setCatalog(null);
   }
 
   public invalidate(ids: Iterable<string>): void {
     for (const id of ids) {
-      this.textureCache.delete(id);
-      if (id.startsWith('hat_')) {
-        this.textureCache.delete(id.slice(4));
-      } else {
-        this.textureCache.delete(`hat_${id}`);
+      const def = this.assetById.get(id);
+      if (def?.visual.kind === 'png' && typeof Assets.unload === 'function') {
+        void Promise.resolve(Assets.unload(def.visual.src)).catch(() => {});
       }
-      if (id.startsWith('emote_')) {
-        this.textureCache.delete(id.slice(6));
-      } else {
-        this.textureCache.delete(`emote_${id}`);
-      }
-      if (id.startsWith('tile_')) {
-        this.textureCache.delete(id.slice(5));
-      } else {
-        this.textureCache.delete(`tile_${id}`);
+
+      const keys = [id];
+      keys.push(id.startsWith('hat_') ? id.slice(4) : `hat_${id}`);
+      keys.push(id.startsWith('emote_') ? id.slice(6) : `emote_${id}`);
+      keys.push(id.startsWith('tile_') ? id.slice(5) : `tile_${id}`);
+
+      const token = ++this.bustSeq;
+      for (const key of keys) {
+        this.textureCache.delete(key);
+        this.audioCache.delete(key);
+        this.failedAudioKeys.delete(key);
+        this.warnedKeys.delete(key);
+        this.bustTokens.set(key, token);
       }
     }
   }
@@ -150,6 +155,38 @@ export class AssetLoader {
     }
   }
 
+  /**
+   * Re-fetches and validates catalog.json for dev hot-reload.
+   * On network error or malformed catalog, logs a warning and keeps the current catalog in place.
+   */
+  public async reloadCatalog(url = '/assets/catalog.json'): Promise<CatalogIndex | null> {
+    const bustUrl = `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}`;
+    try {
+      const res = await fetch(bustUrl, { cache: 'no-store' });
+      if (!res.ok) {
+        console.warn(
+          `[AssetLoader] Failed to reload catalog from "${url}" (HTTP ${res.status}); keeping existing catalog.`
+        );
+        return null;
+      }
+      const raw: unknown = await res.json();
+      const validated = validateCatalogIndex(raw);
+      if (!validated.ok) {
+        console.warn(
+          `[AssetLoader] Malformed catalog at "${url}": ${validated.error}; keeping existing catalog.`
+        );
+        return null;
+      }
+      this.setCatalog(validated.value);
+      return validated.value;
+    } catch (err) {
+      console.warn(
+        `[AssetLoader] Error reloading catalog from "${url}": ${err}; keeping existing catalog.`
+      );
+      return null;
+    }
+  }
+
   public setManifest(manifest: AssetManifest | null): void {
     this.manifest = manifest;
   }
@@ -189,8 +226,13 @@ export class AssetLoader {
     fallback: () => Texture,
     label: string
   ): Promise<Texture> {
+    const bustToken = this.bustTokens.get(cacheKey);
+    const requestSrc =
+      bustToken !== undefined
+        ? `${src}${src.includes('?') ? '&' : '?'}v=${bustToken}`
+        : src;
     try {
-      const res = await fetch(src);
+      const res = await fetch(requestSrc);
       if (!res.ok) {
         this.warnOnce(
           cacheKey,
@@ -202,7 +244,7 @@ export class AssetLoader {
       }
 
       try {
-        const loadedTexture = await Assets.load<Texture>(src);
+        const loadedTexture = await Assets.load<Texture>(requestSrc);
         if (loadedTexture) {
           this.textureCache.set(cacheKey, loadedTexture);
           return loadedTexture;

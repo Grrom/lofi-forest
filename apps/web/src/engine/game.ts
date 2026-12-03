@@ -6,10 +6,12 @@ import { Camera, devicePixelRatioNow } from './camera';
 import {
   parseTiledMap,
   renderTiledMap,
+  validateTiledMapJson,
   type ParsedTiledMap,
   type TiledMapJson,
   type TiledMapRenderer,
 } from './tiled';
+import { isTileSolid } from '../systems/collision';
 import { Atmosphere } from './atmosphere';
 import { gameEvents } from './events';
 import { LocalPlayer, isInputFocused } from '../entities/LocalPlayer';
@@ -435,29 +437,7 @@ export class GameEngine {
     this.camera?.setWorldBounds(parsed.width * tw, parsed.height * th);
 
     if (this.layers) {
-      this.cabinPropSprites = [];
-      this.cabinGridOverlay = undefined;
-
-      this.layers.groundLayer.removeChildren();
-      this.layers.groundDecorLayer.removeChildren();
-      this.layers.entityLayer.removeChildren();
-      this.layers.canopyLayer.removeChildren();
-      this.layers.atmosphereLayer.removeChildren();
-
-      this.mapRenderer = renderTiledMap(parsed, this.layers, assetLoader);
-      this.atmosphere = new Atmosphere(this.layers.atmosphereLayer, parsed.campfires);
-      this.atmosphere.setBiome(this.currentBiome);
-
-      if (this.player?.container) {
-        this.layers.entityLayer.addChild(this.player.container);
-      }
-      if (this.netSync?.remotePlayers) {
-        for (const rp of this.netSync.remotePlayers.values()) {
-          if (!rp.destroyed) {
-            this.layers.entityLayer.addChild(rp);
-          }
-        }
-      }
+      this.rebuildLayersForMap(parsed);
     }
 
     this.fastTravelSystem?.setMap(parsed);
@@ -473,6 +453,9 @@ export class GameEngine {
       };
       if (options?.repositionPlayer) {
         this.player.placeAtMapEntry(options.targetDoorId);
+      } else {
+        this.player.currentPath = [];
+        this.player.checkBiomeChange();
       }
     }
 
@@ -494,6 +477,136 @@ export class GameEngine {
 
     gameEvents.emit('mapChanged', { mapId });
     return parsed;
+  }
+
+  private rebuildLayersForMap(parsed: ParsedTiledMap): void {
+    if (!this.layers) return;
+
+    this.cabinPropSprites = [];
+    this.cabinGridOverlay = undefined;
+
+    this.layers.groundLayer.removeChildren();
+    this.layers.groundDecorLayer.removeChildren();
+    this.layers.entityLayer.removeChildren();
+    this.layers.canopyLayer.removeChildren();
+    this.layers.atmosphereLayer.removeChildren();
+
+    this.mapRenderer = renderTiledMap(parsed, this.layers, assetLoader);
+    this.atmosphere = new Atmosphere(this.layers.atmosphereLayer, parsed.campfires);
+    this.atmosphere.setBiome(this.currentBiome);
+
+    if (this.player?.container) {
+      this.layers.entityLayer.addChild(this.player.container);
+    }
+    if (this.netSync?.remotePlayers) {
+      for (const rp of this.netSync.remotePlayers.values()) {
+        if (!rp.destroyed) {
+          this.layers.entityLayer.addChild(rp);
+        }
+      }
+    }
+  }
+
+  /**
+   * Rebuilds the map renderer (and cabin props if active) in place using the
+   * current parsedMap and refreshed AssetLoader textures/metadata.
+   * Preserves local player position, transport, and NetSync session.
+   */
+  public rebuildMapRenderer(): void {
+    if (!this.parsedMap || !this.layers) return;
+    this.rebuildLayersForMap(this.parsedMap);
+    if (this.currentMapId === 'cabin') {
+      this.renderCabinProps();
+      this.renderCabinGridOverlay();
+    }
+  }
+
+  /**
+   * Refreshes registered biome definitions, atmosphere, and audio mix from the
+   * current catalog.
+   */
+  public refreshBiomes(): void {
+    setBiomeDefs(assetLoader.getCatalog()?.biomes ?? null);
+    this.atmosphere?.setBiome(this.currentBiome);
+    audioEngine.setBiome(this.currentBiome);
+  }
+
+  /**
+   * Hot-reloads the current map from a map id (re-fetched with cache busting) or
+   * raw JSON payload. Keeps the local player's tile if walkable in the new map,
+   * otherwise moves the player to spawn. Leaves the current map intact and logs
+   * a warning if the incoming payload is malformed or fails to load.
+   * Never drops the transport or session.
+   */
+  public async hotReloadMap(mapIdOrPayload: string | unknown): Promise<boolean> {
+    let raw: unknown;
+
+    if (typeof mapIdOrPayload === 'string') {
+      if (mapIdOrPayload !== this.currentMapId) {
+        return false;
+      }
+      const manifest = assetLoader.getManifest();
+      const mapSrc = manifest?.maps?.[mapIdOrPayload]?.src ?? `/assets/maps/${mapIdOrPayload}.tmj`;
+      const bustUrl = `${mapSrc}${mapSrc.includes('?') ? '&' : '?'}t=${Date.now()}`;
+      try {
+        const res = await fetch(bustUrl, { cache: 'no-store' });
+        if (!res.ok) {
+          console.warn(
+            `[GameEngine] Hot-reload failed to fetch map "${mapIdOrPayload}" from "${mapSrc}" (HTTP ${res.status}); keeping existing map.`
+          );
+          return false;
+        }
+        raw = await res.json();
+      } catch (err) {
+        console.warn(
+          `[GameEngine] Hot-reload failed to read map "${mapIdOrPayload}" from "${mapSrc}":`,
+          err
+        );
+        return false;
+      }
+    } else {
+      raw = mapIdOrPayload;
+    }
+
+    const validated = validateTiledMapJson(raw);
+    if (!validated.ok) {
+      console.warn(
+        `[GameEngine] Malformed map payload for "${this.currentMapId}": ${validated.error}; keeping existing map.`
+      );
+      return false;
+    }
+
+    let parsed: ParsedTiledMap;
+    try {
+      parsed = parseTiledMap(validated.value);
+    } catch (err) {
+      console.warn(
+        `[GameEngine] Failed to parse hot-reloaded map "${this.currentMapId}":`,
+        err
+      );
+      return false;
+    }
+
+    let moveToSpawn = false;
+    if (this.player) {
+      const oldTw = this.parsedMap?.tileWidth || TILE_SIZE;
+      const oldTh = this.parsedMap?.tileHeight || TILE_SIZE;
+      const playerTileX = Math.floor(this.player.x / oldTw);
+      const playerTileY = Math.floor(this.player.y / oldTh);
+      const newCollisionMap = {
+        width: parsed.width,
+        height: parsed.height,
+        tileWidth: parsed.tileWidth || TILE_SIZE,
+        tileHeight: parsed.tileHeight || TILE_SIZE,
+        collision: parsed.collision,
+      };
+      moveToSpawn = isTileSolid(newCollisionMap, playerTileX, playerTileY);
+    }
+
+    this.applyParsedMap(parsed, this.currentMapId, {
+      repositionPlayer: moveToSpawn,
+    });
+    return true;
   }
 
   public setDecoratingMode(enabled: boolean): boolean {

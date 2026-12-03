@@ -31,8 +31,8 @@ jobs:
       - run: pnpm build
       - name: Verify production bundle excludes dev studio and hot-reload hooks
         run: |
-          if grep -rnE '__studio|lofi:content' apps/web/dist; then
-            echo "ERROR: Found dev-only __studio or lofi:content strings in apps/web/dist"
+          if grep -rnE '__studio|lofi:content|hotContent' apps/web/dist; then
+            echo "ERROR: Found dev-only __studio, lofi:content, or hotContent strings in apps/web/dist"
             exit 1
           fi
 
