@@ -16,7 +16,7 @@ import { LocalPlayer, isInputFocused } from '../entities/LocalPlayer';
 import { updateEmoteBubbles } from '../entities/EmoteBubble';
 import { FastTravelSystem, defaultFastTravelSystem } from '../systems/FastTravelSystem';
 import { updateActiveBursts, clearActiveBursts } from './particles';
-import type { AssetManifest, BiomeId, EmoteId, PomoBadge } from '@lofi/shared';
+import type { BiomeId, EmoteId, PomoBadge } from '@lofi/shared';
 import { ART_PALETTE, TILE_SIZE, parseSpectatorParams, type SpectatorParams } from '@lofi/shared';
 import { pomodoroController } from '../systems/PomodoroController';
 import { createTransport } from '../net/createTransport';
@@ -371,12 +371,15 @@ export class GameEngine {
     // 1. Ensure nearest neighbor scaleMode
     setupPixi();
 
-    // 2. Load catalog & manifest
-    const [, manifest] = await Promise.all([
-      assetLoader.loadCatalog().catch(() => null),
+    // 2. Load manifest and catalog
+    const [manifest] = await Promise.all([
       assetLoader.loadManifest().catch((err) => {
         console.warn('Initial manifest load failed, using fallbacks:', err);
-        return null as AssetManifest | null;
+        return null;
+      }),
+      assetLoader.loadCatalog().catch((err) => {
+        console.warn('Initial catalog load failed, using fallbacks:', err);
+        return null;
       }),
     ]);
 
