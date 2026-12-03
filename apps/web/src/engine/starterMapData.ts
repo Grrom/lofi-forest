@@ -371,36 +371,36 @@ export function generateStarterMap(): TiledMapJson {
       ],
     },
 
-    // 4. Zone triggers
+    // 4. Biome triggers
     {
       id: 30,
-      name: 'zone_trigger_lake',
-      type: 'zone_trigger',
+      name: 'biome_trigger_lake',
+      type: 'biome_trigger',
       x: 0,
       y: 0,
       width: 28 * TILE_SIZE,
       height: 64 * TILE_SIZE,
-      properties: [{ name: 'zone', type: 'string', value: 'lake' }],
+      properties: [{ name: 'biome', type: 'string', value: 'lake' }],
     },
     {
       id: 31,
-      name: 'zone_trigger_forest',
-      type: 'zone_trigger',
+      name: 'biome_trigger_forest',
+      type: 'biome_trigger',
       x: 28 * TILE_SIZE,
       y: 0,
       width: 72 * TILE_SIZE,
       height: 64 * TILE_SIZE,
-      properties: [{ name: 'zone', type: 'string', value: 'forest' }],
+      properties: [{ name: 'biome', type: 'string', value: 'forest' }],
     },
     {
       id: 32,
-      name: 'zone_trigger_pub',
-      type: 'zone_trigger',
+      name: 'biome_trigger_pub',
+      type: 'biome_trigger',
       x: 100 * TILE_SIZE,
       y: 0,
       width: 28 * TILE_SIZE,
       height: 64 * TILE_SIZE,
-      properties: [{ name: 'zone', type: 'string', value: 'pub' }],
+      properties: [{ name: 'biome', type: 'string', value: 'pub' }],
     },
 
     // 5. Campfires
@@ -451,7 +451,7 @@ export function generateStarterMap(): TiledMapJson {
       ],
     },
 
-    // 7. Camera focus (at least one per zone)
+    // 7. Camera focus (at least one per biome)
     {
       id: 60,
       name: 'camera_focus_forest',
@@ -460,7 +460,7 @@ export function generateStarterMap(): TiledMapJson {
       y: 32 * TILE_SIZE,
       width: TILE_SIZE,
       height: TILE_SIZE,
-      properties: [{ name: 'zone', type: 'string', value: 'forest' }],
+      properties: [{ name: 'biome', type: 'string', value: 'forest' }],
     },
     {
       id: 61,
@@ -470,7 +470,7 @@ export function generateStarterMap(): TiledMapJson {
       y: 32 * TILE_SIZE,
       width: TILE_SIZE,
       height: TILE_SIZE,
-      properties: [{ name: 'zone', type: 'string', value: 'lake' }],
+      properties: [{ name: 'biome', type: 'string', value: 'lake' }],
     },
     {
       id: 62,
@@ -480,7 +480,7 @@ export function generateStarterMap(): TiledMapJson {
       y: 17 * TILE_SIZE,
       width: TILE_SIZE,
       height: TILE_SIZE,
-      properties: [{ name: 'zone', type: 'string', value: 'pub' }],
+      properties: [{ name: 'biome', type: 'string', value: 'pub' }],
     },
   ];
 

@@ -7,7 +7,9 @@ import {
   EMOTE_HOLD_MS,
   EMOTE_IDS,
   INTERP_DELAY_MS,
+  isBiomeId,
   isValidRoomCode,
+  type BiomeId,
   MAP_HEIGHT_TILES,
   MAP_WIDTH_TILES,
   MAX_FRAME_BYTES,
@@ -34,7 +36,7 @@ describe('Issue #2 Acceptance Criteria', () => {
   // - a string over 512 UTF-8 bytes
   // - invalid JSON
   // - unknown `t`
-  // - an invalid enum value (zone, facing, action, pomo, emote)
+  // - an invalid enum value (biome, facing, action, pomo, emote)
   // - `NaN`, `Infinity` or a non-number coordinate
   // - a raw name over 64 chars
   // - missing fields
@@ -67,7 +69,7 @@ describe('Issue #2 Acceptance Criteria', () => {
       const missingT = JSON.stringify({
         x: 10,
         y: 20,
-        zone: 'forest',
+        biome: 'forest',
         facing: 'down',
         action: 'idle',
         pomo: 'none',
@@ -75,20 +77,23 @@ describe('Issue #2 Acceptance Criteria', () => {
       expect(parseClientMessage(missingT)).toBeNull();
     });
 
-    it('returns null for an invalid enum value (zone, facing, action, pomo, emote)', () => {
+    it('returns null for an invalid enum value (biome, facing, action, pomo, emote)', () => {
       const validState = {
         t: 'state',
         x: 100,
         y: 200,
-        zone: 'forest',
+        biome: 'forest',
         facing: 'down',
         action: 'idle',
         pomo: 'none',
       };
 
-      // Invalid zone
+      // Invalid biome
       expect(
-        parseClientMessage(JSON.stringify({ ...validState, zone: 'desert' }))
+        parseClientMessage(JSON.stringify({ ...validState, biome: 'Cafe!' }))
+      ).toBeNull();
+      expect(
+        parseClientMessage(JSON.stringify({ ...validState, biome: 123 }))
       ).toBeNull();
 
       // Invalid facing
@@ -115,7 +120,7 @@ describe('Issue #2 Acceptance Criteria', () => {
     });
 
     it('accepts the four diagonal facings', () => {
-      const state = { t: 'state', x: 10, y: 20, zone: 'forest', action: 'walk', pomo: 'none' };
+      const state = { t: 'state', x: 10, y: 20, biome: 'forest', action: 'walk', pomo: 'none' };
       for (const facing of ['up-left', 'up-right', 'down-left', 'down-right']) {
         const msg = parseClientMessage(JSON.stringify({ ...state, facing }));
         expect(msg).not.toBeNull();
@@ -126,7 +131,7 @@ describe('Issue #2 Acceptance Criteria', () => {
     it('returns null for NaN, Infinity or a non-number coordinate', () => {
       const baseState = {
         t: 'state',
-        zone: 'forest',
+        biome: 'forest',
         facing: 'down',
         action: 'idle',
         pomo: 'none',
@@ -149,29 +154,29 @@ describe('Issue #2 Acceptance Criteria', () => {
       expect(JSON.parse('-1e999')).toBe(-Infinity);
       expect(
         parseClientMessage(
-          '{"t":"state","x":1e999,"y":100,"zone":"forest","facing":"down","action":"idle","pomo":"none"}'
+          '{"t":"state","x":1e999,"y":100,"biome":"forest","facing":"down","action":"idle","pomo":"none"}'
         )
       ).toBeNull();
       expect(
         parseClientMessage(
-          '{"t":"state","x":100,"y":-1e999,"zone":"forest","facing":"down","action":"idle","pomo":"none"}'
+          '{"t":"state","x":100,"y":-1e999,"biome":"forest","facing":"down","action":"idle","pomo":"none"}'
         )
       ).toBeNull();
 
       // Literal NaN and Infinity in JSON strings are invalid JSON syntax and also rejected
       expect(
         parseClientMessage(
-          '{"t":"state","x":NaN,"y":100,"zone":"forest","facing":"down","action":"idle","pomo":"none"}'
+          '{"t":"state","x":NaN,"y":100,"biome":"forest","facing":"down","action":"idle","pomo":"none"}'
         )
       ).toBeNull();
       expect(
         parseClientMessage(
-          '{"t":"state","x":Infinity,"y":100,"zone":"forest","facing":"down","action":"idle","pomo":"none"}'
+          '{"t":"state","x":Infinity,"y":100,"biome":"forest","facing":"down","action":"idle","pomo":"none"}'
         )
       ).toBeNull();
       expect(
         parseClientMessage(
-          '{"t":"state","x":100,"y":-Infinity,"zone":"forest","facing":"down","action":"idle","pomo":"none"}'
+          '{"t":"state","x":100,"y":-Infinity,"biome":"forest","facing":"down","action":"idle","pomo":"none"}'
         )
       ).toBeNull();
     });
@@ -223,7 +228,7 @@ describe('Issue #2 Acceptance Criteria', () => {
             t: 'state',
             x: 10,
             y: 20,
-            zone: 'lake',
+            biome: 'lake',
             facing: 'up',
             action: 'walk',
             // missing pomo
@@ -243,7 +248,7 @@ describe('Issue #2 Acceptance Criteria', () => {
       t: 'state',
       x: 123.456,
       y: 789.012,
-      zone: 'lake',
+      biome: 'lake',
       facing: 'left',
       action: 'sit',
       pomo: 'focus',
@@ -254,7 +259,7 @@ describe('Issue #2 Acceptance Criteria', () => {
       t: 'state',
       x: 123.456,
       y: 789.012,
-      zone: 'lake',
+      biome: 'lake',
       facing: 'left',
       action: 'sit',
       pomo: 'focus',
@@ -341,7 +346,7 @@ describe('Additional protocol and P2P validator tests', () => {
       name: 'Alice',
       x: 50,
       y: 60,
-      zone: 'pub' as const,
+      biome: 'pub' as BiomeId,
       facing: 'right' as const,
       action: 'celebrate' as const,
       outfit: sampleOutfit,
@@ -396,7 +401,7 @@ describe('Additional protocol and P2P validator tests', () => {
       parseServerMessage(
         JSON.stringify({
           t: 'snap',
-          players: [{ ...player1, zone: 'invalid' }],
+          players: [{ ...player1, biome: 'Cafe!' }],
           left: [],
         })
       )
@@ -408,7 +413,7 @@ describe('Additional protocol and P2P validator tests', () => {
       name: 'Bob',
       x: 100,
       y: 200,
-      zone: 'forest',
+      biome: 'forest',
       facing: 'left',
       action: 'vibe',
       outfit: sampleOutfit,
@@ -421,8 +426,51 @@ describe('Additional protocol and P2P validator tests', () => {
     // invalid cases
     expect(validateP2PPlayer(null)).toBeNull();
     expect(validateP2PPlayer({ ...validPlayer, x: NaN })).toBeNull();
-    expect(validateP2PPlayer({ ...validPlayer, zone: 'space' })).toBeNull();
+    expect(validateP2PPlayer({ ...validPlayer, biome: 'Cafe!' })).toBeNull();
+    expect(validateP2PPlayer({ ...validPlayer, biome: 42 })).toBeNull();
     expect(validateP2PPlayer({ ...validPlayer, outfit: null })).toBeNull();
+  });
+
+  // Acceptance criterion:
+  // A protocol message with biome `forest` is accepted; `Cafe!` (invalid slug) and non-strings are rejected; a new valid slug such as `snowy_peak` is accepted.
+  it('accepts valid biome slugs (forest, snowy_peak) and rejects invalid slugs (Cafe!) and non-strings', () => {
+    expect(isBiomeId('forest')).toBe(true);
+    expect(isBiomeId('snowy_peak')).toBe(true);
+    expect(isBiomeId('a')).toBe(true);
+    expect(isBiomeId('a'.repeat(32))).toBe(true);
+
+    expect(isBiomeId('Cafe!')).toBe(false);
+    expect(isBiomeId('')).toBe(false);
+    expect(isBiomeId('1forest')).toBe(false);
+    expect(isBiomeId('a'.repeat(33))).toBe(false);
+    expect(isBiomeId(null)).toBe(false);
+    expect(isBiomeId(123)).toBe(false);
+    expect(isBiomeId(undefined)).toBe(false);
+
+    const baseState = {
+      t: 'state',
+      x: 100,
+      y: 200,
+      facing: 'down',
+      action: 'idle',
+      pomo: 'none',
+    };
+
+    expect(
+      parseClientMessage(JSON.stringify({ ...baseState, biome: 'forest' }))
+    ).toEqual({ ...baseState, biome: 'forest' });
+    expect(
+      parseClientMessage(JSON.stringify({ ...baseState, biome: 'snowy_peak' }))
+    ).toEqual({ ...baseState, biome: 'snowy_peak' });
+    expect(
+      parseClientMessage(JSON.stringify({ ...baseState, biome: 'Cafe!' }))
+    ).toBeNull();
+    expect(
+      parseClientMessage(JSON.stringify({ ...baseState, biome: 42 }))
+    ).toBeNull();
+    expect(
+      parseClientMessage(JSON.stringify({ ...baseState, biome: null }))
+    ).toBeNull();
   });
 
   it('validates P2P emote messages', () => {

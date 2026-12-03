@@ -1,4 +1,4 @@
-import type { ZoneId } from '@lofi/shared';
+import type { BiomeId } from '@lofi/shared';
 
 export type AmbientChannel = 'forest' | 'campfire' | 'rain' | 'pub';
 
@@ -11,7 +11,7 @@ export interface ZoneMixResult {
   rainFilterCutoff: number;
 }
 
-export const ZONE_MIX_TABLE: Record<ZoneId, ZoneMixResult> = {
+export const ZONE_MIX_TABLE: Record<BiomeId, ZoneMixResult> = {
   forest: {
     forest: 1,
     campfire: 0.6,
@@ -38,12 +38,17 @@ export const ZONE_MIX_TABLE: Record<ZoneId, ZoneMixResult> = {
   },
 };
 
+export const DEFAULT_ZONE_MIX: ZoneMixResult = ZONE_MIX_TABLE.forest;
+
 /**
- * Pure zoneMix(zone) returns the mix gains and rain low-pass state for a given zone:
+ * Pure zoneMix(biome) returns the mix gains and rain low-pass state for a given biome:
  * - forest: forest 1, campfire 0.6, rain 0, pub 0
  * - lake: rain 1, forest 0.4, campfire 0, pub 0
  * - pub: pub 1, campfire 1, rain 0.35 through a 900 Hz low-pass, forest 0
+ * - unknown biome: falls back to DEFAULT_ZONE_MIX (forest)
  */
-export function zoneMix(zone: ZoneId): ZoneMixResult {
-  return ZONE_MIX_TABLE[zone] ?? ZONE_MIX_TABLE.forest;
+export function zoneMix(biome: BiomeId): ZoneMixResult {
+  return Object.prototype.hasOwnProperty.call(ZONE_MIX_TABLE, biome)
+    ? ZONE_MIX_TABLE[biome]
+    : DEFAULT_ZONE_MIX;
 }

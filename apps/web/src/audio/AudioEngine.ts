@@ -1,4 +1,4 @@
-import type { ZoneId } from '@lofi/shared';
+import type { BiomeId } from '@lofi/shared';
 import { StorageManager, type VolumePrefs } from '../systems/StorageManager';
 import { gameEvents } from '../engine/events';
 import { assetLoader, type AssetLoader } from '../engine/assets/AssetLoader';
@@ -37,14 +37,14 @@ export class AudioEngine {
 
   // 6 mixer channels: master, music, rain, campfire, ambience, chatter
   public channels!: Record<MixerChannel, GainNode>;
-  // 4 zone mix ambient channels: forest, campfire, rain, pub
-  public zoneGains!: Record<AmbientChannel, GainNode>;
+  // 4 biome mix ambient channels: forest, campfire, rain, pub
+  public biomeGains!: Record<AmbientChannel, GainNode>;
   public rainFilter!: BiquadFilterNode;
 
   // Active sources
   private ambientSources = new Map<AmbientChannel, AudioBufferSourceNode>();
   private isRainNoise = false;
-  private currentZoneId: ZoneId = 'forest';
+  private currentBiomeId: BiomeId = 'forest';
 
   // BGM Queue
   private bgmQueue: BgmTrack[] = [];
@@ -59,7 +59,7 @@ export class AudioEngine {
 
   // Listeners teardown
   private unsubStorage: (() => void) | null = null;
-  private unsubZone: (() => void) | null = null;
+  private unsubBiome: (() => void) | null = null;
   private unsubTeleport: (() => void) | null = null;
   private gestureListenersAttached = false;
   private customAssetLoader: AssetLoader;
@@ -170,39 +170,39 @@ export class AudioEngine {
     chatterMixerGain.gain.value = initialVols.chatter;
     this.lastVolumes = { ...initialVols };
 
-    // 3. Zone ambient gain nodes
+    // 3. Biome ambient gain nodes
     const forestGain = ctx.createGain();
     forestGain.connect(ambienceMixerGain);
 
     const pubGain = ctx.createGain();
     pubGain.connect(ambienceMixerGain);
 
-    const campfireZoneGain = ctx.createGain();
-    campfireZoneGain.connect(campfireMixerGain);
+    const campfireBiomeGain = ctx.createGain();
+    campfireBiomeGain.connect(campfireMixerGain);
 
     // Rain low-pass filter (900 Hz in pub, 20000 Hz otherwise)
     const rainFilter = ctx.createBiquadFilter();
     rainFilter.type = 'lowpass';
     rainFilter.frequency.value = 20000;
 
-    const rainZoneGain = ctx.createGain();
-    rainZoneGain.connect(rainFilter);
+    const rainBiomeGain = ctx.createGain();
+    rainBiomeGain.connect(rainFilter);
     rainFilter.connect(rainMixerGain);
 
     this.rainFilter = rainFilter;
 
-    this.zoneGains = {
+    this.biomeGains = {
       forest: forestGain,
-      campfire: campfireZoneGain,
-      rain: rainZoneGain,
+      campfire: campfireBiomeGain,
+      rain: rainBiomeGain,
       pub: pubGain,
     };
 
-    // Apply initial zone mix
-    const initMix = zoneMix(this.currentZoneId);
+    // Apply initial biome mix
+    const initMix = zoneMix(this.currentBiomeId);
     forestGain.gain.value = initMix.forest;
-    campfireZoneGain.gain.value = initMix.campfire;
-    rainZoneGain.gain.value = initMix.rain;
+    campfireBiomeGain.gain.value = initMix.campfire;
+    rainBiomeGain.gain.value = initMix.rain;
     pubGain.gain.value = initMix.pub;
     rainFilter.frequency.value = initMix.rainFilterCutoff;
 
@@ -313,8 +313,8 @@ export class AudioEngine {
       this.applyVolumePrefs(prefs.volumes);
     });
 
-    this.unsubZone = gameEvents.on('zoneChanged', ({ zone }) => {
-      this.setZone(zone);
+    this.unsubBiome = gameEvents.on('biomeChanged', ({ biome }) => {
+      this.setBiome(biome);
     });
 
     this.unsubTeleport = gameEvents.on('teleported', () => {
@@ -353,13 +353,13 @@ export class AudioEngine {
   }
 
   /**
-   * On zoneChanged, ramp each ambience channel gain with linearRampToValueAtTime over 1.5 s.
+   * On biomeChanged, ramp each ambience channel gain with linearRampToValueAtTime over 1.5 s.
    */
-  public setZone(zone: ZoneId): void {
-    this.currentZoneId = zone;
-    if (!this.ctx || !this.zoneGains) return;
+  public setBiome(biome: BiomeId): void {
+    this.currentBiomeId = biome;
+    if (!this.ctx || !this.biomeGains) return;
 
-    const mix = zoneMix(zone);
+    const mix = zoneMix(biome);
     const now = this.ctx.currentTime;
     const rampEnd = now + 1.5;
 
@@ -371,7 +371,7 @@ export class AudioEngine {
     ];
 
     for (const [ch, target] of targets) {
-      const gainNode = this.zoneGains[ch];
+      const gainNode = this.biomeGains[ch];
       if (gainNode) {
         if (gainNode.gain.cancelScheduledValues) {
           gainNode.gain.cancelScheduledValues(now);
@@ -434,7 +434,7 @@ export class AudioEngine {
         const source = ctx.createBufferSource();
         source.buffer = buffer;
         source.loop = true;
-        source.connect(this.zoneGains[ch]);
+        source.connect(this.biomeGains[ch]);
         source.start(0);
         this.ambientSources.set(ch, source);
       } else if (ch === 'rain') {
@@ -443,7 +443,7 @@ export class AudioEngine {
         const source = ctx.createBufferSource();
         source.buffer = noiseBuffer;
         source.loop = true;
-        source.connect(this.zoneGains[ch]);
+        source.connect(this.biomeGains[ch]);
         source.start(0);
         this.ambientSources.set(ch, source);
         this.isRainNoise = true;
@@ -705,7 +705,7 @@ export class AudioEngine {
   public destroy(): void {
     this.removeGestureListeners();
     if (this.unsubStorage) this.unsubStorage();
-    if (this.unsubZone) this.unsubZone();
+    if (this.unsubBiome) this.unsubBiome();
     if (this.unsubTeleport) this.unsubTeleport();
     if (this.bgmTimer) clearTimeout(this.bgmTimer);
 

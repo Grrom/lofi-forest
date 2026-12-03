@@ -522,7 +522,7 @@ export function createServer(options?: Partial<ServerConfig>) {
           name: playerSession.name,
           x: clamped.x,
           y: clamped.y,
-          zone: msg.zone,
+          biome: msg.biome,
           facing: msg.facing,
           action: msg.action,
           outfit: playerSession.outfit,

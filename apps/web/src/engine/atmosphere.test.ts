@@ -31,17 +31,17 @@ describe('Atmosphere', () => {
     const layer = new Container();
     const atmosphere = new Atmosphere(layer);
 
-    atmosphere.setZone('forest');
+    atmosphere.setBiome('forest');
     expect(atmosphere.isRaining()).toBe(false);
 
-    atmosphere.setZone('lake');
+    atmosphere.setBiome('lake');
     expect(atmosphere.isRaining()).toBe(true);
 
     atmosphere.setWeather('clear');
     expect(atmosphere.isRaining()).toBe(false);
 
     atmosphere.setWeather('rain');
-    atmosphere.setZone('forest');
+    atmosphere.setBiome('forest');
     expect(atmosphere.isRaining()).toBe(true);
   });
 

@@ -3,25 +3,33 @@ import { parseSpectatorParams, epochCycle } from './spectator.js';
 
 describe('Spectator utils (parseSpectatorParams & epochCycle)', () => {
   // Acceptance criterion:
-  // Tests: parseSpectatorParams('?room=public&mode=spectator&zone=lake&hideNames=1') → spectator, lake, hideNames true, overlay false, 50/10; an invalid zone → forest; pomo=0-5 → 50/10.
-  it("parseSpectatorParams('?room=public&mode=spectator&zone=lake&hideNames=1') → spectator, lake, hideNames true, overlay false, 50/10; an invalid zone → forest; pomo=0-5 → 50/10", () => {
+  // Tests: parseSpectatorParams('?room=public&mode=spectator&biome=lake&hideNames=1') → spectator, lake, hideNames true, overlay false, 50/10; an invalid biome → forest; pomo=0-5 → 50/10.
+  it("parseSpectatorParams('?room=public&mode=spectator&biome=lake&hideNames=1') → spectator, lake, hideNames true, overlay false, 50/10; an invalid biome → forest; pomo=0-5 → 50/10", () => {
     // Primary query
-    const res = parseSpectatorParams('?room=public&mode=spectator&zone=lake&hideNames=1');
+    const res = parseSpectatorParams('?room=public&mode=spectator&biome=lake&hideNames=1');
     expect(res).toEqual({
       spectator: true,
-      zone: 'lake',
+      biome: 'lake',
       hideNames: true,
       overlay: false,
       focusMin: 50,
       breakMin: 10,
     });
 
-    // An invalid zone -> forest
-    const invalidZoneRes = parseSpectatorParams('?zone=volcano');
-    expect(invalidZoneRes.zone).toBe('forest');
+    // Any valid biome slug is accepted
+    const customBiomeRes = parseSpectatorParams('?biome=snowy_peak');
+    expect(customBiomeRes.biome).toBe('snowy_peak');
 
-    const emptyZoneRes = parseSpectatorParams('?zone=');
-    expect(emptyZoneRes.zone).toBe('forest');
+    // Legacy ?zone= query param continues to work
+    const legacyZoneRes = parseSpectatorParams('?zone=lake');
+    expect(legacyZoneRes.biome).toBe('lake');
+
+    // An invalid biome -> forest
+    const invalidBiomeRes = parseSpectatorParams('?biome=Cafe!');
+    expect(invalidBiomeRes.biome).toBe('forest');
+
+    const emptyBiomeRes = parseSpectatorParams('?biome=');
+    expect(emptyBiomeRes.biome).toBe('forest');
 
     // pomo=0-5 -> 50/10 (0 is below valid 1-180 range)
     const invalidPomoRes = parseSpectatorParams('?pomo=0-5');
@@ -62,7 +70,7 @@ describe('Spectator utils (parseSpectatorParams & epochCycle)', () => {
     const defaultRes = parseSpectatorParams('');
     expect(defaultRes).toEqual({
       spectator: false,
-      zone: 'forest',
+      biome: 'forest',
       hideNames: false,
       overlay: false,
       focusMin: 50,
@@ -70,10 +78,10 @@ describe('Spectator utils (parseSpectatorParams & epochCycle)', () => {
     });
 
     // URLSearchParams object directly
-    const urlParams = new URLSearchParams('mode=spectator&zone=pub&overlay=1');
+    const urlParams = new URLSearchParams('mode=spectator&biome=pub&overlay=1');
     const directRes = parseSpectatorParams(urlParams);
     expect(directRes.spectator).toBe(true);
-    expect(directRes.zone).toBe('pub');
+    expect(directRes.biome).toBe('pub');
     expect(directRes.overlay).toBe(true);
   });
 

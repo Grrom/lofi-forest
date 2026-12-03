@@ -2,7 +2,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { LocalPlayer, SEAT_FOOT_OFFSET_PX } from './LocalPlayer';
 import { gameEvents } from '../engine/events';
 import { Camera } from '../engine/camera';
-import { PLAYER_JUMP_MS, PLAYER_SPEED_PX_S, TILE_SIZE, type ZoneId } from '@lofi/shared';
+import { PLAYER_JUMP_MS, PLAYER_SPEED_PX_S, TILE_SIZE, type BiomeId } from '@lofi/shared';
 import type { ParsedTiledMap } from '../engine/tiled';
 import { parseTiledMap } from '../engine/tiled';
 import { generateStarterMap } from '../engine/starterMapData';
@@ -52,11 +52,11 @@ function createMockMap(overrides?: Partial<ParsedTiledMap>): ParsedTiledMap {
         tileY: 5,
       },
     ],
-    zoneTriggers: [
+    biomeTriggers: [
       {
         id: 20,
         name: 'trigger_forest',
-        zone: 'forest',
+        biome: 'forest',
         x: 0,
         y: 0,
         width: 15 * TILE_SIZE,
@@ -65,7 +65,7 @@ function createMockMap(overrides?: Partial<ParsedTiledMap>): ParsedTiledMap {
       {
         id: 21,
         name: 'trigger_lake',
-        zone: 'lake',
+        biome: 'lake',
         x: 15 * TILE_SIZE,
         y: 0,
         width: 15 * TILE_SIZE,
@@ -106,51 +106,51 @@ describe('LocalPlayer', () => {
   });
 
   // Acceptance criterion:
-  // Test: entering a zone_trigger emits zoneChanged exactly once.
-  it('entering a zone_trigger emits zoneChanged exactly once', () => {
+  // Test: entering a biome_trigger emits biomeChanged exactly once.
+  it('entering a biome_trigger emits biomeChanged exactly once', () => {
     const map = createMockMap();
     const camera = new Camera();
     const player = new LocalPlayer(map, camera, undefined, {
       initialX: 50,
       initialY: 50,
-      initialZone: 'forest',
+      initialBiome: 'forest',
       skipPixi: true,
     });
 
-    const zoneChangedListener = vi.fn();
-    gameEvents.on('zoneChanged', zoneChangedListener);
+    const biomeChangedListener = vi.fn();
+    gameEvents.on('biomeChanged', biomeChangedListener);
 
     // Initial position is in 'forest'
-    expect(player.zone).toBe('forest');
-    expect(zoneChangedListener).not.toHaveBeenCalled();
+    expect(player.biome).toBe('forest');
+    expect(biomeChangedListener).not.toHaveBeenCalled();
 
     // Step across boundary into 'lake' (x >= 15 * 32 = 480)
     player.x = 520;
     player.y = 50;
     player.update(0.016);
 
-    // Must emit zoneChanged with 'lake'
-    expect(player.zone).toBe('lake');
-    expect(zoneChangedListener).toHaveBeenCalledTimes(1);
-    expect(zoneChangedListener).toHaveBeenCalledWith({ zone: 'lake' });
+    // Must emit biomeChanged with 'lake'
+    expect(player.biome).toBe('lake');
+    expect(biomeChangedListener).toHaveBeenCalledTimes(1);
+    expect(biomeChangedListener).toHaveBeenCalledWith({ biome: 'lake' });
 
-    // Subsequent updates within the same zone MUST NOT emit again
+    // Subsequent updates within the same biome MUST NOT emit again
     player.x = 540;
     player.y = 55;
     player.update(0.016);
-    expect(zoneChangedListener).toHaveBeenCalledTimes(1);
+    expect(biomeChangedListener).toHaveBeenCalledTimes(1);
 
     // Moving further inside 'lake'
     player.update(0.016);
-    expect(zoneChangedListener).toHaveBeenCalledTimes(1);
+    expect(biomeChangedListener).toHaveBeenCalledTimes(1);
 
     // Returning to 'forest' emits exactly once for the new transition
     player.x = 100;
     player.y = 50;
     player.update(0.016);
-    expect(player.zone).toBe('forest');
-    expect(zoneChangedListener).toHaveBeenCalledTimes(2);
-    expect(zoneChangedListener).toHaveBeenLastCalledWith({ zone: 'forest' });
+    expect(player.biome).toBe('forest');
+    expect(biomeChangedListener).toHaveBeenCalledTimes(2);
+    expect(biomeChangedListener).toHaveBeenLastCalledWith({ biome: 'forest' });
   });
 
   // Acceptance criterion:
@@ -329,12 +329,12 @@ describe('LocalPlayer', () => {
     document.body.removeChild(input);
   });
 
-  it('getLocalState() returns {x, y, zone, facing, action}', () => {
+  it('getLocalState() returns {x, y, biome, facing, action}', () => {
     const map = createMockMap();
     const player = new LocalPlayer(map, undefined, undefined, {
       initialX: 64,
       initialY: 48,
-      initialZone: 'forest',
+      initialBiome: 'forest',
       skipPixi: true,
     });
 
@@ -342,7 +342,7 @@ describe('LocalPlayer', () => {
     expect(state).toEqual({
       x: 64,
       y: 48,
-      zone: 'forest',
+      biome: 'forest',
       facing: 'down',
       action: 'idle',
     });
@@ -398,7 +398,7 @@ describe('LocalPlayer', () => {
     });
 
     // 1. Spawns in Forest
-    expect(player.zone).toBe('forest');
+    expect(player.biome).toBe('forest');
     expect(player.action).toBe('idle');
 
     // 2. Walk to Lake (near lakeside dock at tile (20, 31))
@@ -408,7 +408,7 @@ describe('LocalPlayer', () => {
     while (player.currentPath.length > 0) {
       player.update(0.1);
     }
-    expect(player.zone).toBe('lake');
+    expect(player.biome).toBe('lake');
 
     // 3. Walk to Pub Exterior Door at tile (115, 29)
     const walkedToPubDoor = player.walkToTile(115, 29);
@@ -418,7 +418,7 @@ describe('LocalPlayer', () => {
     }
     // Stepping on the pub exterior door moves player inside the pub (one tile outward from interior door)
     // Pub interior door is at (115, 27); outward tile is (115, 26)
-    expect(player.zone).toBe('pub');
+    expect(player.biome).toBe('pub');
     expect(Math.floor(player.x / TILE_SIZE)).toBe(115);
     expect(Math.floor(player.y / TILE_SIZE)).toBe(26);
 
@@ -502,7 +502,7 @@ describe('LocalPlayer', () => {
     player.finishTeleport();
     expect(player.container!.alpha).toBe(1);
     expect(teleportSpy).toHaveBeenCalledWith({ x: destX, y: destY });
-    expect(player.zone).toBe('pub');
+    expect(player.biome).toBe('pub');
 
     await teleportPromise;
   });

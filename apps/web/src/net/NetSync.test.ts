@@ -76,7 +76,7 @@ describe('NetSync', () => {
     const mockState = {
       x: 10,
       y: 20,
-      zone: 'forest' as const,
+      biome: 'forest' as const,
       facing: 'down' as const,
       action: 'idle' as const,
     };
@@ -147,7 +147,7 @@ describe('NetSync', () => {
     const mockState = {
       x: 10,
       y: 20,
-      zone: 'forest' as const,
+      biome: 'forest' as const,
       facing: 'down' as const,
       action: 'idle' as const,
     };
@@ -185,7 +185,7 @@ describe('NetSync', () => {
       getLocalState: () => ({
         x: 0,
         y: 0,
-        zone: 'forest',
+        biome: 'forest',
         facing: 'down',
         action: 'idle',
       }),
@@ -230,7 +230,7 @@ describe('NetSync', () => {
       name: 'Player One',
       x: 10,
       y: 20,
-      zone: 'forest',
+      biome: 'forest',
       facing: 'down',
       action: 'idle',
       outfit: { baseId: 'char_base', hatId: 'none', colorHex: '#ffffff' },
@@ -242,7 +242,7 @@ describe('NetSync', () => {
       name: 'Player Two',
       x: 30,
       y: 40,
-      zone: 'pub',
+      biome: 'pub',
       facing: 'left',
       action: 'walk',
       outfit: { baseId: 'char_base', hatId: 'beanie', colorHex: '#4a7c59' },
@@ -293,7 +293,7 @@ describe('NetSync', () => {
       name: 'RemotePeer',
       x: 50,
       y: 50,
-      zone: 'forest',
+      biome: 'forest',
       facing: 'down',
       action: 'idle',
       outfit: { baseId: 'char_base', hatId: 'none', colorHex: '#ffffff' },
@@ -323,7 +323,7 @@ describe('NetSync', () => {
       name: 'HiddenWanderer',
       x: 100,
       y: 100,
-      zone: 'forest',
+      biome: 'forest',
       facing: 'down',
       action: 'idle',
       outfit: { baseId: 'char_base', hatId: 'none', colorHex: '#4a7c59' },
@@ -368,7 +368,7 @@ describe('NetSync', () => {
       getLocalState: () => ({
         x: 0,
         y: 0,
-        zone: 'forest' as const,
+        biome: 'forest' as const,
         facing: 'down' as const,
         action: 'idle' as const,
       }),

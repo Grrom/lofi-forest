@@ -54,7 +54,7 @@ describe('TrysteroTransport', () => {
     name: 'Alice',
     x: 120,
     y: 80,
-    zone: 'forest',
+    biome: 'forest',
     facing: 'down',
     action: 'idle',
     outfit: {

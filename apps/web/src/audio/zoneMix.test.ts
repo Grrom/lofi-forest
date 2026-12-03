@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { zoneMix, ZONE_MIX_TABLE } from './zoneMix';
+import { DEFAULT_ZONE_MIX, zoneMix, ZONE_MIX_TABLE } from './zoneMix';
 
 describe('zoneMix', () => {
   // Acceptance criterion:
@@ -31,5 +31,13 @@ describe('zoneMix', () => {
     expect(pubMix.forest).toBe(0);
     expect(pubMix.rainLowPass).toBe(true);
     expect(pubMix.rainFilterCutoff).toBe(900);
+  });
+
+  // Acceptance criterion:
+  // Unknown biome id in audio mix falls back to the default mix (test).
+  it('unknown biome id falls back to the default mix', () => {
+    expect(zoneMix('snowy_peak')).toEqual(DEFAULT_ZONE_MIX);
+    expect(zoneMix('snowy_peak')).toEqual(ZONE_MIX_TABLE.forest);
+    expect(zoneMix('toString')).toEqual(DEFAULT_ZONE_MIX);
   });
 });
