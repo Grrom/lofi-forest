@@ -100,18 +100,20 @@ export function renderFrameBuffer(
   return { width: STUDIO_FRAME_W, height: STUDIO_FRAME_H, rgba, pose, mirrored, joints };
 }
 
-/** Paint or erase a pixel (with optional horizontal mirror) on a cloned 64x64 RGBA buffer. */
+/** Paint or erase a pixel (with optional horizontal mirror) on a cloned RGBA buffer. */
 export function applyPixelEdit(
   rgba: Uint8ClampedArray,
   x: number,
   y: number,
   hexColor: string | null,
-  mirrorX = false
+  mirrorX = false,
+  width = STUDIO_FRAME_W,
+  height = STUDIO_FRAME_H
 ): Uint8ClampedArray {
   const next = new Uint8ClampedArray(rgba);
   const paintAt = (px: number, py: number) => {
-    if (px < 0 || py < 0 || px >= STUDIO_FRAME_W || py >= STUDIO_FRAME_H) return;
-    const o = (py * STUDIO_FRAME_W + px) * 4;
+    if (px < 0 || py < 0 || px >= width || py >= height) return;
+    const o = (py * width + px) * 4;
     if (hexColor === null) {
       next[o] = 0;
       next[o + 1] = 0;
@@ -128,15 +130,21 @@ export function applyPixelEdit(
   };
   paintAt(x, y);
   if (mirrorX) {
-    paintAt(STUDIO_FRAME_W - 1 - x, y);
+    paintAt(width - 1 - x, y);
   }
   return next;
 }
 
 /** Read a `#rrggbb` hex string at `(x, y)`, or `null` if transparent/out of bounds. */
-export function readPixelHex(rgba: Uint8ClampedArray, x: number, y: number): string | null {
-  if (x < 0 || y < 0 || x >= STUDIO_FRAME_W || y >= STUDIO_FRAME_H) return null;
-  const o = (y * STUDIO_FRAME_W + x) * 4;
+export function readPixelHex(
+  rgba: Uint8ClampedArray,
+  x: number,
+  y: number,
+  width = STUDIO_FRAME_W,
+  height = STUDIO_FRAME_H
+): string | null {
+  if (x < 0 || y < 0 || x >= width || y >= height) return null;
+  const o = (y * width + x) * 4;
   if (rgba[o + 3] === 0) return null;
   const hex = ((rgba[o] << 16) | (rgba[o + 1] << 8) | rgba[o + 2]).toString(16).padStart(6, '0');
   return `#${hex}`;
