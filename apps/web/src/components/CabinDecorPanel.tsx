@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import type { CabinPermissionMode } from '@lofi/shared';
 import { assetLoader } from '../engine/assets/AssetLoader';
 import {
   defaultProgressStore,
@@ -10,6 +11,7 @@ import {
   MAX_CABIN_ITEMS,
   type CabinCatalogLike,
 } from '../systems/cabinLayout';
+import type { CabinRole } from '../systems/cabinVisit';
 
 export interface CabinDecorPanelProps {
   isDecorating: boolean;
@@ -19,6 +21,10 @@ export interface CabinDecorPanelProps {
   onSelectAsset: (assetId: string | null) => void;
   catalog?: CabinCatalogLike;
   store?: ProgressStore;
+  role?: CabinRole;
+  permissionMode?: CabinPermissionMode;
+  onChangePermissionMode?: (mode: CabinPermissionMode) => void;
+  hostUnlockedIds?: readonly string[];
 }
 
 export function CabinDecorPanel({
@@ -29,14 +35,22 @@ export function CabinDecorPanel({
   onSelectAsset,
   catalog,
   store = defaultProgressStore,
+  role = 'solo',
+  permissionMode = 'look',
+  onChangePermissionMode,
+  hostUnlockedIds,
 }: CabinDecorPanelProps) {
   const progress = useProgress(store);
   const resolvedCatalog = catalog ?? assetLoader.getCatalog();
 
-  const unlockedDecor = useMemo(
-    () => getUnlockedCabinDecor(resolvedCatalog, progress.unlockedMaterials),
-    [resolvedCatalog, progress.unlockedMaterials]
-  );
+  const unlockedDecor = useMemo(() => {
+    const allowedIds =
+      role === 'visitor' ? (hostUnlockedIds ?? []) : progress.unlockedMaterials;
+    return getUnlockedCabinDecor(resolvedCatalog, allowedIds);
+  }, [resolvedCatalog, role, hostUnlockedIds, progress.unlockedMaterials]);
+
+  const canDecorate = role !== 'visitor' || permissionMode === 'decorate';
+  const showPalette = isDecorating && canDecorate;
 
   return (
     <div
@@ -65,28 +79,91 @@ export function CabinDecorPanel({
         <span style={{ fontSize: '12px', fontWeight: 'bold' }}>
           Cabin ({itemCount}/{MAX_CABIN_ITEMS})
         </span>
-        <button
-          type="button"
-          className="cabin-decorate-toggle"
-          onClick={onToggleDecorating}
-          aria-pressed={isDecorating}
-          aria-label="Toggle Cabin Decorating"
-          style={{
-            padding: '3px 8px',
-            fontFamily: 'monospace',
-            fontSize: '11px',
-            cursor: 'pointer',
-            backgroundColor: isDecorating ? '#4a7c59' : '#2b3f2f',
-            color: '#fffaeb',
-            border: '1px solid #4a7c59',
-            borderRadius: '3px',
-          }}
-        >
-          {isDecorating ? 'Done' : 'Decorate'}
-        </button>
+        {canDecorate && (
+          <button
+            type="button"
+            className="cabin-decorate-toggle"
+            onClick={onToggleDecorating}
+            aria-pressed={isDecorating}
+            aria-label="Toggle Cabin Decorating"
+            style={{
+              padding: '3px 8px',
+              fontFamily: 'monospace',
+              fontSize: '11px',
+              cursor: 'pointer',
+              backgroundColor: isDecorating ? '#4a7c59' : '#2b3f2f',
+              color: '#fffaeb',
+              border: '1px solid #4a7c59',
+              borderRadius: '3px',
+            }}
+          >
+            {isDecorating ? 'Done' : 'Decorate'}
+          </button>
+        )}
       </div>
 
-      {isDecorating && (
+      {role === 'host' && (
+        <div
+          className="cabin-permission-controls"
+          role="group"
+          aria-label="Visitor Cabin Permission"
+          style={{
+            display: 'flex',
+            gap: '4px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <button
+            type="button"
+            className={`cabin-mode-btn${permissionMode === 'look' ? ' selected' : ''}`}
+            onClick={() => onChangePermissionMode?.('look')}
+            aria-pressed={permissionMode === 'look'}
+            style={{
+              padding: '3px 6px',
+              fontFamily: 'monospace',
+              fontSize: '10px',
+              cursor: 'pointer',
+              backgroundColor: permissionMode === 'look' ? '#4a7c59' : '#1b2a1e',
+              color: '#fffaeb',
+              border: '1px solid #4a7c59',
+              borderRadius: '3px',
+            }}
+          >
+            Just look around
+          </button>
+          <button
+            type="button"
+            className={`cabin-mode-btn${permissionMode === 'decorate' ? ' selected' : ''}`}
+            onClick={() => onChangePermissionMode?.('decorate')}
+            aria-pressed={permissionMode === 'decorate'}
+            style={{
+              padding: '3px 6px',
+              fontFamily: 'monospace',
+              fontSize: '10px',
+              cursor: 'pointer',
+              backgroundColor: permissionMode === 'decorate' ? '#4a7c59' : '#1b2a1e',
+              color: '#fffaeb',
+              border: '1px solid #4a7c59',
+              borderRadius: '3px',
+            }}
+          >
+            Let friends decorate
+          </button>
+        </div>
+      )}
+
+      {role === 'visitor' && (
+        <div
+          className="cabin-visitor-mode-status"
+          style={{ fontSize: '11px', color: '#a8b8a8' }}
+        >
+          {permissionMode === 'decorate'
+            ? 'Let friends decorate'
+            : 'Just look around'}
+        </div>
+      )}
+
+      {showPalette && (
         <div
           className="cabin-decor-palette"
           role="group"
@@ -120,7 +197,9 @@ export function CabinDecorPanel({
               className="cabin-decor-empty"
               style={{ fontSize: '11px', color: '#a8b8a8' }}
             >
-              Explore biomes to unlock decor
+              {role === 'visitor'
+                ? 'Host has no decor unlocked'
+                : 'Explore biomes to unlock decor'}
             </span>
           ) : (
             unlockedDecor.map((asset) => {

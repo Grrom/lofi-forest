@@ -25,7 +25,8 @@ import { RoomControls } from './components/RoomControls';
 import { CabinDecorPanel } from './components/CabinDecorPanel';
 import { createTransport, parseRoomParam } from './net/createTransport';
 import type { TransportStatus } from './net/TransportAdapter';
-import { PUBLIC_ROOM_CODE } from '@lofi/shared';
+import { PUBLIC_ROOM_CODE, type CabinPermissionMode } from '@lofi/shared';
+import type { CabinRole } from './systems/cabinVisit';
 
 export default function App({ search }: { search?: string } = {}) {
   const spectatorParams = useMemo(() => {
@@ -69,6 +70,15 @@ export default function App({ search }: { search?: string } = {}) {
   );
   const [cabinItemCount, setCabinItemCount] = useState<number>(
     () => gameEngine?.cabinLayout?.items?.length ?? 0
+  );
+  const [cabinRole, setCabinRole] = useState<CabinRole>(
+    () => gameEngine?.getCabinVisitState?.().role ?? 'solo'
+  );
+  const [cabinPermissionMode, setCabinPermissionMode] = useState<CabinPermissionMode>(
+    () => gameEngine?.getCabinVisitState?.().mode ?? 'look'
+  );
+  const [cabinHostUnlockedIds, setCabinHostUnlockedIds] = useState<string[]>(
+    () => gameEngine?.getCabinVisitState?.().hostUnlockedIds ?? []
   );
 
   useEffect(() => {
@@ -127,6 +137,15 @@ export default function App({ search }: { search?: string } = {}) {
       setCabinItemCount(items.length);
     });
 
+    const unsubCabinVisit = gameEvents.on(
+      'cabinVisitChanged',
+      ({ role, mode, hostUnlockedIds }) => {
+        setCabinRole(role);
+        setCabinPermissionMode(mode);
+        setCabinHostUnlockedIds(hostUnlockedIds);
+      }
+    );
+
     return () => {
       unsubInput();
       unsubToast();
@@ -137,6 +156,7 @@ export default function App({ search }: { search?: string } = {}) {
       unsubMapChanged();
       unsubDecorMode();
       unsubCabinLayout();
+      unsubCabinVisit();
       if (toastTimer) clearTimeout(toastTimer);
     };
   }, []);
@@ -403,11 +423,17 @@ export default function App({ search }: { search?: string } = {}) {
           isDecorating={isDecorating}
           selectedAssetId={selectedDecorAssetId}
           itemCount={cabinItemCount}
+          role={cabinRole}
+          permissionMode={cabinPermissionMode}
+          hostUnlockedIds={cabinHostUnlockedIds}
           onToggleDecorating={() => {
             gameEngine?.setDecoratingMode?.(!isDecorating);
           }}
           onSelectAsset={(assetId) => {
             gameEngine?.setSelectedDecorAssetId?.(assetId);
+          }}
+          onChangePermissionMode={(mode) => {
+            gameEngine?.setCabinPermissionMode?.(mode);
           }}
         />
       )}
