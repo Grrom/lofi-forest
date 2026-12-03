@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useId, useMemo } from 'react';
 import type { CabinPermissionMode } from '@lofi/shared';
 import { assetLoader } from '../engine/assets/AssetLoader';
 import {
@@ -25,6 +25,18 @@ export interface CabinDecorPanelProps {
   permissionMode?: CabinPermissionMode;
   onChangePermissionMode?: (mode: CabinPermissionMode) => void;
   hostUnlockedIds?: readonly string[];
+  hostName?: string | null;
+}
+
+export function formatVisitorCabinLabel(
+  permissionMode: CabinPermissionMode,
+  hostName?: string | null
+): string {
+  const trimmed = hostName?.trim();
+  const owner = trimmed && trimmed.length > 0 ? trimmed : 'a friend';
+  return permissionMode === 'decorate'
+    ? `You're visiting ${owner}'s cabin. Feel free to help decorate!`
+    : `You're visiting ${owner}'s cabin. Just looking around.`;
 }
 
 export function CabinDecorPanel({
@@ -39,7 +51,10 @@ export function CabinDecorPanel({
   permissionMode = 'look',
   onChangePermissionMode,
   hostUnlockedIds,
+  hostName,
 }: CabinDecorPanelProps) {
+  const lookHintId = useId();
+  const decorateHintId = useId();
   const progress = useProgress(store);
   const resolvedCatalog = catalog ?? assetLoader.getCatalog();
 
@@ -65,7 +80,7 @@ export function CabinDecorPanel({
         borderRadius: '4px',
         fontFamily: 'monospace',
         color: '#fffaeb',
-        maxWidth: '240px',
+        maxWidth: '280px',
       }}
     >
       <div
@@ -109,46 +124,69 @@ export function CabinDecorPanel({
           aria-label="Visitor Cabin Permission"
           style={{
             display: 'flex',
-            gap: '4px',
-            flexWrap: 'wrap',
+            flexDirection: 'column',
+            gap: '6px',
           }}
         >
-          <button
-            type="button"
-            className={`cabin-mode-btn${permissionMode === 'look' ? ' selected' : ''}`}
-            onClick={() => onChangePermissionMode?.('look')}
-            aria-pressed={permissionMode === 'look'}
-            style={{
-              padding: '3px 6px',
-              fontFamily: 'monospace',
-              fontSize: '10px',
-              cursor: 'pointer',
-              backgroundColor: permissionMode === 'look' ? '#4a7c59' : '#1b2a1e',
-              color: '#fffaeb',
-              border: '1px solid #4a7c59',
-              borderRadius: '3px',
-            }}
-          >
-            Just look around
-          </button>
-          <button
-            type="button"
-            className={`cabin-mode-btn${permissionMode === 'decorate' ? ' selected' : ''}`}
-            onClick={() => onChangePermissionMode?.('decorate')}
-            aria-pressed={permissionMode === 'decorate'}
-            style={{
-              padding: '3px 6px',
-              fontFamily: 'monospace',
-              fontSize: '10px',
-              cursor: 'pointer',
-              backgroundColor: permissionMode === 'decorate' ? '#4a7c59' : '#1b2a1e',
-              color: '#fffaeb',
-              border: '1px solid #4a7c59',
-              borderRadius: '3px',
-            }}
-          >
-            Let friends decorate
-          </button>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <button
+              type="button"
+              className={`cabin-mode-btn${permissionMode === 'look' ? ' selected' : ''}`}
+              onClick={() => onChangePermissionMode?.('look')}
+              aria-pressed={permissionMode === 'look'}
+              aria-describedby={lookHintId}
+              style={{
+                padding: '4px 8px',
+                fontFamily: 'monospace',
+                fontSize: '11px',
+                textAlign: 'left',
+                cursor: 'pointer',
+                backgroundColor: permissionMode === 'look' ? '#4a7c59' : '#1b2a1e',
+                color: '#fffaeb',
+                border: '1px solid #4a7c59',
+                borderRadius: '3px',
+              }}
+            >
+              Just look around
+            </button>
+            <div
+              id={lookHintId}
+              className="cabin-mode-hint"
+              style={{ fontSize: '10px', color: '#a8b8a8', paddingLeft: '2px' }}
+            >
+              Friends can visit but not change anything.
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <button
+              type="button"
+              className={`cabin-mode-btn${permissionMode === 'decorate' ? ' selected' : ''}`}
+              onClick={() => onChangePermissionMode?.('decorate')}
+              aria-pressed={permissionMode === 'decorate'}
+              aria-describedby={decorateHintId}
+              style={{
+                padding: '4px 8px',
+                fontFamily: 'monospace',
+                fontSize: '11px',
+                textAlign: 'left',
+                cursor: 'pointer',
+                backgroundColor: permissionMode === 'decorate' ? '#4a7c59' : '#1b2a1e',
+                color: '#fffaeb',
+                border: '1px solid #4a7c59',
+                borderRadius: '3px',
+              }}
+            >
+              Let friends decorate
+            </button>
+            <div
+              id={decorateHintId}
+              className="cabin-mode-hint"
+              style={{ fontSize: '10px', color: '#a8b8a8', paddingLeft: '2px' }}
+            >
+              Friends can add, move and remove items.
+            </div>
+          </div>
         </div>
       )}
 
@@ -157,9 +195,7 @@ export function CabinDecorPanel({
           className="cabin-visitor-mode-status"
           style={{ fontSize: '11px', color: '#a8b8a8' }}
         >
-          {permissionMode === 'decorate'
-            ? 'Let friends decorate'
-            : 'Just look around'}
+          {formatVisitorCabinLabel(permissionMode, hostName)}
         </div>
       )}
 

@@ -80,6 +80,9 @@ export default function App({ search }: { search?: string } = {}) {
   const [cabinHostUnlockedIds, setCabinHostUnlockedIds] = useState<string[]>(
     () => gameEngine?.getCabinVisitState?.().hostUnlockedIds ?? []
   );
+  const [cabinHostName, setCabinHostName] = useState<string | null>(
+    () => gameEngine?.getCabinVisitState?.().hostName ?? null
+  );
 
   useEffect(() => {
     // Sync Auto-Stroll and Vibe states on manual input
@@ -123,6 +126,13 @@ export default function App({ search }: { search?: string } = {}) {
       setCurrentMapId(mapId);
       setIsDecorating(gameEngine?.isDecorating ?? false);
       setCabinItemCount(gameEngine?.cabinLayout?.items?.length ?? 0);
+      const visit = gameEngine?.getCabinVisitState?.();
+      if (visit) {
+        setCabinRole(visit.role);
+        setCabinPermissionMode(visit.mode);
+        setCabinHostUnlockedIds(visit.hostUnlockedIds);
+        setCabinHostName(visit.hostName ?? null);
+      }
     });
 
     const unsubDecorMode = gameEvents.on(
@@ -139,10 +149,11 @@ export default function App({ search }: { search?: string } = {}) {
 
     const unsubCabinVisit = gameEvents.on(
       'cabinVisitChanged',
-      ({ role, mode, hostUnlockedIds }) => {
+      ({ role, mode, hostUnlockedIds, hostName }) => {
         setCabinRole(role);
         setCabinPermissionMode(mode);
         setCabinHostUnlockedIds(hostUnlockedIds);
+        setCabinHostName(hostName ?? null);
       }
     );
 
@@ -426,6 +437,7 @@ export default function App({ search }: { search?: string } = {}) {
           role={cabinRole}
           permissionMode={cabinPermissionMode}
           hostUnlockedIds={cabinHostUnlockedIds}
+          hostName={cabinHostName}
           onToggleDecorating={() => {
             gameEngine?.setDecoratingMode?.(!isDecorating);
           }}

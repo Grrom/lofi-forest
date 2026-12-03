@@ -599,6 +599,20 @@ describe('Issue #58 Cabin Visit Protocol Validators', () => {
       expect(validateCabinMode(JSON.stringify({ mode: 'decorate' }))).toEqual({
         mode: 'decorate',
       });
+
+      const withHostName = validateCabinState(
+        {
+          mode: 'look',
+          layout: { items: [] },
+          hostName: '  Alice!! ',
+        },
+        { catalog }
+      );
+      expect(withHostName).toEqual({
+        mode: 'look',
+        layout: { items: [] },
+        hostName: 'Alice',
+      });
     });
 
     it('rejects invalid cabin_state shapes, modes, off-grid coordinates, and duplicate cells', () => {
@@ -606,6 +620,11 @@ describe('Issue #58 Cabin Visit Protocol Validators', () => {
       expect(validateCabinState(undefined)).toBeNull();
       expect(validateCabinState('not-json')).toBeNull();
       expect(validateCabinState([])).toBeNull();
+
+      // Invalid hostName type
+      expect(
+        validateCabinState({ mode: 'look', layout: { items: [] }, hostName: 123 })
+      ).toBeNull();
 
       // Invalid mode
       expect(

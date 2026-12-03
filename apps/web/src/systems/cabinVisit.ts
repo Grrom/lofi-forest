@@ -7,16 +7,19 @@ import {
   type CabinLayout,
   type CabinPermissionMode,
   type P2PCabinStateMsg,
+  type PlayerNetState,
 } from '@lofi/shared';
 import type { TransportAdapter } from '../net/TransportAdapter';
 import {
   createEmptyCabinLayout,
   getUnlockedCabinDecor,
   loadCabinLayout,
+  loadCabinPermissionMode,
   moveItem,
   placeItem,
   removeItem,
   saveCabinLayout,
+  saveCabinPermissionMode,
   validateLayout,
   type CabinCatalogLike,
   type CabinEditError,
@@ -31,6 +34,7 @@ export interface CabinVisitState {
   mode: CabinPermissionMode;
   layout: CabinLayout;
   hostUnlockedIds: string[];
+  hostName: string | null;
   canLocalDecorate: boolean;
 }
 
@@ -42,6 +46,7 @@ export interface CabinEditApplyResult {
 export interface CabinVisitControllerOptions {
   getCatalog: () => CabinCatalogLike;
   getLocalUnlocked: () => UnlockedAssetsLike;
+  getLocalName?: () => string;
   storage?: Storage | null;
   clock?: () => number;
   editRateLimit?: {
@@ -79,6 +84,7 @@ function toAssetMap(catalog: CabinCatalogLike): Map<string, AssetDef> {
 export class CabinVisitController {
   private readonly getCatalog: () => CabinCatalogLike;
   private readonly getLocalUnlocked: () => UnlockedAssetsLike;
+  private readonly getLocalName?: () => string;
   private readonly storage?: Storage | null;
   private readonly clock: () => number;
   private readonly editCapacity: number;
@@ -96,20 +102,27 @@ export class CabinVisitController {
   private visitedMode: CabinPermissionMode = 'look';
   private visitedLayout: CabinLayout = createEmptyCabinLayout();
   private visitedHostUnlockedIds: string[] = [];
+  private visitedHostName: string | null = null;
   private hostPeerId: string | null = null;
+  private peerNames = new Map<string, string>();
 
   private peerLimiters = new Map<string, RateLimiter>();
 
   constructor(options: CabinVisitControllerOptions) {
     this.getCatalog = options.getCatalog;
     this.getLocalUnlocked = options.getLocalUnlocked;
+    this.getLocalName = options.getLocalName;
     this.storage = options.storage;
     this.clock = options.clock ?? (() => Date.now());
     this.editCapacity =
       options.editRateLimit?.capacity ?? DEFAULT_EDIT_RATE_LIMIT.capacity;
     this.editRefillRate =
       options.editRateLimit?.refillRate ?? DEFAULT_EDIT_RATE_LIMIT.refillRate;
-    this.hostMode = options.initialMode ?? 'look';
+    this.hostMode =
+      options.initialMode ??
+      (this.storage !== undefined
+        ? loadCabinPermissionMode(this.storage)
+        : loadCabinPermissionMode());
     this.onLayoutChange = options.onLayoutChange;
     this.onVisitStateChange = options.onVisitStateChange;
     this.ownLayout = this.loadAndValidateOwnLayout();
@@ -134,6 +147,14 @@ export class CabinVisitController {
     return this.getHostUnlockedPlaceableIds();
   }
 
+  public getHostName(): string | null {
+    if (this.role === 'visitor') {
+      return this.visitedHostName;
+    }
+    const localName = this.getLocalName?.();
+    return localName && localName.trim().length > 0 ? localName.trim() : null;
+  }
+
   public canLocalDecorate(): boolean {
     return this.role !== 'visitor' || this.visitedMode === 'decorate';
   }
@@ -144,6 +165,7 @@ export class CabinVisitController {
       mode: this.getMode(),
       layout: this.getActiveLayout(),
       hostUnlockedIds: this.getHostUnlockedIds(),
+      hostName: this.getHostName(),
       canLocalDecorate: this.canLocalDecorate(),
     };
   }
@@ -151,7 +173,9 @@ export class CabinVisitController {
   public attachTransport(transport?: TransportAdapter): void {
     this.clearTransportListeners();
     this.peerLimiters.clear();
+    this.peerNames.clear();
     this.hostPeerId = null;
+    this.visitedHostName = null;
     this.transport = transport;
 
     if (transport?.mode === 'p2p') {
@@ -169,6 +193,14 @@ export class CabinVisitController {
     }
 
     if (transport) {
+      let isAttaching = true;
+      if (transport.onPlayersChange) {
+        this.unsubs.push(
+          transport.onPlayersChange((players) => {
+            this.handlePlayersChange(players, !isAttaching);
+          })
+        );
+      }
       if (transport.onCabinState) {
         this.unsubs.push(
           transport.onCabinState((peerId, state) => {
@@ -204,6 +236,7 @@ export class CabinVisitController {
           })
         );
       }
+      isAttaching = false;
     }
 
     this.onLayoutChange?.(this.getActiveLayout());
@@ -226,6 +259,11 @@ export class CabinVisitController {
     if (this.role === 'visitor') return;
     if (this.hostMode === mode) return;
     this.hostMode = mode;
+    if (this.storage !== undefined) {
+      saveCabinPermissionMode(mode, this.storage);
+    } else {
+      saveCabinPermissionMode(mode);
+    }
     if (this.role === 'host') {
       this.transport?.sendCabinMode?.({ mode });
     }
@@ -334,8 +372,10 @@ export class CabinVisitController {
 
   public handlePeerLeave(peerId: string): void {
     this.peerLimiters.delete(peerId);
+    this.peerNames.delete(peerId);
     if (this.role === 'visitor' && this.hostPeerId === peerId) {
       this.hostPeerId = null;
+      this.visitedHostName = null;
     }
   }
 
@@ -423,6 +463,8 @@ export class CabinVisitController {
     this.visitedHostUnlockedIds = this.filterCatalogPlaceables(
       validated.unlocked ?? []
     );
+    this.visitedHostName =
+      this.peerNames.get(peerId) ?? validated.hostName ?? this.visitedHostName;
 
     this.onLayoutChange?.(this.visitedLayout);
     this.onVisitStateChange?.(this.getState());
@@ -438,6 +480,9 @@ export class CabinVisitController {
 
     this.hostPeerId = peerId;
     this.visitedMode = validated.mode;
+    if (!this.visitedHostName) {
+      this.visitedHostName = this.peerNames.get(peerId) ?? null;
+    }
     this.onVisitStateChange?.(this.getState());
     return true;
   }
@@ -445,7 +490,29 @@ export class CabinVisitController {
   public destroy(): void {
     this.clearTransportListeners();
     this.peerLimiters.clear();
+    this.peerNames.clear();
     this.transport = undefined;
+  }
+
+  private handlePlayersChange(
+    players: Map<string, PlayerNetState>,
+    notify: boolean
+  ): void {
+    this.peerNames.clear();
+    for (const [id, player] of players.entries()) {
+      if (player.name) {
+        this.peerNames.set(id, player.name);
+      }
+    }
+    if (this.role === 'visitor' && this.hostPeerId) {
+      const resolved = this.peerNames.get(this.hostPeerId) ?? null;
+      if (resolved && resolved !== this.visitedHostName) {
+        this.visitedHostName = resolved;
+        if (notify) {
+          this.onVisitStateChange?.(this.getState());
+        }
+      }
+    }
   }
 
   private clearTransportListeners(): void {
@@ -490,10 +557,13 @@ export class CabinVisitController {
   }
 
   private buildHostStateMsg(): P2PCabinStateMsg {
+    const rawName = this.getLocalName?.();
+    const trimmedName = rawName?.trim();
     return {
       mode: this.hostMode,
       layout: { items: this.ownLayout.items.map((i) => ({ ...i })) },
       unlocked: this.getHostUnlockedPlaceableIds(),
+      ...(trimmedName ? { hostName: trimmedName } : {}),
     };
   }
 

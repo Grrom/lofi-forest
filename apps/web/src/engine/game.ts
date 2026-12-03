@@ -36,10 +36,12 @@ import { setBiomeDefs } from '../audio/zoneMix';
 import { defaultProgressStore, progressStore } from '../systems/ProgressStore';
 import { handleBiomeDiscovery } from '../systems/biomeDiscovery';
 import { processAchievementEvent } from '../systems/achievements';
+import { StorageManager } from '../systems/StorageManager';
 import {
   createEmptyCabinLayout,
   DEFAULT_CABIN_GRID,
   loadCabinLayout,
+  loadCabinPermissionMode,
   moveItem,
   placeItem,
   removeItem,
@@ -338,6 +340,10 @@ export class GameEngine {
       this.cabinVisit = new CabinVisitController({
         getCatalog: () => assetLoader.getCatalog(),
         getLocalUnlocked: () => progressStore.get().unlockedMaterials,
+        getLocalName: () =>
+          this.player?.assignedName ??
+          this.player?.avatar?.playerName ??
+          StorageManager.get().profile.name,
         onLayoutChange: (layout) => {
           this.cabinLayout = layout;
           if (this.currentMapId === 'cabin') {
@@ -353,6 +359,7 @@ export class GameEngine {
             role: state.role,
             mode: state.mode,
             hostUnlockedIds: state.hostUnlockedIds,
+            hostName: state.hostName,
           });
         },
       });
@@ -640,9 +647,10 @@ export class GameEngine {
     }
     return {
       role: 'solo',
-      mode: 'look',
+      mode: loadCabinPermissionMode(),
       layout: this.cabinLayout,
       hostUnlockedIds: [],
+      hostName: null,
       canLocalDecorate: true,
     };
   }

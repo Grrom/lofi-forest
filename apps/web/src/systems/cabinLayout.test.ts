@@ -6,12 +6,14 @@ import {
   DEFAULT_CABIN_GRID,
   getUnlockedCabinDecor,
   loadCabinLayout,
+  loadCabinPermissionMode,
   MAX_CABIN_ITEMS,
   moveItem,
   parseStoredCabinLayout,
   placeItem,
   removeItem,
   saveCabinLayout,
+  saveCabinPermissionMode,
   validateLayout,
 } from './cabinLayout';
 
@@ -230,5 +232,32 @@ describe('cabinLayout', () => {
     } as Storage;
     expect(() => loadCabinLayout(throwingStorage)).not.toThrow();
     expect(loadCabinLayout(throwingStorage)).toEqual({ items: [] });
+  });
+
+  // Acceptance criteria:
+  // - Default selected option is "Just look around" ('look').
+  // - Selecting "Let friends decorate" updates stored mode in cabin storage.
+  it('persists cabin permission mode in lofi-forest:cabin:v1 alongside layout and defaults to look', () => {
+    const storage = createMemoryStorage();
+
+    // Empty storage defaults to 'look'
+    expect(loadCabinPermissionMode(storage)).toBe('look');
+
+    // Corrupt storage falls back to 'look' without throwing
+    storage.setItem(CABIN_STORAGE_KEY, '{bad-json');
+    expect(loadCabinPermissionMode(storage)).toBe('look');
+
+    // Save layout then save mode -> both are preserved in cabin storage
+    const layout = { items: [{ assetId: 'flower', gx: 2, gy: 3 }] };
+    expect(saveCabinLayout(layout, storage)).toBe(true);
+    expect(saveCabinPermissionMode('decorate', storage)).toBe(true);
+    expect(loadCabinPermissionMode(storage)).toBe('decorate');
+    expect(loadCabinLayout(storage)).toEqual(layout);
+
+    // Subsequent saveCabinLayout preserves the stored permission mode
+    const updatedLayout = { items: [{ assetId: 'rug', gx: 1, gy: 1 }] };
+    expect(saveCabinLayout(updatedLayout, storage)).toBe(true);
+    expect(loadCabinPermissionMode(storage)).toBe('decorate');
+    expect(loadCabinLayout(storage)).toEqual(updatedLayout);
   });
 });

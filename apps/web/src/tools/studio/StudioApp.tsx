@@ -59,7 +59,9 @@ export const StudioApp: React.FC<StudioAppProps> = ({
         style={styles.panel}
       >
         {activeTab === 'characters' && <SpriteStudioApp />}
-        {activeTab === 'assets' && <AssetsTab catalogState={catalogState} />}
+        {activeTab === 'assets' && (
+          <AssetsTab catalogState={catalogState} fetchFn={catalogOptions?.fetchFn} />
+        )}
         {activeTab === 'maps' && <MapsTab catalogState={catalogState} />}
       </div>
     </div>

@@ -73,6 +73,14 @@ describe('spriteSheetModel', () => {
     expect(readPixelHex(erased, STUDIO_FRAME_W - 1 - 10, 12)).toBe('#b85344');
   });
 
+  it('supports custom buffer dimensions in applyPixelEdit and readPixelHex', () => {
+    const buf = new Uint8ClampedArray(32 * 16 * 4);
+    const painted = applyPixelEdit(buf, 5, 3, '#6a8f63', true, 32, 16);
+    expect(readPixelHex(painted, 5, 3, 32, 16)).toBe('#6a8f63');
+    expect(readPixelHex(painted, 26, 3, 32, 16)).toBe('#6a8f63');
+    expect(readPixelHex(painted, 5, 16, 32, 16)).toBeNull();
+  });
+
   it('extracts unique palette swatches and formats pose snippets', () => {
     const swatches = paletteSwatchesOf(lookFor('#b85344', 'cap'));
     expect(swatches.length).toBeGreaterThan(8);
