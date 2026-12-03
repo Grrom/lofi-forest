@@ -22,6 +22,10 @@ export interface Pose {
   yaw?: number;
   /** Chest turn override, radians. */
   turn?: number;
+  /** Lateral shoulder roll in chest space (radians, + dips near/right shoulder and lifts far/left). */
+  shoulderRoll?: number;
+  /** How much each shoulder joint glides toward its swinging hand (0..1). */
+  clavicle?: number;
   /** Extra chest twist (-1..1). */
   twist?: number;
   /** Near (fx, fy) and far (bx, by) hand targets; near (ffx, ffy) and far (fbx, fby) ankle targets. */
@@ -38,6 +42,19 @@ export interface Pose {
   bz?: number;
   fzz?: number;
   bzz?: number;
+  /**
+   * Which way each elbow points (near, far), before the figure is turned. Left out, they hang down and back along x,
+   * which bends an arm the wrong way when the pose heads well off x.
+   */
+  elbows?: [V3, V3];
+  /** Which way each knee points (near, far), before the figure is turned. Left out, forward and a little outward. */
+  knees?: [V3, V3];
+  /** Direction the feet point about the vertical before `yaw` (radians, 0 is +x), outward splay, and toe-down pitch. */
+  footYaw?: number;
+  footSplay?: number;
+  footPitch?: [number, number];
+  /** Dim whichever limb of a pair sits further from the viewer in depth instead of always dimming the left side. */
+  depthDim?: boolean;
   /** Head nod (+ down) and roll. */
   hy?: number;
   hx?: number;
@@ -136,7 +153,7 @@ const M = {
 };
 
 /** Standing easy, in screen terms: hands and feet are where they should end up, y negative is up. */
-export const STAND: Required<Omit<Pose, 'turn' | 'twist' | 'leanDir' | 'fz' | 'bz' | 'fzz' | 'bzz' | 'hy' | 'hx' | 'eyesClosed'>> = {
+export const STAND: Required<Omit<Pose, 'turn' | 'shoulderRoll' | 'clavicle' | 'twist' | 'leanDir' | 'fz' | 'bz' | 'fzz' | 'bzz' | 'elbows' | 'knees' | 'footYaw' | 'footSplay' | 'footPitch' | 'depthDim' | 'hy' | 'hx' | 'eyesClosed'>> = {
   lean: 0, crouch: 0, yaw: 0, fx: -2, fy: -8.5, bx: 4, by: -8.5, ffx: -2, ffy: -4, fbx: 3, fby: -4,
 };
 
@@ -178,7 +195,9 @@ function solve(pose: Pose): Solved {
   turn += (farFwd > 0 ? 34 * DEG * Math.min(1, farFwd) : 0) + (q.twist ?? 0) * 4 * DEG;
   if (q.turn !== undefined) turn = q.turn;
   const hipTurn = M.turn + (turn - M.turn) * 0.45, tilt = Math.atan2(lx, 13), tiltZ = Math.atan2(lz, 13);
-  const Rp = mm(mm(rotX(tiltZ * 0.25), rotZ(-tilt * 0.25)), rotY(-hipTurn)), Rc = mm(mm(rotX(tiltZ), rotZ(-tilt)), rotY(-turn));
+  const Rp = mm(mm(rotX(tiltZ * 0.25), rotZ(-tilt * 0.25)), rotY(-hipTurn));
+  const RcBase = mm(mm(rotX(tiltZ), rotZ(-tilt)), rotY(-turn));
+  const Rc = q.shoulderRoll ? mm(RcBase, rotX(q.shoulderRoll)) : RcBase;
   // feet first: the pelvis sinks if that's what it takes for both legs to reach them
   const ankleN: V3 = [q.ffx, -q.ffy - 1.8, q.fzz ?? 2.4], ankleF: V3 = [q.fbx, -q.fby - 1.8, q.bzz ?? -2.4];
   let pelvis: V3 = [lx * 0.2, M.pelvis - q.crouch, lz * 0.2];
@@ -198,10 +217,17 @@ function solve(pose: Pose): Solved {
   const headTurn = M.turn * 0.9 + (turn - M.turn) * 0.35, nod = tilt * 0.35 + (q.hy ?? 0) * 7 * DEG, roll = (q.hx ?? 0) * 7 * DEG;
   const Rh = mm(mm(rotX(tiltZ * 0.35), rotZ(-nod - roll)), rotY(-headTurn));
   const head = add(neck, mv(Rh, [0.15, M.headUp, 0]));
-  // the arms: shoulders reach a little towards a far hand
+  // the arms: shoulders reach towards a far hand, and optionally glide with the arm's swing
   const pick = (s: number, target: V3) => {
     const base = add(chest, mv(Rc, [0, M.shoulderUp, s * M.shoulderOut])), to = sub(target, base), d = len(to);
-    return add(base, mul(unit(to), Math.min(1.8, Math.max(0, d - 11) * 0.35)));
+    const reach = Math.min(1.8, Math.max(0, d - 11) * 0.35);
+    if (!q.clavicle) return add(base, mul(unit(to), reach));
+    const rest = add(chest, mv(RcBase, [0, -5.5, s * (M.shoulderOut + 0.5)]));
+    const delta = sub(target, rest);
+    return add(
+      add(base, [delta[0] * q.clavicle, delta[1] * q.clavicle * 0.4, delta[2] * q.clavicle]),
+      mul(unit(to), reach)
+    );
   };
   const nearT: V3 = [q.fx, -q.fy, nearZ];
   const farT: V3 = [q.bx, -q.by, q.bz ?? -4.5];
@@ -211,24 +237,29 @@ function solve(pose: Pose): Solved {
     const up = clamp01((T[1] - shoulder[1] + 2) / 10);
     return [-0.55 + up * 1.1, -1 + up * 0.9, s * (0.45 + up * 0.5)];
   };
-  const armN = ik(sN, nearT, M.upper, M.fore, pole(1, nearT, sN));
-  const armF = ik(sF, farT, M.upper, M.fore, pole(-1, farT, sF));
+  const armN = ik(sN, nearT, M.upper, M.fore, q.elbows?.[0] ?? pole(1, nearT, sN));
+  const armF = ik(sF, farT, M.upper, M.fore, q.elbows?.[1] ?? pole(-1, farT, sF));
   // the legs: knees forward, a little out
   const kneePole = (s: number) => mv(Rp, [1, 0, s * 0.35]);
   const hipN = hipAt(1), hipF = hipAt(-1);
-  const legN = ik(hipN, ankleN, M.thigh, M.shin, kneePole(1)), legF = ik(hipF, ankleF, M.thigh, M.shin, kneePole(-1));
+  const legN = ik(hipN, ankleN, M.thigh, M.shin, q.knees?.[0] ?? kneePole(1));
+  const legF = ik(hipF, ankleF, M.thigh, M.shin, q.knees?.[1] ?? kneePole(-1));
   const footDir = (s: number): V3 => {
-    const t = hipTurn * 0.6 + s * 8 * DEG;
+    const t = (q.footYaw ?? hipTurn * 0.6) + s * (q.footSplay ?? 8 * DEG);
     return [Math.cos(t), 0, Math.sin(t)];
   };
+  const footFrame = (end: V3, dir: V3, pitch = 0): Frame3 => ({
+    t: end,
+    R: pitch ? mm(rotY(-Math.atan2(dir[2], dir[0])), rotZ(-pitch)) : rotY(-Math.atan2(dir[2], dir[0])),
+  });
   const B: Record<string, Frame3> = {
     pelvis: { t: pelvis, R: Rp },
     chest: { t: chest, R: Rc },
     head: { t: head, R: Rh },
     neck: { t: neck, R: Rh },
   };
-  B.footN = { t: legN.end, R: rotY(-Math.atan2(footDir(1)[2], footDir(1)[0])) };
-  B.footF = { t: legF.end, R: rotY(-Math.atan2(footDir(-1)[2], footDir(-1)[0])) };
+  B.footN = footFrame(legN.end, footDir(1), q.footPitch?.[0]);
+  B.footF = footFrame(legF.end, footDir(-1), q.footPitch?.[1]);
   return { B, q, armN, armF, legN, legF, sN, sF, hipN, hipF };
 }
 
@@ -386,18 +417,28 @@ function drawBody(S: Solved, hat: HatShape) {
   leg(legF, hipF, PART.thighF, PART.kneeF, PART.shinF, PART.footF, B.footF);
 }
 
-const isFar = (part: number) =>
-  (part >= PART.upperF && part <= PART.handF) || (part >= PART.thighF && part <= PART.footF);
-
 // ---- flat tones, seams, and one clean ink line
 function finish(S: Solved, look: CharacterLook): RenderedPose {
   const ramps: Ramp[] = [
     look.skin, look.hair, look.shirt, look.pants, look.shoes, look.hatMain, look.hatAccent, look.hatTrim,
     look.sole ?? look.shoes,
   ];
+  const isFar = (part: number) =>
+    (part >= PART.upperF && part <= PART.handF) || (part >= PART.thighF && part <= PART.footF);
+  const armZ = (A: Ik, sh: V3) => (sh[2] + A.joint[2] + A.end[2]) / 3;
+  const legZ = (L: Ik, hip: V3) => (hip[2] + L.joint[2] + L.end[2]) / 3;
+  const dArm = armZ(S.armN, S.sN) - armZ(S.armF, S.sF);
+  const dLeg = legZ(S.legN, S.hipN) - legZ(S.legF, S.hipF);
+  const isDim = (part: number) =>
+    S.q.depthDim
+      ? (dArm > 1.0 && part >= PART.upperF && part <= PART.handF) ||
+        (dArm < -1.0 && part >= PART.upperN && part <= PART.handN) ||
+        (dLeg > 1.0 && part >= PART.thighF && part <= PART.footF) ||
+        (dLeg < -1.0 && part >= PART.thighN && part <= PART.footN)
+      : isFar(part);
   const toneOf = (v: number, part: number) => {
     const t = v > 0.8 ? 0 : v > 0.42 ? 1 : v > 0.08 ? 2 : 3;
-    return Math.min(3, t + (isFar(part) ? 1 : 0));
+    return Math.min(3, t + (isDim(part) ? 1 : 0));
   };
   const tones = new Map<number, number>();
   for (const i of touched) tones.set(i, toneOf(Tone[i], Part[i]));
@@ -504,6 +545,23 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
   for (const i of touched) Part[i] = 0;
   touched.length = 0;
   return out;
+}
+
+/** Where every joint of a pose ends up, in rig units (x right, y up, z towards the viewer). */
+export function jointsOf(pose: Pose) {
+  const S = solve(pose);
+  if (S.q.yaw) turnAll(S, S.q.yaw);
+  const limb = (arm: Ik, shoulder: V3, leg: Ik, hip: V3, foot: Frame3) => ({
+    shoulder, elbow: arm.joint, hand: arm.end, hip, knee: leg.joint, ankle: leg.end,
+    /** A point `ahead` of the ankle along the foot and `up` from it. */
+    foot: (ahead: number, up: number): V3 => add(foot.t, mv(foot.R, [ahead, up, 0])),
+  });
+  return {
+    pelvis: S.B.pelvis.t,
+    chest: S.B.chest.t,
+    /** Right, then left. */
+    sides: [limb(S.armN, S.sN, S.legN, S.hipN, S.B.footN), limb(S.armF, S.sF, S.legF, S.hipF, S.B.footF)] as const,
+  };
 }
 
 /** Render a pose at `scale` (1 is about 24 x 38 px). */

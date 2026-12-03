@@ -166,7 +166,9 @@ proportions in `renderTrunk`. Choose the canvas size so **no pixel touches the b
 ### 4.8 The character (`character/`)
 
 The character is a **skeleton** (`rig.ts`): bones with fixed lengths, solved by IK from where the hands and feet should
-be, rendered through a depth buffer into flat tones with an outline.
+be, rendered through a depth buffer into flat tones with an outline. For deep-dive coordinate math (`toPose`), IK reach
+budgets, direction-by-direction locomotion recipes, and pixel-telemetry debugging, read
+[`CHARACTER_ANIMATION_GUIDE.md`](CHARACTER_ANIMATION_GUIDE.md).
 
 - **A pose** says only where the hands (`fx, fy` near, `bx, by` far) and feet (`ffx, ffy`, `fbx, fby`) go, plus
   `lean`, `crouch`, head nod `hy`, `eyesClosed`. The solver works out every joint. Coordinates: x right, y up is NEGATIVE

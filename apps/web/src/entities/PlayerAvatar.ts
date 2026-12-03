@@ -12,7 +12,7 @@ import {
   FRAME_W,
   getCharacterFrame,
 } from '../engine/character/characterTextures';
-import { frameAt, mirrorOf, viewOf } from '../engine/character/poses';
+import { CLIPS, RUNJUMP_STEPS, RUNJUMP_VARIANTS, frameAt, mirrorOf, viewOf } from '../engine/character/poses';
 import {
   destroyEmoteBubble,
   showEmote,
@@ -102,6 +102,7 @@ export class PlayerAvatar extends Container {
 
   private previousAction: PlayerAction = 'idle';
   private actionStartTime = Date.now();
+  private runJumpVariant = -1;
   /** The status icon's animation, when the generated art draws it. */
   private statusAnim: IconAnim | null = null;
   private rigFrameKey = '';
@@ -257,7 +258,12 @@ export class PlayerAvatar extends Container {
 
   private updateRigFrame(now: number): void {
     const view = viewOf(this.facing);
-    const i = frameAt(this.action, now - this.actionStartTime);
+    const elapsed = Math.max(0, now - this.actionStartTime);
+    const i =
+      this.action === 'runjump'
+        ? Math.max(0, this.runJumpVariant) * RUNJUMP_STEPS +
+          Math.min(RUNJUMP_STEPS - 1, Math.floor(elapsed / CLIPS.runjump.frameMs))
+        : frameAt(this.action, elapsed);
     const key = `${this.outfit.colorHex}|${this.outfit.hatId}|${this.action}|${view}|${i}`;
     if (key === this.rigFrameKey) return;
     this.rigFrameKey = key;
@@ -275,6 +281,9 @@ export class PlayerAvatar extends Container {
 
   public setAction(action: PlayerAction): void {
     if (this.action === action) return;
+    if (action === 'runjump') {
+      this.runJumpVariant = (this.runJumpVariant + 1) % RUNJUMP_VARIANTS;
+    }
     this.action = action;
     this.actionStartTime = Date.now();
 
@@ -288,6 +297,9 @@ export class PlayerAvatar extends Container {
    * same action, so setAction() alone would leave its arc measured from the first jump's start.
    */
   public restartAction(): void {
+    if (this.action === 'runjump') {
+      this.runJumpVariant = (this.runJumpVariant + 1) % RUNJUMP_VARIANTS;
+    }
     this.actionStartTime = Date.now();
     this.rigFrameKey = '';
   }

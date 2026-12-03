@@ -50,5 +50,5 @@ Read [`docs/art-style.md`](docs/art-style.md) before creating or changing any sp
 - **View and depth:** 3/4 oblique (~50°), Y-sorted by ground contact point, with a contact shadow under every character, tree and prop.
 - **Sprites:** fully opaque pixels, 3-4 tone cel-shaded ramps, top-left light, 1px hue-shifted outlines. No gradients, blur, translucency or random noise; glows, tints and vignettes go on the atmosphere overlay layer.
 - **Colors:** take them from `ART_PALETTE` / `ATMOSPHERE_COLORS` in `@lofi/shared`, or `art/palette.json` in Pixelbolt recipes. Don't invent new hex values; if one is needed, add it to both files and the guide.
-- **Motion:** sprite poses at 6-12 FPS; movement and camera at 60 FPS.
+- **Motion:** sprite poses at 6-12 FPS; movement and camera at 60 FPS. For character rigging, pose math, locomotion, and pixel-art debugging, read [`docs/CHARACTER_ANIMATION_GUIDE.md`](docs/CHARACTER_ANIMATION_GUIDE.md).
 

@@ -60,3 +60,7 @@ export function clearCharacterFrames(): void {
   for (const f of cache.values()) f.texture.destroy(true);
   cache.clear();
 }
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(clearCharacterFrames);
+}

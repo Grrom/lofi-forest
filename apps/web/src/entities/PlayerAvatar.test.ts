@@ -3,7 +3,7 @@ import { PlayerAvatar } from './PlayerAvatar';
 import { StorageManager } from '../systems/StorageManager';
 import { assetLoader } from '../engine/assets/AssetLoader';
 import { getCharacterFrame } from '../engine/character/characterTextures';
-import { CLIPS } from '../engine/character/poses';
+import { CLIPS, RUNJUMP_STEPS } from '../engine/character/poses';
 import { Graphics, Sprite, Text } from 'pixi.js';
 import { PLAYER_JUMP_HEIGHT_PX, PLAYER_JUMP_MS } from '@lofi/shared';
 
@@ -202,6 +202,45 @@ describe('PlayerAvatar', () => {
       avatar.restartAction();
       const second = peakAt(1_000 + PLAYER_JUMP_MS * 1.5);
       expect(second).toBeCloseTo(first, 0);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('cycles through all three runjump variations across back-to-back and repeated running jumps', () => {
+    vi.useFakeTimers();
+    try {
+      const outfit = { baseId: 'default', hatId: 'none', colorHex: '#b85344' };
+      vi.setSystemTime(2_000);
+      const avatar = new PlayerAvatar({ outfit, action: 'run', facing: 'right' });
+
+      // Jump 1 (transition run -> runjump): plays variant 0 (apex step 2 = frame 2)
+      avatar.restartAction(); // called by LocalPlayer.tryJump while avatar is still 'run'
+      avatar.setAction('runjump');
+      avatar.update(0.016, 2_000 + CLIPS.runjump.frameMs * 2 + 10);
+      expect(avatar.baseSprite.texture).toBe(getCharacterFrame('#b85344', 'none', 'runjump', 'side', 2).texture);
+
+      // Jump 2 (back-to-back Space held while already in 'runjump'): advances to variant 1 (frame 6 + 2 = 8)
+      vi.setSystemTime(2_000 + PLAYER_JUMP_MS);
+      avatar.restartAction();
+      avatar.setAction('runjump');
+      avatar.update(0.016, 2_000 + PLAYER_JUMP_MS + CLIPS.runjump.frameMs * 2 + 10);
+      expect(avatar.baseSprite.texture).toBe(
+        getCharacterFrame('#b85344', 'none', 'runjump', 'side', RUNJUMP_STEPS + 2).texture
+      );
+
+      // Jump 3 (after returning to 'run'): advances to variant 2 (frame 12 + 2 = 14)
+      vi.setSystemTime(2_000 + PLAYER_JUMP_MS * 2);
+      avatar.setAction('run');
+      vi.setSystemTime(2_000 + PLAYER_JUMP_MS * 2 + 160);
+      avatar.restartAction();
+      avatar.setAction('runjump');
+      avatar.update(0.016, 2_000 + PLAYER_JUMP_MS * 2 + 160 + CLIPS.runjump.frameMs * 2 + 10);
+      expect(avatar.baseSprite.texture).toBe(
+        getCharacterFrame('#b85344', 'none', 'runjump', 'side', RUNJUMP_STEPS * 2 + 2).texture
+      );
+
+      avatar.destroy();
     } finally {
       vi.useRealTimers();
     }
