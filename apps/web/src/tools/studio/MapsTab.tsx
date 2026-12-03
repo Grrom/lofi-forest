@@ -17,7 +17,14 @@ import {
   createMapHistory,
   deleteObject,
   eraseTile,
+  addBiomeTrigger,
+  addDoor,
+  addEmitter,
+  addLandmark,
   findObjectAt,
+  findUnreachableLandmarks,
+  setSpawn,
+  toggleCollision,
   getTile,
   moveObject,
   paintTile,
@@ -33,7 +40,28 @@ import {
   type MapTileLayerId,
 } from './mapModel';
 
-export type MapTool = 'paint' | 'erase' | 'place';
+export type MapTool =
+  | 'paint'
+  | 'erase'
+  | 'place'
+  | 'collision'
+  | 'biome'
+  | 'spawn'
+  | 'landmark'
+  | 'door'
+  | 'emitter';
+
+const MAP_TOOLS: readonly { id: MapTool; label: string }[] = [
+  { id: 'paint', label: 'Paint' },
+  { id: 'erase', label: 'Erase' },
+  { id: 'place', label: 'Place' },
+  { id: 'collision', label: 'Collision' },
+  { id: 'biome', label: 'Biome' },
+  { id: 'spawn', label: 'Spawn' },
+  { id: 'landmark', label: 'Landmark' },
+  { id: 'door', label: 'Door' },
+  { id: 'emitter', label: 'Emitter' },
+];
 
 export interface MapsTabProps {
   catalogState: UseCatalogResult;
@@ -150,6 +178,9 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
   const [activeLayer, setActiveLayer] = useState<MapTileLayerId>('ground');
   const [selectedAssetId, setSelectedAssetId] = useState<string | null>(null);
   const [selectedObjectId, setSelectedObjectId] = useState<number | null>(null);
+  const [selectedBiomeId, setSelectedBiomeId] = useState<string>('');
+  const [emitterRadius, setEmitterRadius] = useState<string>('');
+  const [emitterVolume, setEmitterVolume] = useState<string>('');
   const [showGrid, setShowGrid] = useState<boolean>(true);
   const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
   const [zoom, setZoom] = useState<number>(1);
@@ -490,6 +521,53 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
       return;
     }
 
+    const snapX = tileX * doc.tileWidth;
+    const snapY = tileY * doc.tileHeight;
+    const inBounds = tileX >= 0 && tileY >= 0 && tileX < doc.width && tileY < doc.height;
+    if (activeTool === 'collision') {
+      const next = toggleCollision(doc, tileX, tileY);
+      if (next !== doc) setHistory(commitMapChange(history, next));
+      return;
+    }
+    if (activeTool === 'biome') {
+      if (!inBounds) return;
+      const biomeId = selectedBiomeId || catalog?.biomes[0]?.id;
+      if (!biomeId) {
+        setStatusMessage({ kind: 'info', text: 'No biomes in catalog to place.' });
+        return;
+      }
+      // Click adds a 2x2 tile biome rectangle; an existing one is selected and
+      // can be removed with Erase.
+      const next = addBiomeTrigger(doc, biomeId, snapX, snapY, doc.tileWidth * 2, doc.tileHeight * 2);
+      setHistory(commitMapChange(history, next));
+      setSelectedObjectId(next.objects[next.objects.length - 1].id);
+      return;
+    }
+    if (activeTool === 'spawn' || activeTool === 'landmark' || activeTool === 'door' || activeTool === 'emitter') {
+      if (!inBounds) return;
+      let next = doc;
+      if (activeTool === 'spawn') next = setSpawn(doc, snapX, snapY);
+      else if (activeTool === 'landmark') {
+        const n = doc.objects.filter((o) => o.type === 'landmark').length + 1;
+        next = addLandmark(doc, `landmark_${n}`, snapX, snapY);
+      } else if (activeTool === 'door') {
+        const n = doc.objects.filter((o) => o.type === 'door').length + 1;
+        next = addDoor(doc, `door_${n}`, '', snapX, snapY);
+      } else {
+        if (!selectedAsset) {
+          setStatusMessage({ kind: 'info', text: 'Select an emitter asset first.' });
+          return;
+        }
+        next = addEmitter(doc, selectedAsset.id, snapX, snapY, {
+          ...(emitterRadius ? { radius: Number(emitterRadius) } : {}),
+          ...(emitterVolume ? { volume: Number(emitterVolume) } : {}),
+        });
+      }
+      setHistory(commitMapChange(history, next));
+      setSelectedObjectId(next.objects[next.objects.length - 1].id);
+      return;
+    }
+
     if (activeTool === 'erase') {
       const existingTile = getTile(doc, activeLayer, tileX, tileY);
       if (existingTile > 0) {
@@ -505,7 +583,7 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
         return;
       }
 
-      const hit = findObjectAt(doc, px, py);
+      const hit = findObjectAt(doc, px, py, null);
       if (hit) {
         setHistory((prev) => commitMapChange(prev, deleteObject(prev.present, hit.id)));
         if (selectedObjectId === hit.id) {
@@ -651,6 +729,8 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
     }
   };
 
+  const unreachableLandmarks = useMemo(() => findUnreachableLandmarks(doc), [doc]);
+
   const handleSaveMap = async () => {
     const cleanId = sanitizeMapId(mapIdInput);
     if (!cleanId) {
@@ -684,7 +764,13 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
       setAvailableMaps((prev) =>
         Array.from(new Set([...prev, cleanId])).sort()
       );
-      setStatusMessage({ kind: 'success', text: `Saved ${relPath}` });
+      setStatusMessage({
+        kind: 'success',
+        text:
+          unreachableLandmarks.length > 0
+            ? `Saved ${relPath} (warning: unreachable landmarks: ${unreachableLandmarks.join(', ')})`
+            : `Saved ${relPath}`,
+      });
     } catch (err) {
       setStatusMessage({
         kind: 'error',
@@ -874,18 +960,56 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
         {/* Toolbar */}
         <div style={styles.toolbar}>
           <div style={styles.row} role="group" aria-label="Map Tools">
-            {(['paint', 'erase', 'place'] as const).map((tool) => (
+            {MAP_TOOLS.map((tool) => (
               <button
-                key={tool}
+                key={tool.id}
                 type="button"
-                aria-pressed={activeTool === tool}
-                onClick={() => setActiveTool(tool)}
-                style={chipStyle(activeTool === tool)}
+                aria-pressed={activeTool === tool.id}
+                onClick={() => setActiveTool(tool.id)}
+                style={chipStyle(activeTool === tool.id)}
               >
-                {tool === 'paint' ? 'Paint' : tool === 'erase' ? 'Erase' : 'Place'}
+                {tool.label}
               </button>
             ))}
           </div>
+
+          {activeTool === 'biome' && (
+            <select
+              aria-label="Biome"
+              value={selectedBiomeId}
+              onChange={(e) => setSelectedBiomeId(e.target.value)}
+              style={styles.input}
+            >
+              {(catalog?.biomes ?? []).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {activeTool === 'emitter' && (
+            <div style={styles.row}>
+              <input
+                aria-label="Emitter radius"
+                placeholder="radius"
+                value={emitterRadius}
+                onChange={(e) => setEmitterRadius(e.target.value)}
+                style={styles.input}
+              />
+              <input
+                aria-label="Emitter volume"
+                placeholder="volume 0-1"
+                value={emitterVolume}
+                onChange={(e) => setEmitterVolume(e.target.value)}
+                style={styles.input}
+              />
+            </div>
+          )}
+          {unreachableLandmarks.length > 0 && (
+            <div role="alert" style={{ color: '#e8c170', fontSize: 11 }}>
+              Warning: unreachable landmarks: {unreachableLandmarks.join(', ')}
+            </div>
+          )}
 
           <div style={styles.row} role="group" aria-label="Tile Layer">
             <span style={studioPanelStyles.muted}>Layer:</span>

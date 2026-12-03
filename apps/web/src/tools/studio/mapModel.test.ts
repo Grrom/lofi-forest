@@ -4,6 +4,10 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parseTiledMap, type TiledMapJson } from '../../engine/tiled';
 import {
+  addBiomeTrigger,
+  addDoor,
+  addEmitter,
+  addLandmark,
   canRedo,
   canUndo,
   commitMapChange,
@@ -12,6 +16,7 @@ import {
   createMapHistory,
   deleteObject,
   eraseTile,
+  findUnreachableLandmarks,
   findObjectAt,
   getTile,
   moveObject,
@@ -19,6 +24,11 @@ import {
   parseMapJson,
   placeObject,
   redoMap,
+  resizeBiomeTrigger,
+  setSpawn,
+  setEmitterOverrides,
+  toggleCollision,
+  deleteBiomeTrigger,
   serializeMapJson,
   serializeMapString,
   undoMap,
@@ -224,5 +234,67 @@ describe('mapModel (pure, no Pixi)', () => {
       x: 64,
       y: 64,
     });
+  });
+});
+
+describe('mapModel collisions, biomes, spawn, emitters', () => {
+  // "Collision paint toggles cells in the collision layer (test)."
+  it('collision paint toggles cells in the collision layer', () => {
+    let doc = createMap({ id: 't', width: 4, height: 4 });
+    doc = toggleCollision(doc, 1, 2);
+    expect(getTile(doc, 'collision', 1, 2)).toBe(1);
+    expect(parseTiledMap(serializeMapJson(doc)).collision[2 * 4 + 1]).toBe(1);
+    doc = toggleCollision(doc, 1, 2);
+    expect(getTile(doc, 'collision', 1, 2)).toBe(0);
+    expect(toggleCollision(doc, 9, 9)).toBe(doc);
+  });
+
+  // "A biome rectangle serializes as biome_trigger with the biome property and parses back."
+  it('biome rectangle serializes as biome_trigger and parses back', () => {
+    let doc = createMap({ id: 't', width: 10, height: 10 });
+    doc = addBiomeTrigger(doc, 'meadow', 32, 64, 96, 64);
+    const id = doc.objects[0].id;
+    doc = resizeBiomeTrigger(doc, id, 128, 32);
+    const json = JSON.parse(serializeMapString(doc)) as TiledMapJson;
+    const raw = json.layers.find((l) => l.type === 'objectgroup')!.objects![0];
+    expect(raw.type).toBe('biome_trigger');
+    expect(raw.properties).toContainEqual(expect.objectContaining({ name: 'biome', value: 'meadow' }));
+    const parsed = parseTiledMap(json);
+    expect(parsed.biomeTriggers).toEqual([
+      expect.objectContaining({ biome: 'meadow', x: 32, y: 64, width: 128, height: 32 }),
+    ]);
+    expect(deleteBiomeTrigger(doc, id).objects).toHaveLength(0);
+  });
+
+  // "Emitter objects serialize and parse with overrides."
+  it('emitter objects serialize and parse with overrides', () => {
+    let doc = createMap({ id: 't', width: 10, height: 10 });
+    doc = addEmitter(doc, 'record_player', 64, 64, { radius: 200, volume: 0.5 });
+    doc = setEmitterOverrides(doc, doc.objects[0].id, { volume: 0.25 });
+    const json = JSON.parse(serializeMapString(doc)) as TiledMapJson;
+    const parsed = parseTiledMap(json);
+    expect(parsed.emitters).toEqual([
+      expect.objectContaining({ assetId: 'record_player', radius: 200, volume: 0.25 }),
+    ]);
+  });
+
+  // "Map with an unreachable landmark reports it via the pure validator (test)."
+  // "Saved maps load in the game (parse test using the produced JSON)."
+  it('reports unreachable landmarks and the saved JSON parses in the game parser', () => {
+    let doc = createMap({ id: 't', width: 8, height: 4 });
+    doc = setSpawn(doc, 0, 0);
+    doc = setSpawn(doc, 32, 32);
+    expect(doc.objects.filter((o) => o.type === 'spawn')).toHaveLength(1);
+    doc = addLandmark(doc, 'near', 64, 32, 'Near', 40);
+    doc = addLandmark(doc, 'far', 224, 32, 'Far', 40);
+    doc = addDoor(doc, 'a', 'b', 0, 96);
+    expect(findUnreachableLandmarks(doc)).toEqual([]);
+    for (let y = 0; y < 4; y++) doc = toggleCollision(doc, 4, y);
+    expect(findUnreachableLandmarks(doc)).toEqual(['far']);
+
+    const parsed = parseTiledMap(JSON.parse(serializeMapString(doc)) as TiledMapJson);
+    expect(parsed.spawn).toEqual(expect.objectContaining({ tileX: 1, tileY: 1 }));
+    expect(parsed.landmarks.map((l) => l.id)).toEqual(['near', 'far']);
+    expect(parsed.doors[0]).toEqual(expect.objectContaining({ doorId: 'a', targetDoorId: 'b' }));
   });
 });
