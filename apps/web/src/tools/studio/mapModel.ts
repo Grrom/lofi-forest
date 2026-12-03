@@ -1,4 +1,5 @@
 import { TILE_SIZE } from '@lofi/shared';
+import { bfsReachableLandmarks, parseTiledMap } from '../../engine/tiled';
 import type {
   TiledMapJson,
   TiledRawLayer,
@@ -7,6 +8,9 @@ import type {
 } from '../../engine/tiled';
 
 export type MapTileLayerId = 'ground' | 'decor' | 'entities' | 'canopy';
+
+/** Any tile layer in the document, including the non-visual collision layer. */
+export type MapAnyLayerId = MapTileLayerId | 'collision';
 
 export const MAP_TILE_LAYERS: readonly MapTileLayerId[] = [
   'ground',
@@ -149,7 +153,7 @@ export function createMap(options: CreateMapOptions = {}): MapDocument {
 /** Read a tile GID on `layer` at `(x, y)`, returning 0 when out of bounds. */
 export function getTile(
   doc: MapDocument,
-  layer: MapTileLayerId,
+  layer: MapAnyLayerId,
   x: number,
   y: number
 ): number {
@@ -160,7 +164,7 @@ export function getTile(
 /** Paint a tile `gid` onto `(layer, x, y)`. Returns `doc` unchanged if no-op or out of bounds. */
 export function paintTile(
   doc: MapDocument,
-  layer: MapTileLayerId,
+  layer: MapAnyLayerId,
   x: number,
   y: number,
   gid: number
@@ -187,7 +191,7 @@ export function paintTile(
 /** Erase the tile on `(layer, x, y)` by setting its GID to 0. */
 export function eraseTile(
   doc: MapDocument,
-  layer: MapTileLayerId,
+  layer: MapAnyLayerId,
   x: number,
   y: number
 ): MapDocument {
@@ -278,6 +282,242 @@ export function findObjectAt(
     }
   }
   return undefined;
+}
+
+// -------------------------------------------------------------
+// Collision, biome areas, spawn, landmarks, doors, emitters
+// -------------------------------------------------------------
+
+/** Set a collision cell solid (`true`) or open (`false`). No-op when out of bounds or unchanged. */
+export function setCollision(
+  doc: MapDocument,
+  x: number,
+  y: number,
+  solid: boolean
+): MapDocument {
+  return paintTile(doc, 'collision', x, y, solid ? 1 : 0);
+}
+
+/** Toggle a collision cell between solid and open. */
+export function toggleCollision(doc: MapDocument, x: number, y: number): MapDocument {
+  if (!Number.isInteger(x) || !Number.isInteger(y)) return doc;
+  if (x < 0 || y < 0 || x >= doc.width || y >= doc.height) return doc;
+  return setCollision(doc, x, y, getTile(doc, 'collision', x, y) === 0);
+}
+
+function upsertProperty(
+  props: TiledRawProperty[] | undefined,
+  entry: TiledRawProperty
+): TiledRawProperty[] {
+  const next = cloneProperties(props) ?? [];
+  const idx = next.findIndex((p) => p.name === entry.name);
+  if (idx >= 0) next[idx] = entry;
+  else next.push(entry);
+  return next;
+}
+
+function addTypedObject(
+  doc: MapDocument,
+  obj: Omit<MapObject, 'id'>
+): MapDocument {
+  return { ...doc, objects: [...doc.objects, { ...obj, id: nextObjectId(doc) }] };
+}
+
+/** Add a `biome_trigger` rectangle (pixel coords) carrying the `biome` property. */
+export function addBiomeTrigger(
+  doc: MapDocument,
+  biome: string,
+  x: number,
+  y: number,
+  width: number,
+  height: number
+): MapDocument {
+  return addTypedObject(doc, {
+    name: biome,
+    type: 'biome_trigger',
+    x,
+    y,
+    width: Math.max(doc.tileWidth, width),
+    height: Math.max(doc.tileHeight, height),
+    visible: true,
+    properties: [{ name: 'biome', type: 'string', value: biome }],
+  });
+}
+
+/** Resize a rectangle object (min one tile). */
+export function resizeBiomeTrigger(
+  doc: MapDocument,
+  objectId: number,
+  width: number,
+  height: number
+): MapDocument {
+  const idx = doc.objects.findIndex((o) => o.id === objectId && o.type === 'biome_trigger');
+  if (idx < 0) return doc;
+  const w = Math.max(doc.tileWidth, width);
+  const h = Math.max(doc.tileHeight, height);
+  const cur = doc.objects[idx];
+  if (cur.width === w && cur.height === h) return doc;
+  const objects = doc.objects.slice();
+  objects[idx] = { ...cur, width: w, height: h };
+  return { ...doc, objects };
+}
+
+/** Change the biome id of an existing `biome_trigger`. */
+export function setBiomeTriggerBiome(
+  doc: MapDocument,
+  objectId: number,
+  biome: string
+): MapDocument {
+  const idx = doc.objects.findIndex((o) => o.id === objectId && o.type === 'biome_trigger');
+  if (idx < 0) return doc;
+  const objects = doc.objects.slice();
+  objects[idx] = {
+    ...doc.objects[idx],
+    name: biome,
+    properties: upsertProperty(doc.objects[idx].properties, {
+      name: 'biome',
+      type: 'string',
+      value: biome,
+    }),
+  };
+  return { ...doc, objects };
+}
+
+/** Delete a `biome_trigger` (alias of `deleteObject`, restricted to that type). */
+export function deleteBiomeTrigger(doc: MapDocument, objectId: number): MapDocument {
+  const obj = doc.objects.find((o) => o.id === objectId);
+  return obj && obj.type === 'biome_trigger' ? deleteObject(doc, objectId) : doc;
+}
+
+/** Set the single spawn object, replacing any existing one. */
+export function setSpawn(doc: MapDocument, x: number, y: number): MapDocument {
+  const rest = doc.objects.filter((o) => o.type !== 'spawn');
+  const withoutSpawn = { ...doc, objects: rest };
+  return addTypedObject(withoutSpawn, {
+    name: 'spawn',
+    type: 'spawn',
+    x,
+    y,
+    width: doc.tileWidth,
+    height: doc.tileHeight,
+    visible: true,
+  });
+}
+
+/** Add a landmark object with `id`, `label` and `radius` properties. */
+export function addLandmark(
+  doc: MapDocument,
+  landmarkId: string,
+  x: number,
+  y: number,
+  label = landmarkId,
+  radius = doc.tileWidth * 3
+): MapDocument {
+  return addTypedObject(doc, {
+    name: landmarkId,
+    type: 'landmark',
+    x,
+    y,
+    width: doc.tileWidth,
+    height: doc.tileHeight,
+    visible: true,
+    properties: [
+      { name: 'id', type: 'string', value: landmarkId },
+      { name: 'label', type: 'string', value: label },
+      { name: 'radius', type: 'float', value: radius },
+    ],
+  });
+}
+
+/** Add a door object linking to `targetDoorId` (and optionally another map). */
+export function addDoor(
+  doc: MapDocument,
+  doorId: string,
+  targetDoorId: string,
+  x: number,
+  y: number,
+  targetMap?: string
+): MapDocument {
+  const properties: TiledRawProperty[] = [
+    { name: 'doorId', type: 'string', value: doorId },
+    { name: 'targetDoorId', type: 'string', value: targetDoorId },
+  ];
+  if (targetMap) properties.push({ name: 'targetMap', type: 'string', value: targetMap });
+  return addTypedObject(doc, {
+    name: doorId,
+    type: 'door',
+    x,
+    y,
+    width: doc.tileWidth,
+    height: doc.tileHeight,
+    visible: true,
+    properties,
+  });
+}
+
+export interface EmitterOverrides {
+  radius?: number;
+  volume?: number;
+}
+
+/** Add an `emitter` object with `assetId` and optional radius/volume overrides. */
+export function addEmitter(
+  doc: MapDocument,
+  assetId: string,
+  x: number,
+  y: number,
+  overrides: EmitterOverrides = {}
+): MapDocument {
+  const properties: TiledRawProperty[] = [
+    { name: 'assetId', type: 'string', value: assetId },
+  ];
+  if (overrides.radius !== undefined && Number.isFinite(overrides.radius)) {
+    properties.push({ name: 'radius', type: 'float', value: overrides.radius });
+  }
+  if (overrides.volume !== undefined && Number.isFinite(overrides.volume)) {
+    properties.push({ name: 'volume', type: 'float', value: overrides.volume });
+  }
+  return addTypedObject(doc, {
+    name: assetId,
+    type: 'emitter',
+    x,
+    y,
+    width: doc.tileWidth,
+    height: doc.tileHeight,
+    visible: true,
+    assetId,
+    properties,
+  });
+}
+
+/** Update radius/volume overrides on an existing emitter. */
+export function setEmitterOverrides(
+  doc: MapDocument,
+  objectId: number,
+  overrides: EmitterOverrides
+): MapDocument {
+  const idx = doc.objects.findIndex((o) => o.id === objectId && o.type === 'emitter');
+  if (idx < 0) return doc;
+  let props = doc.objects[idx].properties;
+  if (overrides.radius !== undefined) {
+    props = upsertProperty(props, { name: 'radius', type: 'float', value: overrides.radius });
+  }
+  if (overrides.volume !== undefined) {
+    props = upsertProperty(props, { name: 'volume', type: 'float', value: overrides.volume });
+  }
+  const objects = doc.objects.slice();
+  objects[idx] = { ...doc.objects[idx], properties: props };
+  return { ...doc, objects };
+}
+
+/**
+ * Pure validator: ids of landmarks not reachable from spawn over non-solid tiles
+ * (doors connected). Uses the same parse + BFS as the game.
+ */
+export function findUnreachableLandmarks(doc: MapDocument): string[] {
+  const parsed = parseTiledMap(serializeMapJson(doc));
+  const reached = bfsReachableLandmarks(parsed, true);
+  return parsed.landmarks.map((l) => l.id).filter((id) => !reached.has(id));
 }
 
 /** Serialize a `MapDocument` into Tiled `.tmj` JSON (`TiledMapJson`). */
