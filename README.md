@@ -20,6 +20,11 @@ Run the web client (Vite):
 pnpm --filter web dev
 ```
 
+Run the dev-only Studio (Characters, Assets, Maps at `/studio.html`):
+```bash
+pnpm --filter web studio
+```
+
 Run the public server (`PORT=8080`):
 ```bash
 pnpm --filter public-server dev
