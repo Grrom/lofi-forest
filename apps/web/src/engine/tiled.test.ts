@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { Container } from 'pixi.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { Container, Texture } from 'pixi.js';
 import { createWorldLayers, updateEntityZIndexes } from './layers';
 import { renderTiledMap, parseTiledMap } from './tiled';
+import { AssetLoader } from './assets/AssetLoader';
 import { generateStarterMap } from './starterMapData';
 import { SWAY_FRAME_MS, swayFrameAt } from './trees/treeArt';
 import { WATER_FRAMES, WATER_FRAME_MS } from './art/tiles';
@@ -213,5 +216,103 @@ describe('World Layers & Tiled Rendering', () => {
         assetId: 'record_player',
       },
     ]);
+  });
+
+  // Acceptance criterion:
+  // "`parseTiledMap` returns `props` and still parses `starter.tmj` unchanged."
+  it('parseTiledMap returns props array and still parses starter.tmj unchanged', () => {
+    const starterPath = resolve(__dirname, '../../public/assets/maps/starter.tmj');
+    const rawStarter = JSON.parse(readFileSync(starterPath, 'utf-8'));
+    const parsedFromFile = parseTiledMap(rawStarter);
+    const parsedFromGen = parseTiledMap(generateStarterMap());
+
+    expect(Array.isArray(parsedFromFile.props)).toBe(true);
+    expect(parsedFromFile.props).toEqual([]);
+    expect(parsedFromFile).toEqual(parsedFromGen);
+  });
+
+  it('renders prop objects with catalog defs and Y-sorts by baseY', () => {
+    const raw = generateStarterMap();
+    const objectsLayer = raw.layers.find((l) => l.name === 'objects')!;
+    objectsLayer.objects!.push(
+      {
+        id: 301,
+        name: 'clearing_bench',
+        type: 'prop',
+        x: 160,
+        y: 128,
+        width: 32,
+        height: 32,
+        properties: [{ name: 'assetId', type: 'string', value: 'bench' }],
+      },
+      {
+        id: 302,
+        name: 'tall_fire',
+        type: 'prop',
+        x: 192,
+        y: 128,
+        width: 32,
+        height: 32,
+        properties: [{ name: 'assetId', type: 'string', value: 'campfire' }],
+      }
+    );
+
+    const parsed = parseTiledMap(raw);
+    const loader = new AssetLoader();
+    const benchTex = new Texture();
+    const campfireTex = new Texture();
+    loader.registerGenerator('gen:bench', () => benchTex);
+    loader.registerGenerator('gen:campfire', () => campfireTex);
+    loader.setCatalog({
+      schemaVersion: 1,
+      assets: [
+        {
+          schemaVersion: 1,
+          id: 'bench',
+          name: 'Wooden Bench',
+          category: 'seat',
+          visual: { kind: 'procedural', generator: 'gen:bench' },
+          size: { w: 32, h: 32 },
+          baseY: 22,
+        },
+        {
+          schemaVersion: 1,
+          id: 'campfire',
+          name: 'Campfire',
+          category: 'prop',
+          visual: { kind: 'procedural', generator: 'gen:campfire' },
+          size: { w: 32, h: 60 },
+          baseY: 60,
+        },
+      ],
+      biomes: [],
+      achievements: [],
+      diagnostics: [],
+    });
+
+    const stage = new Container();
+    const layers = createWorldLayers(stage);
+    const renderer = renderTiledMap(parsed, layers, loader);
+
+    expect(renderer.propSprites).toHaveLength(2);
+    const [benchSprite, fireSprite] = renderer.propSprites;
+    expect(layers.entityLayer.children).toContain(benchSprite);
+    expect(layers.entityLayer.children).toContain(fireSprite);
+
+    expect(benchSprite.texture).toBe(benchTex);
+    expect(benchSprite.x).toBe(160);
+    expect(benchSprite.y).toBe(128);
+    expect(benchSprite.width).toBe(32);
+    expect(benchSprite.height).toBe(32);
+    expect((benchSprite as any).footY).toBe(128 + 22);
+    expect(benchSprite.zIndex).toBe(150);
+
+    expect(fireSprite.texture).toBe(campfireTex);
+    expect(fireSprite.x).toBe(192);
+    expect(fireSprite.y).toBe(128 + 32 - 60);
+    expect(fireSprite.width).toBe(32);
+    expect(fireSprite.height).toBe(60);
+    expect((fireSprite as any).footY).toBe(128 + 32);
+    expect(fireSprite.zIndex).toBe(160);
   });
 });
