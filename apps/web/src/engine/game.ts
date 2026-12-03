@@ -37,7 +37,7 @@ import { mapFileForSlot } from './mapSlots';
 import { stepPixelSprites } from './art/pixelTextures';
 import { SpectatorCycleController } from '../systems/spectator';
 import { audioEngine } from '../audio/AudioEngine';
-import { FootstepTracker, surfaceAt } from '../audio/footsteps';
+import { FootstepTracker, RustleTracker, surfaceAt } from '../audio/footsteps';
 import { setBiomeDefs } from '../audio/zoneMix';
 import { defaultProgressStore, progressStore } from '../systems/ProgressStore';
 import { handleBiomeDiscovery } from '../systems/biomeDiscovery';
@@ -132,6 +132,7 @@ export class GameEngine {
   private updateIntervalId: any = null;
   private footstepIntervalId: ReturnType<typeof setInterval> | null = null;
   private footsteps = new FootstepTracker();
+  private rustles = new RustleTracker();
   private unsubBiomeChanged?: () => void;
   private unsubPlayerSat?: () => void;
   private unsubPomoCompleted?: () => void;
@@ -466,10 +467,19 @@ export class GameEngine {
     this.footstepIntervalId = setInterval(() => {
       const player = this.player;
       if (!player || !this.parsedMap) return;
-      const footfall = this.footsteps.update(player, Date.now());
+      const map = this.parsedMap;
+      const tx = Math.floor(player.x / map.tileWidth), ty = Math.floor(player.y / map.tileHeight);
+      const tile = ty * map.width + tx;
+      const pace = map.pace?.[tile] ?? 1;
+      const { x, y, action, jumpEndsAtMs } = player;
+      const footfall = this.footsteps.update({ x, y, action, jumpEndsAtMs, pace }, Date.now());
+      if (this.rustles.update(tile, pace < 1, action, footfall)) {
+        audioEngine.playRustle();
+        this.mapRenderer?.rustle(tx, ty);
+      }
       if (!footfall) return;
-      const surface = surfaceAt(this.parsedMap, player.x, player.y, assetLoader.getCatalog()?.assets);
-      if (surface) audioEngine.playFootstep(surface, footfall === 'land');
+      const surface = surfaceAt(map, x, y, assetLoader.getCatalog()?.assets);
+      if (surface) audioEngine.playFootstep(surface, footfall === 'land', pace < 1);
     }, FOOTSTEP_CHECK_INTERVAL_MS);
   }
 
@@ -590,6 +600,8 @@ export class GameEngine {
         collision: parsed.collision,
         paintedCollision: parsed.paintedCollision,
         boxes: parsed.boxes,
+        water: parsed.water,
+        pace: parsed.pace,
       };
       if (options?.repositionPlayer) {
         this.player.placeAtMapEntry(options.targetDoorId);

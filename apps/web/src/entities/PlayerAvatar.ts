@@ -60,6 +60,8 @@ const RIG_STATUS_Y = -76;
 const BUBBLE_ANCHOR_DROP = -8;
 const HAT_CLEARANCE = 8;
 
+const isStride = (a: PlayerAction) => a === 'walk' || a === 'run';
+
 /** Both jumps lift the whole figure off its shadow. */
 const isJump = (a: PlayerAction) => a === 'jump' || a === 'runjump';
 
@@ -107,6 +109,7 @@ export class PlayerAvatar extends Container {
   private bodyShape = { scaleX: 1, scaleY: 1, rotation: 0 };
   private still = prefersReducedMotion();
   private actionStartTime = Date.now();
+  private pace = 1;
   private runJumpVariant = -1;
   /** The status icon's animation, when the generated art draws it. */
   private statusAnim: IconAnim | null = null;
@@ -268,7 +271,7 @@ export class PlayerAvatar extends Container {
       this.action === 'runjump'
         ? Math.max(0, this.runJumpVariant) * RUNJUMP_STEPS +
           Math.min(RUNJUMP_STEPS - 1, Math.floor(elapsed / CLIPS.runjump.frameMs))
-        : frameAt(this.action, elapsed);
+        : frameAt(this.action, elapsed * (isStride(this.action) ? this.pace : 1));
     const key = `${this.outfit.colorHex}|${this.outfit.hatId}|${this.action}|${view}|${i}`;
     if (key === this.rigFrameKey) return;
     this.rigFrameKey = key;
@@ -282,6 +285,15 @@ export class PlayerAvatar extends Container {
   /** Particles (Zzz, celebrate burst) start around the head. */
   private get particleOriginY(): number {
     return this.isRigged ? this.rigCrown.y + 2 : -14;
+  }
+
+  /**
+   * Slow the walk and run cycles to match slower going (1 is normal). The cycle carries on from the same pose.
+   */
+  public setPace(pace: number, now: number = Date.now()): void {
+    if (pace === this.pace) return;
+    if (isStride(this.action)) this.actionStartTime = now - ((now - this.actionStartTime) * this.pace) / pace;
+    this.pace = pace;
   }
 
   public setAction(action: PlayerAction): void {

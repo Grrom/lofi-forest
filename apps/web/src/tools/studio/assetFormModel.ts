@@ -1,3 +1,4 @@
+import { bush } from '../../engine/art/bushes';
 import { cottage } from '../../engine/art/house';
 import { boulder } from '../../engine/art/boulders';
 import type { PixelsVisual } from '@lofi/shared';
@@ -79,6 +80,7 @@ export interface AssetFormState {
   biomeUnlockId: string;
   cabinPlaceable: boolean;
   footstep?: AssetDef['footstep'];
+  walkSpeed?: number;
 }
 
 export interface PaletteSwatch {
@@ -241,6 +243,7 @@ export function defToForm(def: AssetDef): AssetFormState {
     biomeUnlockId: def.biomeUnlockId ?? '',
     cabinPlaceable: Boolean(def.cabinPlaceable),
     footstep: def.footstep,
+    walkSpeed: def.walkSpeed,
   };
 }
 
@@ -355,6 +358,7 @@ export function formToDef(form: AssetFormState): AssetDef {
     ...(biomeUnlockId !== '' ? { biomeUnlockId } : {}),
     ...(form.cabinPlaceable ? { cabinPlaceable: true } : {}),
     ...(form.footstep ? { footstep: form.footstep } : {}),
+    ...(form.walkSpeed !== undefined ? { walkSpeed: form.walkSpeed } : {}),
   };
 }
 
@@ -648,6 +652,9 @@ const PROCEDURAL_PIX_MAP: Readonly<Record<string, () => Pix>> = {
   'proc:dirt_path': () => tilesArt.dirt(0),
   'proc:sand_path': () => tilesArt.sand(0),
   'proc:stepping_stone': () => tilesArt.steppingStone(0),
+  'proc:bush': () => bush(0, 0),
+  'proc:bush_medium': () => bush(0, 0, 'medium'),
+  'proc:bush_large': () => bush(0, 0, 'large'),
   'proc:boulder_small': () => boulder('small'),
   'proc:boulder_medium': () => boulder('medium'),
   'proc:boulder_large': () => boulder('large'),

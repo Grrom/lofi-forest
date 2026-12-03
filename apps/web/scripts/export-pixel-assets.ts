@@ -28,17 +28,21 @@ const fromTree = (t: TreePixels): Pix => {
 const trees = TREE_VARIANTS.flatMap((variant) => range(SHAPES_PER_VARIANT).map((shape) => ({ variant, shape })));
 const MASKS = range(16);
 const EDGES = range(15, 1);
+const SPILLS = [...new Set(range(256).map(T.bankMask))].filter(Boolean);
+const spills = (g: 'grass' | 'dirt') =>
+  grid(SPILLS, range(T.SPILL_VARIANTS), (m, v) => [`spill:${g}:${m}:${v}`, T.spill(m, g, v)]);
 
 // The keys match the texture cache keys in artTextures.ts and treeTextures.ts
 const ASSETS: Record<string, () => Pictures> = {
   grass_0: () => ({
+    ...spills('grass'),
     ...each(range(T.GRASS_VARIANTS), (v) => [`grass:${v}`, T.grass(v)]),
     ...grid(range(P.TUFT_VARIANTS), range(P.SWAY_FRAMES_SMALL), (v, f) => [`tuft:${v}:${f}`, P.tuft(v, f)]),
   }),
   grass_1: () => each(range(T.GRASS_FLOWER_VARIANTS), (v) => [`grassFlowers:${v}`, T.grassFlowers(v)]),
   dirt_path: () => ({
     ...each(range(T.DIRT_VARIANTS), (v) => [`dirt:${v}`, T.dirt(v)]),
-    ...grid(EDGES, range(2), (m, v) => [`dirtFringe:${m}:${v}`, T.dirtFringe(m, v)]),
+    ...spills('dirt'),
   }),
   water_0: () => ({
     ...grid(range(T.WATER_VARIANTS), range(T.WATER_FRAMES), (v, f) => [`water:${v}:${f}`, T.water(v, f)]),

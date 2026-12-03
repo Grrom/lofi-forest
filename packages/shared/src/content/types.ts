@@ -121,6 +121,8 @@ export interface AssetDef {
   size: AssetSize;
   gid?: number;
   collision?: CollisionBounds;
+  /** Walking speed, as a share of normal, while standing on this asset's tile. */
+  walkSpeed?: number;
   /** Per-look settings, keyed by look name (tree types). */
   variants?: Record<string, AssetVariant>;
   interaction?: AssetInteraction;

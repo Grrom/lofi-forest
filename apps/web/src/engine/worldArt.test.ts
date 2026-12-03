@@ -4,7 +4,7 @@ import { createWorldLayers } from './layers';
 import { parseTiledMap, renderTiledMap } from './tiled';
 import { GID, generateStarterMap } from './starterMapData';
 import { art } from './art/artTextures';
-import { SIDE, WATER_FRAME_MS } from './art/tiles';
+import { SIDE, WATER_FRAME_MS, WATER_VARIANTS } from './art/tiles';
 import { CAMPFIRE_FRAME_MS, CAMPFIRE_H, SWAY_FRAME_MS_SMALL } from './art/props';
 import { SEAT_SORT_LIFT_PX, WorldArt } from './worldArt';
 
@@ -20,13 +20,16 @@ const spriteAt = (c: Container, x: number, y: number, tile = 32) =>
   c.children.filter((s): s is Sprite => s instanceof Sprite && s.x === x * tile && s.y === y * tile);
 
 describe('world art on the starter map', () => {
-  it('draws the lake shore: foam on the sides of water tiles that meet land, nothing in open water', () => {
+  it('draws the lake shore: a bank on water tiles that meet land, nothing in open water', () => {
     const { layers } = build();
-    // the lake is x 2..22, y 16..48: its west edge meets grass, its north-west corner meets grass on two sides
-    expect(spriteAt(layers.groundDecorLayer, 2, 20).some((s) => s.texture === art.shore(SIDE.W, 0))).toBe(true);
-    expect(spriteAt(layers.groundDecorLayer, 2, 16).some((s) => s.texture === art.shore(SIDE.N | SIDE.W, 0))).toBe(true);
-    const open = spriteAt(layers.groundDecorLayer, 10, 40).filter((s) => [0, 1, 2, 3, 4, 5, 6, 7].some((m) => [1, 2, 4, 8].some((side) => s.texture === art.shore(side, m))));
-    expect(open).toHaveLength(0);
+    // the lake is x 2..22, y 16..48: its west edge meets land, its north-west corner meets it on two sides
+    const banks = (mask: number) =>
+      (['grass', 'dirt', 'sand'] as const).map((ground) => art.bank(mask, 0, ground));
+    const has = (x: number, y: number, mask: number) =>
+      spriteAt(layers.groundDecorLayer, x, y).some((s) => banks(mask).includes(s.texture));
+    expect(has(2, 20, SIDE.W)).toBe(true);
+    expect(has(2, 16, SIDE.N | SIDE.W)).toBe(true);
+    expect(spriteAt(layers.groundDecorLayer, 10, 40)).toHaveLength(0);
   });
 
   it('foam laps against the pier too', () => {
@@ -45,7 +48,9 @@ describe('world art on the starter map', () => {
 
   it('lets meadow grow over the edges of the path, but not where path meets path', () => {
     const { layers } = build();
-    const fringed = (x: number, y: number) => spriteAt(layers.groundDecorLayer, x, y).filter((s) => [0, 1].some((v) => [SIDE.N, SIDE.S, SIDE.N | SIDE.S, SIDE.E, SIDE.W].some((m) => s.texture === art.dirtFringe(m, v))));
+    const fringed = (x: number, y: number) =>
+      spriteAt(layers.groundDecorLayer, x, y).filter((s) =>
+        [0, 1].some((v) => [SIDE.N, SIDE.S].some((m) => s.texture === art.spill(m, 'grass', v))));
     // the path is two tiles wide (y 31..32): grass on the north of the top row, the south of the bottom row
     expect(fringed(30, 31)).toHaveLength(1);
     expect(fringed(30, 32)).toHaveLength(1);
@@ -124,8 +129,8 @@ describe('world art on the starter map', () => {
     renderer.update(WATER_FRAME_MS * 3 + 5);
     expect(renderer.currentWaterFrame).toBe(3);
     const frames = new Set(renderer.waterSprites.map((s) => s.texture.source));
-    // four glint variants, one frame each
-    expect(frames.size).toBeLessThanOrEqual(4);
+    // one picture per place in the block, all on the same frame
+    expect(frames.size).toBeLessThanOrEqual(WATER_VARIANTS);
   });
 });
 

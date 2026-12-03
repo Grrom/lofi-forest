@@ -1,3 +1,4 @@
+import { FOOTPRINT, isWet } from './shore';
 import { TILE_SIZE, type CollisionBounds } from '@lofi/shared';
 
 export const PLAYER_COLLISION_RADIUS = 10;
@@ -16,6 +17,17 @@ export interface CollisionMap {
   paintedCollision?: number[] | Uint8Array;
   /** Solid rectangles in map pixels, collided with exactly. */
   boxes?: CollisionBounds[];
+  /** Per tile: -1, or for a water tile the bank mask saying which parts of it are land. Replaces that tile's wall. */
+  water?: number[];
+  /** Per tile: walking speed there as a share of normal. */
+  pace?: number[];
+}
+
+/** How fast feet at (x, y) can walk, as a share of normal. */
+export function paceAt(x: number, y: number, map: CollisionMap): number {
+  const tx = Math.floor(x / map.tileWidth), ty = Math.floor(y / map.tileHeight);
+  if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return 1;
+  return map.pace?.[ty * map.width + tx] ?? 1;
 }
 
 /**
@@ -72,6 +84,20 @@ export function circleAreaOverlap(cx: number, cy: number, radius: number, area: 
   return inside;
 }
 
+/** Whether any of the footprint of feet at (x, y) is in water. */
+function touchesWater(x: number, y: number, map: CollisionMap): boolean {
+  if (!map.water) return false;
+  const { x: rx, y: ry } = FOOTPRINT, d = Math.SQRT1_2;
+  const ring = [[0, 0], [rx, 0], [-rx, 0], [0, ry], [0, -ry], [rx * d, ry * d], [rx * d, -ry * d], [-rx * d, ry * d], [-rx * d, -ry * d]] as const;
+  return ring.some(([dx, dy]) => {
+    const px = x + dx, py = y + dy;
+    const tx = Math.floor(px / map.tileWidth), ty = Math.floor(py / map.tileHeight);
+    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return false;
+    const mask = map.water![ty * map.width + tx]!;
+    return mask >= 0 && isWet(mask, px - tx * map.tileWidth, py - ty * map.tileHeight);
+  });
+}
+
 /**
  * Checks if a circle at (x, y) with given radius collides with any solid tile or world boundary.
  */
@@ -107,7 +133,8 @@ export function checkCollision(
 
   for (let ty = minTileY; ty <= maxTileY; ty++) {
     for (let tx = minTileX; tx <= maxTileX; tx++) {
-      if ((map.paintedCollision ?? map.collision)[ty * map.width + tx]! > 0) {
+      const bank = map.water?.[ty * map.width + tx] ?? -1;
+      if (bank < 0 && (map.paintedCollision ?? map.collision)[ty * map.width + tx]! > 0) {
         const minX = tx * map.tileWidth;
         const minY = ty * map.tileHeight;
         const maxX = minX + map.tileWidth;
@@ -119,6 +146,7 @@ export function checkCollision(
     }
   }
 
+  if (touchesWater(x, y, map)) return true;
   return (map.boxes ?? []).some((b) => circleAreaOverlap(x, y, radius, b));
 }
 

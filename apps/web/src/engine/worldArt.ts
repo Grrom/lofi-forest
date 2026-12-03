@@ -20,8 +20,13 @@ import {
   WALL_VARIANTS,
   WATER_FRAMES,
   WATER_FRAME_MS,
-  WATER_VARIANTS,
+  WATER_SPAN,
+  type BankGround,
+  SPILL_VARIANTS,
+  type SpillGround,
 } from './art/tiles';
+import { BUSH_FRAMES, BUSH_FRAME_MS, BUSH_SHAKE_FRAME_MS, BUSH_SHAKE_MS, BUSH_VARIANTS, BUSH_SIZES, type BushSize } from './art/bushes';
+import { bankAt, isWater, neighbourMask } from '../systems/shore';
 import {
   CAMPFIRE_FRAMES,
   CAMPFIRE_FRAME_MS,
@@ -44,7 +49,6 @@ interface Swayer {
   frame: number;
 }
 
-const isWater = (gid: number) => gid === GID.WATER_0 || gid === GID.WATER_1;
 const isGrass = (gid: number) => gid === GID.GRASS_0 || gid === GID.GRASS_1;
 /** Share of the map's tile corners inside a patch, and the patch grain in tiles. */
 const PATCH_COVER = 0.32;
@@ -74,7 +78,7 @@ const TUFT_DENSITY = 0.045;
 
 /**
  * The map's generated art: picks the picture for each tile (grass that isn't a stamp, shorelines where water meets land, a
- * fringe of meadow over path edges, a rug with one border), and keeps the living things moving: water, foam, the
+ * spill of higher ground over lower, a rug with one border), and keeps the living things moving: water, foam, the
  * campfire, flowers and grass in the breeze. Everything animates on wall-clock time, so it holds up in a background tab.
  */
 export class WorldArt {
@@ -83,8 +87,10 @@ export class WorldArt {
 
   private water: { sprite: Sprite; variant: number }[] = [];
   private shores: { sprite: Sprite; mask: number }[] = [];
+  private banks: { sprite: Sprite; mask: number; ground: BankGround }[] = [];
   private fires: { sprite: Sprite; phase: number; frame: number }[] = [];
   private swayers: Swayer[] = [];
+  private bushes: { sprite: Sprite; variant: number; phase: number; size: BushSize; tiles: number[]; shakeUntil: number }[] = [];
 
   constructor(
     private readonly map: ParsedTiledMap,
@@ -107,6 +113,42 @@ export class WorldArt {
     const v = Math.floor(hash3(x, y, 14) * BOULDER_VARIANTS);
     const texture = art.boulder(size, v);
     return this.place(texture, x, y + 1 - texture.height / this.map.tileHeight, into, false);
+  }
+
+  /** A bush stands on its tile's bottom edge; a large one spreads over the tile to its right too. */
+  private bush(size: BushSize, x: number, y: number, into: Container): Sprite {
+    const variant = Math.floor(hash3(x, y, 15) * BUSH_VARIANTS), phase = Math.floor(hash3(x, y, 16) * BUSH_FRAMES);
+    const texture = art.bush(variant, 0, size);
+    const { w, h } = BUSH_SIZES[size];
+    const span = Math.floor(w / this.map.tileWidth);
+    // the medium one overhangs its tile evenly on both sides
+    const left = x - (w / this.map.tileWidth - span) / 2;
+    const sprite = this.place(texture, left, y + 1 - h / this.map.tileHeight, into, false);
+    const tiles = Array.from({ length: span }, (_, i) => y * this.map.width + x + i);
+    this.bushes.push({ sprite, size, variant, phase, tiles, shakeUntil: 0 });
+    return sprite;
+  }
+
+  /** A piece of the lake, with its bank where it meets land and foam where it laps a pier. */
+  private waterTile(x: number, y: number, into: Container): Sprite {
+    const m = this.map;
+    const look = (x % WATER_SPAN) + (y % WATER_SPAN) * WATER_SPAN;
+    const sprite = this.place(art.water(look, this.currentWaterFrame), x, y, into);
+    this.waterSprites.push(sprite);
+    this.water.push({ sprite, variant: look });
+
+    const pier = this.sides(m.ground, x, y, (g) => g === GID.PIER_PLANKS);
+    if (pier) {
+      const foam = this.place(art.shore(pier, this.currentWaterFrame), x, y, this.overlay);
+      this.shores.push({ sprite: foam, mask: pier });
+    }
+
+    const { mask, kind } = bankAt(m.ground, m.width, m.height, x, y);
+    if (mask) {
+      const edge = this.place(art.bank(mask, this.currentWaterFrame, kind), x, y, this.overlay);
+      this.banks.push({ sprite: edge, mask, ground: kind });
+    }
+    return sprite;
   }
 
   private place(texture: Sprite['texture'], x: number, y: number, into: Container, fit = true): Sprite {
@@ -134,12 +176,19 @@ export class WorldArt {
     return sprite;
   }
 
-  /** Bare earth: its blotches, then meadow growing over the sides that touch grass. */
+  /** Bare earth: its blotches, then whatever lies higher spilling over from the tiles round it. */
   private earth(texture: Sprite['texture'], x: number, y: number, into: Container): Sprite {
     const sprite = this.place(texture, x, y, into);
     this.patch(art.dirtPatch, x, y, 1300);
-    const mask = this.sides(this.map.ground, x, y, isGrass);
-    if (mask) this.place(art.dirtFringe(mask, Math.floor(hash3(x, y, 4) * 2)), x, y, this.overlay);
+    const { ground, width, height } = this.map;
+    const variant = Math.floor(hash3(x, y, 4) * SPILL_VARIANTS);
+    // sand lies lowest, then dirt, then meadow
+    const higher: [SpillGround, (gid: number) => boolean][] = [['grass', isGrass]];
+    if (this.at(ground, x, y) === GID.SAND_PATH) higher.unshift(['dirt', (gid) => gid === GID.DIRT_PATH]);
+    for (const [kind, test] of higher) {
+      const mask = neighbourMask(ground, width, height, x, y, test);
+      if (mask) this.place(art.spill(mask, kind, variant), x, y, this.overlay);
+    }
     return sprite;
   }
 
@@ -177,18 +226,8 @@ export class WorldArt {
         case 'proc:sand_path':
           return this.earth(art.sand(variant((v) => `sand:${v}`, SAND_VARIANTS, 12)), x, y, into);
         case 'proc:water_0':
-        case 'proc:water_1': {
-          const look = variant((v) => `water:${v}:0`, WATER_VARIANTS, 5);
-          const sprite = this.place(art.water(look, this.currentWaterFrame), x, y, into);
-          this.waterSprites.push(sprite);
-          this.water.push({ sprite, variant: look });
-          const mask = this.sides(m.ground, x, y, (g) => g >= 0 && !isWater(g));
-          if (mask) {
-            const foam = this.place(art.shore(mask, this.currentWaterFrame), x, y, this.overlay);
-            this.shores.push({ sprite: foam, mask });
-          }
-          return sprite;
-        }
+        case 'proc:water_1':
+          return this.waterTile(x, y, into);
         case 'proc:wooden_floor':
           return this.place(art.floor(variant((v) => `floor:${v}`, FLOOR_VARIANTS, 6)), x, y, into);
         case 'proc:pier_planks':
@@ -223,6 +262,15 @@ export class WorldArt {
     switch (gen) {
       case 'proc:wall':
         sprite = this.place(art.wall(variant((v) => `wall:${v}`, WALL_VARIANTS, 9)), x, y, into);
+        break;
+      case 'proc:bush':
+        sprite = this.bush('small', x, y, into);
+        break;
+      case 'proc:bush_medium':
+        sprite = this.bush('medium', x, y, into);
+        break;
+      case 'proc:bush_large':
+        sprite = this.bush('large', x, y, into);
         break;
       case 'proc:boulder_small':
         sprite = this.boulder('small', x, y, into);
@@ -283,19 +331,8 @@ export class WorldArt {
         case GID.SAND_PATH:
           return this.earth(art.sand(variant((v) => `sand:${v}`, SAND_VARIANTS, 12)), x, y, into);
         case GID.WATER_0:
-        case GID.WATER_1: {
-          const look = variant((v) => `water:${v}:0`, WATER_VARIANTS, 5);
-          const sprite = this.place(art.water(look, this.currentWaterFrame), x, y, into);
-          this.waterSprites.push(sprite);
-          this.water.push({ sprite, variant: look });
-          // foam where the lake meets land (a pier counts: it's something to lap against)
-          const mask = this.sides(m.ground, x, y, (g) => g >= 0 && !isWater(g));
-          if (mask) {
-            const foam = this.place(art.shore(mask, this.currentWaterFrame), x, y, this.overlay);
-            this.shores.push({ sprite: foam, mask });
-          }
-          return sprite;
-        }
+        case GID.WATER_1:
+          return this.waterTile(x, y, into);
         case GID.WOODEN_FLOOR:
           return this.place(art.floor(variant((v) => `floor:${v}`, FLOOR_VARIANTS, 6)), x, y, into);
         case GID.PIER_PLANKS:
@@ -328,6 +365,15 @@ export class WorldArt {
     switch (gid) {
       case GID.WALL:
         sprite = this.place(art.wall(variant((v) => `wall:${v}`, WALL_VARIANTS, 9)), x, y, into);
+        break;
+      case GID.BUSH:
+        sprite = this.bush('small', x, y, into);
+        break;
+      case GID.BUSH_MEDIUM:
+        sprite = this.bush('medium', x, y, into);
+        break;
+      case GID.BUSH_LARGE:
+        sprite = this.bush('large', x, y, into);
         break;
       case GID.BOULDER_SMALL:
         sprite = this.boulder('small', x, y, into);
@@ -385,6 +431,11 @@ export class WorldArt {
     }
   }
 
+  /** Someone brushed through the bush on tile (x, y): it shakes for a moment. */
+  rustle(x: number, y: number, nowMs: number): void {
+    for (const b of this.bushes) if (b.tiles.includes(y * this.map.width + x)) b.shakeUntil = nowMs + BUSH_SHAKE_MS;
+  }
+
   update(nowMs: number): void {
     if (this.still) return;
 
@@ -393,6 +444,13 @@ export class WorldArt {
       this.currentWaterFrame = wf;
       for (const w of this.water) w.sprite.texture = art.water(w.variant, wf);
       for (const s of this.shores) s.sprite.texture = art.shore(s.mask, wf);
+      for (const b of this.banks) b.sprite.texture = art.bank(b.mask, wf, b.ground);
+    }
+
+    const gust = Math.floor(nowMs / BUSH_FRAME_MS);
+    const shake = Math.floor(nowMs / BUSH_SHAKE_FRAME_MS);
+    for (const b of this.bushes) {
+      b.sprite.texture = art.bush(b.variant, ((nowMs < b.shakeUntil ? shake : gust) + b.phase) % BUSH_FRAMES, b.size);
     }
 
     for (const f of this.fires) {

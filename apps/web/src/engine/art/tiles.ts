@@ -58,7 +58,7 @@ export function grassFlowers(variant: number): Pix {
 // ---- dirt
 export const DIRT_VARIANTS = 4;
 
-/** Packed earth with pebbles. No border: neighbours are handled by `dirtFringe`. */
+/** Packed earth with pebbles. No border: neighbours are handled by `spill`. */
 export function dirt(variant: number): Pix {
   const p = new Pix(TILE, TILE);
   for (let y = 0; y < TILE; y++) {
@@ -74,32 +74,6 @@ export function dirt(variant: number): Pix {
   for (let k = 0; k < 4; k++) {
     const px = 2 + Math.floor(hash3(variant, k, 21) * 25), py = 2 + Math.floor(hash3(variant, k, 22) * 25);
     p.hline(px + 1, py, 2, ST.highlight).hline(px, py + 1, 4, ST.mid).hline(px, py + 2, 4, DT.deep);
-  }
-  return p;
-}
-
-/**
- * A lip of meadow growing over the edge of a path, on the sides (mask) where the path meets grass: ragged, a little
- * soil-shadow underneath.
- */
-export function dirtFringe(mask: number, variant = 0): Pix {
-  const p = new Pix(TILE, TILE);
-  const put = (side: number, i: number, d: number, c: Rgb) => {
-    if (side === SIDE.N) p.set(i, d, c);
-    else if (side === SIDE.S) p.set(i, TILE - 1 - d, c);
-    else if (side === SIDE.W) p.set(d, i, c);
-    else p.set(TILE - 1 - d, i, c);
-  };
-  for (const side of [SIDE.N, SIDE.E, SIDE.S, SIDE.W]) {
-    if (!(mask & side)) continue;
-    for (let i = 0; i < TILE; i++) {
-      // clusters two pixels wide
-      const r = hash3(i >> 1, side, 400 + variant);
-      const depth = 2 + (r < 0.55 ? 1 : 0) + (r < 0.2 ? 2 : 0);
-      for (let d = 0; d < depth; d++) put(side, i, d, d === depth - 1 ? G.light : r < 0.3 && d === 0 ? G.mid : G.base);
-      put(side, i, depth, DT.deep);
-      if (r > 0.9) put(side, i, depth + 2, G.mid);
-    }
   }
   return p;
 }
@@ -197,40 +171,127 @@ export function dirtPatch(mask: number): Pix {
 
 // ---- water
 export const WATER_FRAMES = 8;
-export const WATER_VARIANTS = 4;
+/** The water repeats only every WATER_SPAN x WATER_SPAN tiles; a variant is a tile's place in that block. */
+export const WATER_SPAN = 4;
+export const WATER_VARIANTS = WATER_SPAN * WATER_SPAN;
 export const WATER_FRAME_MS = 220;
 
+const WATER_BLOCK = TILE * WATER_SPAN;
+let waterBlocks: Pix[] = [];
+
 /**
- * Two slow swells: long ripple lines running across the tile (`ripple`, -1..1) and a slower one that breaks them into
- * dashes (`breakup`). Both are periodic over one tile in x and y and over the frame loop, so the lines run unbroken from
- * tile to tile and the lake reads as one body of water.
+ * One frame of a whole block of lake: slow dark swells, and short crests that rise, drift and fade at their own moments.
+ * Everything wraps at the block's edges and over the frame loop.
  */
-export function waterBand(x: number, y: number, frame: number): { ripple: number; breakup: number } {
-  const a = Math.PI * 2;
-  return {
-    ripple: Math.sin(a * ((3 * y) / TILE - frame / WATER_FRAMES + 0.12 * Math.sin((a * x) / TILE))),
-    breakup: Math.sin(a * ((2 * x) / TILE + y / TILE + frame / WATER_FRAMES)),
+function waterBlock(frame: number): Pix {
+  const p = new Pix(WATER_BLOCK, WATER_BLOCK);
+  p.rect(0, 0, WATER_BLOCK, WATER_BLOCK, WA.mid);
+  const plot = (x: number, y: number, c: Rgb) =>
+    p.set(((x % WATER_BLOCK) + WATER_BLOCK) % WATER_BLOCK, ((y % WATER_BLOCK) + WATER_BLOCK) % WATER_BLOCK, c);
+  /** Short arcs on a jittered grid, each living its own part of the loop. */
+  const ripples = (cols: number, rows: number, seed: number, colour: Rgb, longest: number, glints: boolean) => {
+    for (let row = 0; row < rows; row++) {
+      for (let col = 0; col < cols; col++) {
+        const r = (k: number) => hash3(col, row, seed + k);
+        if (r(0) < 0.2) continue;
+        // how far through its life this ripple is: it grows, then thins away, and rests
+        const age = (frame + Math.floor(r(1) * WATER_FRAMES)) % WATER_FRAMES;
+        const size = [0.3, 0.65, 0.9, 1, 0.8, 0.5, 0, 0][age]!;
+        if (!size) continue;
+        const long = Math.max(2, Math.round((longest * 0.4 + r(2) * longest * 0.6) * size));
+        // every other row is shifted half a cell, so ripples never line up in columns
+        const cx = Math.floor(((col + (row % 2) / 2 + r(3) * 0.8) * WATER_BLOCK) / cols) + Math.floor(age / 2);
+        const cy = Math.floor(((row + r(4) * 0.8) * WATER_BLOCK) / rows);
+        const left = cx - (long >> 1);
+        for (let i = 0; i < long; i++) {
+          // ends sit a pixel lower than the middle, so a ripple is an arc rather than a dash
+          plot(left + i, cy + (long > 4 && (i < 2 || i >= long - 2) ? 1 : 0), colour);
+        }
+        if (glints && age === 3 && r(5) < 0.3) for (let i = -1; i <= 1; i++) plot(cx + i, cy, WA.shimmer);
+      }
+    }
   };
+  // faint troughs under brighter crests give the surface two depths
+  ripples(4, 9, 3200, WA.deep, 15, false);
+  ripples(5, 11, 3000, WA.shallow, 13, true);
+  return p;
 }
 
-/** One frame of lake water: calm blue, thin crest lines drifting across it, the odd glint. Variants differ only in glints. */
+/** The piece of the lake a tile at place `variant` in the block shows. */
 export function water(variant: number, frame: number): Pix {
+  const f = ((frame % WATER_FRAMES) + WATER_FRAMES) % WATER_FRAMES;
+  const block = (waterBlocks[f] ??= waterBlock(f));
+  return block.crop((variant % WATER_SPAN) * TILE, Math.floor(variant / WATER_SPAN) * TILE, TILE, TILE);
+}
+
+/** Neighbours of a water tile that are land, for `bank`: the four sides, then the four corners. */
+export const BANK = { ...SIDE, NE: 16, SE: 32, SW: 64, NW: 128 } as const;
+export type BankGround = 'grass' | 'dirt' | 'sand';
+
+/** Drop the corners a neighbouring side already covers, so equal-looking banks share one picture. */
+export function bankMask(mask: number): number {
+  const covered = (a: number, b: number) => mask & (a | b);
+  let m = mask;
+  if (covered(BANK.N, BANK.E)) m &= ~BANK.NE;
+  if (covered(BANK.S, BANK.E)) m &= ~BANK.SE;
+  if (covered(BANK.S, BANK.W)) m &= ~BANK.SW;
+  if (covered(BANK.N, BANK.W)) m &= ~BANK.NW;
+  return m;
+}
+
+const BANK_PX = 5;
+/** Radius a bank turns on, so water never ends in a square corner. */
+const BANK_TURN = 15;
+
+/** How far from the water's edge the land in a water tile reaches: up to here there is ground to stand on. */
+export const BANK_LAND_PX = BANK_PX + 3;
+
+/** How far point (px, py) of a water tile is from the land around it; small is ashore, large is open water. */
+export function bankDistance(mask: number, px: number, py: number): number {
+  if (!mask) return 99;
+  const wave = Math.PI * 2;
+  const has = (bit: number, d: number) => (mask & bit ? d : 99);
+  const n = has(BANK.N, py - 3), s = has(BANK.S, TILE - py), w = has(BANK.W, px), e = has(BANK.E, TILE - px);
+  let d = Math.min(n, s, w, e);
+  for (const [a, b] of [[n, w], [n, e], [s, w], [s, e]] as const) {
+    if (a < BANK_TURN && b < BANK_TURN) d = Math.min(d, BANK_TURN - Math.hypot(BANK_TURN - a, BANK_TURN - b));
+  }
+  d = Math.min(
+    d,
+    has(BANK.NW, Math.hypot(px, py)),
+    has(BANK.NE, Math.hypot(TILE - px, py)),
+    has(BANK.SW, Math.hypot(px, TILE - py)),
+    has(BANK.SE, Math.hypot(TILE - px, TILE - py))
+  );
+  // ragged, and periodic over a tile so neighbours meet
+  d += 1.1 * Math.sin((wave * (px - 0.5 + py - 0.5)) / TILE + 0.6) + 0.5 * Math.sin((wave * (3 * (py - 0.5) - 2 * (px - 0.5))) / TILE + 2);
+  return d;
+}
+
+/**
+ * The shore, drawn over a water tile: land spilling in with a ragged edge, the wet soil under it, lapping foam and a
+ * band of shallows. The far bank (land to the north) shows more of its face, as seen from above and in front.
+ */
+export function bank(mask: number, frame: number, ground: BankGround = 'grass'): Pix {
   const p = new Pix(TILE, TILE);
+  if (!mask) return p;
+  const lip: Rgb = ground === 'grass' ? GR.mid : ground === 'sand' ? DT.highlight : DT.mid;
+  const lipLight: Rgb = ground === 'grass' ? GR.highlight : ground === 'sand' ? DT.highlight : DT.mid;
+  const wave = Math.PI * 2;
   for (let y = 0; y < TILE; y++) {
     for (let x = 0; x < TILE; x++) {
-      const { ripple, breakup } = waterBand(x, y, frame);
-      let c: Rgb = WA.mid;
-      if (ripple > 0.97 && breakup > 0.35) c = WA.shimmer;
-      else if (ripple > 0.82 && breakup > -0.2) c = WA.shallow;
-      else if (ripple < -0.93 && breakup < 0.25) c = WA.deep;
-      p.set(x, y, c);
+      const d = bankDistance(mask, x + 0.5, y + 0.5);
+      const lap = Math.sin(wave * ((x + y) / TILE - frame / WATER_FRAMES));
+      let c: Rgb | null = null;
+      if (d < BANK_PX - 2) c = hash3(x >> 1, y >> 1, 3100) < 0.15 ? lipLight : lip;
+      else if (d < BANK_PX - 1) c = lipLight;
+      else if (d < BANK_PX + 1) c = ground === 'grass' ? DT.mid : DT.shadow;
+      else if (d < BANK_PX + 3) c = DT.deep;
+      else if (d < BANK_PX + 4 + (lap > 0.3 ? 1 : 0)) c = lap > -0.4 ? WA.shimmer : WA.shallow;
+      else if (d < BANK_PX + 7) c = WA.shallow;
+      else if (d < BANK_PX + 9 && (x + y) % 2 === 0) c = WA.shallow;
+      if (c !== null) p.set(x, y, c);
     }
-  }
-  for (let k = 0; k < 2; k++) {
-    const sx = 2 + Math.floor(hash3(variant, k, 31) * 27), sy = 2 + Math.floor(hash3(variant, k, 32) * 27);
-    const start = Math.floor(hash3(variant, k, 33) * WATER_FRAMES);
-    if (frame === start) p.hline(sx - 1, sy, 3, WA.shimmer);
-    else if (frame === (start + 1) % WATER_FRAMES) p.set(sx, sy, WA.shimmer);
   }
   return p;
 }
@@ -254,6 +315,37 @@ export function shore(mask: number, frame: number): Pix {
       if (wave > 0.15) put(side, i, 3, WA.shimmer);
       if (wave > 0.4) put(side, i, 4, WA.shallow);
       if (wave > 0.75) put(side, i, 6, WA.shallow);
+    }
+  }
+  return p;
+}
+
+// ---- ground spilling over lower ground
+export const SPILL_VARIANTS = 2;
+export type SpillGround = 'grass' | 'dirt';
+const SPILL_PX = 5;
+
+/**
+ * Meadow or earth reaching over the edge of the lower ground beside it. `mask` is a bank mask of the neighbours it comes
+ * from, so corners turn instead of stepping. The edge's shape is the same in every variant, so tiles join up; variants
+ * differ in the tufts and crumbs lying beyond it.
+ */
+export function spill(mask: number, ground: SpillGround, variant = 0): Pix {
+  const p = new Pix(TILE, TILE);
+  if (!mask) return p;
+  const grassy = ground === 'grass';
+  for (let y = 0; y < TILE; y++) {
+    for (let x = 0; x < TILE; x++) {
+      const d = bankDistance(mask, x + 0.5, y + 0.5);
+      const n = hash3(x >> 1, y >> 1, 400 + variant);
+      let c: Rgb | null = null;
+      if (d < SPILL_PX - 1.5) c = grassy ? G.base : DT.mid;
+      else if (d < SPILL_PX) c = grassy ? (n < 0.7 ? G.light : G.base) : DT.mid;
+      // the shade under the lip
+      else if (d < SPILL_PX + 1) c = grassy ? DT.deep : DT.shadow;
+      // loose tufts and crumbs
+      else if (d < SPILL_PX + 5 && n > 0.93) c = grassy ? G.base : DT.mid;
+      if (c !== null) p.set(x, y, c);
     }
   }
   return p;

@@ -1,3 +1,4 @@
+import { bush } from '../../engine/art/bushes';
 import { cottage } from '../../engine/art/house';
 import { boulder } from '../../engine/art/boulders';
 import {
@@ -84,6 +85,9 @@ const PROCEDURAL_PIX_FACTORIES: Record<string, () => Pix> = {
   'proc:dirt_path': () => tilesArt.dirt(0),
   'proc:sand_path': () => tilesArt.sand(0),
   'proc:stepping_stone': () => tilesArt.steppingStone(0),
+  'proc:bush': () => bush(0, 0),
+  'proc:bush_medium': () => bush(0, 0, 'medium'),
+  'proc:bush_large': () => bush(0, 0, 'large'),
   'proc:boulder_small': () => boulder('small'),
   'proc:boulder_medium': () => boulder('medium'),
   'proc:boulder_large': () => boulder('large'),

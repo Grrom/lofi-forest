@@ -17,6 +17,7 @@ import {
 import {
   createBrownNoiseBuffer,
   createCrackleBuffer,
+  createBushRustleBuffer,
   createFootstepBuffer,
   createRustleBuffer,
   createWallaBuffer,
@@ -1179,7 +1180,7 @@ export class AudioEngine {
    * SFX playback (teleport, pomo_chime).
    */
   /** Plays one footstep or jump landing on the ambience channel; silent until audio is unlocked. */
-  public playFootstep(surface: FootstepSurface, landing = false): void {
+  public playFootstep(surface: FootstepSurface, landing = false, muffled = false): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
 
@@ -1194,10 +1195,35 @@ export class AudioEngine {
     source.buffer = buffer;
     if (source.playbackRate) {
       // Vary the pitch so repeated steps don't sound mechanical
-      source.playbackRate.value = 0.9 + Math.random() * 0.2;
+      // a step among leaves is duller and softer
+      source.playbackRate.value = (0.9 + Math.random() * 0.2) * (muffled ? 0.8 : 1);
     }
     const gain = ctx.createGain();
-    gain.gain.value = landing ? 0.5 : 0.35;
+    gain.gain.value = (landing ? 0.5 : 0.35) * (muffled ? 0.55 : 1);
+    source.connect(gain);
+    gain.connect(this.channels.ambience);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+  }
+
+  /** Plays one brush through foliage on the ambience channel; silent until audio is unlocked. */
+  public playRustle(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+
+    let buffer = this.footstepBuffers.get('rustle');
+    if (!buffer) {
+      buffer = createBushRustleBuffer(ctx);
+      this.footstepBuffers.set('rustle', buffer);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    if (source.playbackRate) source.playbackRate.value = 0.85 + Math.random() * 0.3;
+    const gain = ctx.createGain();
+    gain.gain.value = 0.4;
     source.connect(gain);
     gain.connect(this.channels.ambience);
     source.onended = () => {

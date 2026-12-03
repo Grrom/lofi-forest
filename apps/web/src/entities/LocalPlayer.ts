@@ -25,6 +25,7 @@ import {
   PLAYER_COLLISION_RADIUS,
   steerAround,
   checkCollision,
+  paceAt,
   STEER_LOOK_PX,
 } from '../systems/collision';
 import { findPath } from '../systems/pathfinding';
@@ -161,6 +162,8 @@ export class LocalPlayer {
       collision: map.collision,
       paintedCollision: map.paintedCollision,
       boxes: map.boxes,
+      water: map.water,
+      pace: map.pace,
     };
 
     // Initial position
@@ -1049,7 +1052,7 @@ export class LocalPlayer {
       this.currentPath = [];
 
       const running = this.keysPressed.has('ShiftLeft') || this.keysPressed.has('ShiftRight');
-      const speed = running ? PLAYER_RUN_SPEED_PX_S : PLAYER_SPEED_PX_S;
+      const speed = (running ? PLAYER_RUN_SPEED_PX_S : PLAYER_SPEED_PX_S) * paceAt(this.x, this.y, this.collisionMap);
       const heading = steerAround(this, inputX, inputY, this.collisionMap, PLAYER_COLLISION_RADIUS);
       this.glide(heading.x * speed, heading.y * speed, ACCEL_RATE, cappedDt);
 
@@ -1066,7 +1069,7 @@ export class LocalPlayer {
       const dx = nextWp.x - this.x;
       const dy = nextWp.y - this.y;
       const dist = Math.hypot(dx, dy);
-      const pace = approach(Math.hypot(this.velocity.x, this.velocity.y), PLAYER_SPEED_PX_S, ACCEL_RATE, cappedDt);
+      const pace = approach(Math.hypot(this.velocity.x, this.velocity.y), PLAYER_SPEED_PX_S * paceAt(this.x, this.y, this.collisionMap), ACCEL_RATE, cappedDt);
       const step = pace.moved;
 
       if (dist <= step || dist < 1.0) {
@@ -1223,6 +1226,7 @@ export class LocalPlayer {
       this.avatar.zIndex = Math.round(this.y);
       this.avatar.setFacing(this.facing);
       this.avatar.setAction(this.action);
+      this.avatar.setPace(paceAt(this.x, this.y, this.collisionMap));
       this.avatar.update(dt, Date.now());
     } else if (this.container) {
       this.container.position.set(Math.round(this.x), Math.round(this.y));

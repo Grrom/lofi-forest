@@ -210,6 +210,10 @@ export interface ParsedTiledMap {
   paintedCollision?: number[];
   /** Solid rectangles from assets, in map pixels. */
   boxes?: CollisionBounds[];
+  /** Per tile, the shore of a water tile; see `CollisionMap.water`. */
+  water?: number[];
+  /** Per tile walking speed; see `CollisionMap.pace`. */
+  pace?: number[];
   // Objects
   spawn: ParsedSpawn;
   seats: ParsedSeat[];
@@ -712,6 +716,8 @@ export interface TiledMapRenderer {
   trees: TreeInstance[];
   propSprites: Sprite[];
   update(nowMs?: number): void;
+  /** Shake whatever foliage stands on a tile. */
+  rustle(tileX: number, tileY: number, nowMs?: number): void;
 }
 
 type ShadowSpec = { rx: number; ry: number; y: number; dx?: number };
@@ -723,6 +729,9 @@ const SHADOWS: Partial<Record<number, ShadowSpec>> = {
   [GID.STOOL]: { rx: 12, ry: 4, y: 28 },
   [GID.BENCH]: { rx: 15, ry: 4, y: 28 },
   [GID.CAMPFIRE]: { rx: 17, ry: 8, y: 24 },
+  [GID.BUSH]: { rx: 13, ry: 4, y: 29 },
+  [GID.BUSH_MEDIUM]: { rx: 19, ry: 5, y: 29 },
+  [GID.BUSH_LARGE]: { rx: 29, ry: 7, y: 28, dx: 16 },
   [GID.BOULDER_SMALL]: { rx: 12, ry: 4, y: 29 },
   [GID.BOULDER_MEDIUM]: { rx: 17, ry: 5, y: 29 },
   [GID.BOULDER_LARGE]: { rx: 33, ry: 8, y: 28, dx: 16 },
@@ -734,6 +743,9 @@ const SHADOWS_BY_ASSET_ID: Partial<Record<string, ShadowSpec>> = {
   stool: { rx: 12, ry: 4, y: 28 },
   bench: { rx: 15, ry: 4, y: 28 },
   campfire: { rx: 17, ry: 8, y: 24 },
+  bush: { rx: 13, ry: 4, y: 29 },
+  bush_medium: { rx: 19, ry: 5, y: 29 },
+  bush_large: { rx: 29, ry: 7, y: 28, dx: 16 },
   boulder_small: { rx: 12, ry: 4, y: 29 },
   boulder_medium: { rx: 17, ry: 5, y: 29 },
   boulder_large: { rx: 33, ry: 8, y: 28, dx: 16 },
@@ -994,6 +1006,9 @@ export function renderTiledMap(
     },
     trees,
     propSprites,
+    rustle(tileX: number, tileY: number, nowMs = Date.now()) {
+      worldArt.rustle(tileX, tileY, nowMs);
+    },
     update(nowMs = Date.now()) {
       // Trees sway on wall-clock time: each is offset in the cycle, and gusts pass through west to east
       for (const tree of trees) {

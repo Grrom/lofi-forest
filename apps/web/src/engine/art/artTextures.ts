@@ -1,3 +1,4 @@
+import { bush, type BushSize } from './bushes';
 import { cottage } from './house';
 import { boulder, type BoulderSize } from './boulders';
 import { BufferImageSource, Texture } from 'pixi.js';
@@ -44,14 +45,19 @@ export const art = {
   grass: (v: number) => textureOf(`grass:${v}`, () => tiles.grass(v)),
   grassFlowers: (v: number) => textureOf(`grassFlowers:${v}`, () => tiles.grassFlowers(v)),
   dirt: (v: number) => textureOf(`dirt:${v}`, () => tiles.dirt(v)),
-  dirtFringe: (mask: number, v = 0) => textureOf(`dirtFringe:${mask}:${v}`, () => tiles.dirtFringe(mask, v)),
+  spill: (mask: number, ground: tiles.SpillGround, v = 0) =>
+    textureOf(`spill:${ground}:${mask}:${v}`, () => tiles.spill(mask, ground, v)),
   sand: (v: number) => textureOf(`sand:${v}`, () => tiles.sand(v)),
+  bush: (v: number, f: number, size: BushSize = 'small') =>
+    textureOf(`${size === 'small' ? 'bush' : `bush_${size}`}:${v}:${f}`, () => bush(v, f, size)),
   boulder: (size: BoulderSize, v: number) => textureOf(`boulder_${size}:${v}`, () => boulder(size, v)),
   cottage: () => textureOf('cottage', () => cottage()),
   steppingStone: (v: number) => textureOf(`stone:${v}`, () => tiles.steppingStone(v)),
   grassPatch: (mask: number) => textureOf(`grassPatch:${mask}`, () => tiles.grassPatch(mask)),
   dirtPatch: (mask: number) => textureOf(`dirtPatch:${mask}`, () => tiles.dirtPatch(mask)),
   water: (v: number, f: number) => textureOf(`water:${v}:${f}`, () => tiles.water(v, f)),
+  bank: (mask: number, f: number, ground: tiles.BankGround) =>
+    textureOf(`bank:${ground}:${mask}:${f}`, () => tiles.bank(mask, f, ground)),
   shore: (mask: number, f: number) => textureOf(`shore:${mask}:${f}`, () => tiles.shore(mask, f)),
   floor: (v = 0) => textureOf(`floor:${v}`, () => tiles.woodenFloor(v)),
   wall: (v = 0) => textureOf(`wall:${v}`, () => tiles.wall(v)),

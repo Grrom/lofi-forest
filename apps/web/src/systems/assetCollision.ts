@@ -6,7 +6,13 @@ import type { AssetDef, CollisionBounds } from '@lofi/shared';
 import { PLAYER_COLLISION_RADIUS, circleAreaOverlap } from './collision';
 import { COTTAGE_EAVE } from '../engine/art/house';
 import { GID } from '../engine/starterMapData';
+import { bankAt, isWater } from './shore';
 import { treeLook, type TreeLook } from '../engine/trees/treeArt';
+
+/** The share of normal walking speed a bush leaves. */
+export const BUSH_WALK_SPEED = 0.5;
+
+const BUSHES: number[] = [GID.BUSH, GID.BUSH_MEDIUM, GID.BUSH_LARGE];
 
 export interface CollidableMap {
   width: number;
@@ -19,6 +25,9 @@ export interface CollidableMap {
   /** The collision layer as the map file has it, kept so the boxes can be applied again after an edit. */
   paintedCollision?: number[];
   boxes?: CollisionBounds[];
+  ground?: number[];
+  water?: number[];
+  pace?: number[];
 }
 
 /** The trunk picture's size in pixels, if the asset carries it. */
@@ -97,10 +106,30 @@ export function applyAssetCollision(map: CollidableMap, defByGid: (gid: number) 
   const boxes = (map.boxes ??= []);
   boxes.length = 0;
 
+  // water that is painted solid collides by its drawn shore instead, so the bank in it can be walked on
+  const water = (map.water ??= []);
+  water.length = map.width * map.height;
+  for (let i = 0; i < water.length; i++) {
+    const wet = !!map.ground && isWater(map.ground[i]!) && painted[i]! > 0 && !(map.entities[i]! > 0);
+    water[i] = wet ? bankAt(map.ground!, map.width, map.height, i % map.width, Math.floor(i / map.width)).mask : -1;
+  }
+
+  const pace = (map.pace ??= []);
+  pace.length = map.width * map.height;
+  pace.fill(1);
+
   for (const layer of [map.entities, map.decor ?? []]) {
     layer.forEach((gid, i) => {
       if (gid <= 0) return;
-      const area = areaAt(map, gid, defByGid(gid), i % map.width, Math.floor(i / map.width));
+      const def = defByGid(gid);
+      // without a catalog a bush still drags at the feet
+      const speed = def?.walkSpeed ?? (!def && BUSHES.includes(gid) ? BUSH_WALK_SPEED : 1);
+      // a wide asset slows every tile it stands over
+      const span = def ? Math.max(1, Math.floor(def.size.w / map.tileWidth)) : gid === GID.BUSH_LARGE ? 2 : 1;
+      if (speed !== 1) {
+        for (let dx = 0; dx < span && (i % map.width) + dx < map.width; dx++) pace[i + dx] = Math.min(pace[i + dx]!, speed);
+      }
+      const area = areaAt(map, gid, def, i % map.width, Math.floor(i / map.width));
       if (!area) return;
       boxes.push(area);
       for (const [tx, ty] of boxTiles(area, map.tileWidth, map.tileHeight)) {

@@ -188,6 +188,28 @@ export function createRustleBuffer(
   return buffer;
 }
 
+/** One brush through a bush: a short burst of crackly, leaf-bright noise that swells and dies away. */
+export function createBushRustleBuffer(ctx: AudioContext, durationSec = 0.28): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  const size = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, size, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  const dt = 1 / sampleRate;
+  const alpha = (hz: number) => dt / (1 / (2 * Math.PI * hz) + dt);
+  const highAlpha = alpha(6500), lowAlpha = alpha(1800);
+  let upper = 0, lower = 0, crackle = 1;
+  for (let i = 0; i < size; i++) {
+    if (i % 96 === 0) crackle = 0.25 + 0.75 * Math.random() ** 2;
+    const white = Math.random() * 2 - 1;
+    upper += highAlpha * (white - upper);
+    lower += lowAlpha * (white - lower);
+    const envelope = Math.sin(Math.PI * (i / size)) ** 1.5;
+    data[i] = Math.max(-1, Math.min(1, (upper - lower) * crackle * envelope * 0.9));
+  }
+  return buffer;
+}
+
 /**
  * Synthesizes a gentle sine/triangle wind-chime at scheduled time `when`.
  */

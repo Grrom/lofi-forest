@@ -1,3 +1,4 @@
+import { bush } from '../art/bushes';
 import { boulder } from '../art/boulders';
 import { COTTAGE_DOOR, cottage } from '../art/house';
 import { BufferImageSource, Texture } from 'pixi.js';
@@ -86,6 +87,9 @@ const TILE_FACTORIES: Record<string, TextureFactory> = {
   dirt_path: () => art.dirt(0),
   sand_path: () => art.sand(0),
   stepping_stone: () => art.steppingStone(0),
+  bush: () => art.bush(0, 0),
+  bush_medium: () => textureOf('placeholder:bush_medium', () => bush(0, 0, 'medium').crop(8, 10, TILE, TILE)),
+  bush_large: () => textureOf('placeholder:bush_large', () => bush(0, 0, 'large').crop(16, 24, TILE, TILE)),
   boulder_small: () => art.boulder('small', 0),
   boulder_medium: () => textureOf('placeholder:boulder_medium', () => boulder('medium').crop(0, 4, TILE, TILE)),
   boulder_large: () => textureOf('placeholder:boulder_large', () => boulder('large').crop(16, 40, TILE, TILE)),
@@ -191,6 +195,9 @@ export function getTilePlaceholder(tileId: string | number): Texture {
       'boulder_small',
       'boulder_medium',
       'boulder_large',
+      'bush',
+      'bush_medium',
+      'bush_large',
     ];
     const key = tileKeys[tileId % tileKeys.length];
     return getTilePlaceholder(key);

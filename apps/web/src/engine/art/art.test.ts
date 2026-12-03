@@ -85,7 +85,7 @@ describe('ground tiles', () => {
 
 describe('neighbour overlays', () => {
   it('are empty with no mask and only touch the masked sides', () => {
-    for (const make of [(m: number) => tiles.dirtFringe(m), (m: number) => tiles.shore(m, 0)]) {
+    for (const make of [(m: number) => tiles.spill(m, 'grass'), (m: number) => tiles.shore(m, 0)]) {
       expect(count(make(0))).toBe(0);
       const south = make(SIDE.S);
       for (let y = 0; y < 16; y++) for (let x = 0; x < 32; x++) expect(south.alphaAt(x, y)).toBe(0);
@@ -100,38 +100,47 @@ describe('neighbour overlays', () => {
   });
 });
 
+describe('spill', () => {
+  it('turns corners, and keeps one edge shape across variants', () => {
+    const { N, W, NW } = tiles.BANK;
+    // a diagonal neighbour alone rounds off just that corner
+    const corner = tiles.spill(NW, 'grass');
+    expect(corner.alphaAt(0, 0)).toBe(255);
+    expect(corner.alphaAt(16, 0)).toBe(0);
+    expect(corner.alphaAt(0, 16)).toBe(0);
+    // two sides meeting fill in further than the two strips would
+    expect(tiles.spill(N | W, 'grass').alphaAt(7, 7)).toBe(255);
+    const a = tiles.spill(W, 'grass', 0), b = tiles.spill(W, 'grass', 1);
+    expect(same(a, b)).toBe(false);
+    for (let y = 0; y < 32; y++) expect(a.alphaAt(0, y)).toBe(b.alphaAt(0, y));
+    expect(same(a, tiles.spill(W, 'dirt', 0))).toBe(false);
+  });
+});
+
 describe('water', () => {
-  it('the swell is periodic over a tile, so it runs unbroken across neighbouring tiles', () => {
-    for (let f = 0; f < tiles.WATER_FRAMES; f++) {
-      for (let y = 0; y < 16; y += 3) {
-        for (let x = 0; x < 16; x += 3) {
-          const a = tiles.waterBand(x, y, f), b = tiles.waterBand(x + 32, y + 64, f);
-          expect(b.ripple).toBeCloseTo(a.ripple, 9);
-          expect(b.breakup).toBeCloseTo(a.breakup, 9);
-        }
-      }
+  const frame = (f: number) => Array.from({ length: tiles.WATER_VARIANTS }, (_, v) => tiles.water(v, f));
+
+  it('gives every place in its block its own opaque picture, so the lake is not one stamp', () => {
+    expect(distinct(frame(0))).toBe(tiles.WATER_VARIANTS);
+    for (const p of frame(0)) expect(opaque(p)).toBe(true);
+  });
+
+  it('moves from frame to frame, and the loop closes', () => {
+    expect(distinct(Array.from({ length: tiles.WATER_FRAMES }, (_, f) => tiles.water(0, f)))).toBe(tiles.WATER_FRAMES);
+    expect(same(tiles.water(3, 0), tiles.water(3, tiles.WATER_FRAMES))).toBe(true);
+  });
+
+  it('draws a bank on the land side only, with rounded corners and lapping foam', () => {
+    expect(count(tiles.bank(0, 0))).toBe(0);
+    const west = tiles.bank(tiles.BANK.W, 0);
+    for (let y = 0; y < 32; y++) {
+      expect(west.alphaAt(0, y)).toBe(255);
+      for (let x = 20; x < 32; x++) expect(west.alphaAt(x, y)).toBe(0);
     }
-  });
-
-  it('the loop closes: frame 8 is frame 0', () => {
-    for (let y = 0; y < 16; y += 3) {
-      const a = tiles.waterBand(5, y, 0), b = tiles.waterBand(5, y, tiles.WATER_FRAMES);
-      expect(b.ripple).toBeCloseTo(a.ripple, 9);
-    }
-  });
-
-  it('moves from frame to frame and is fully opaque', () => {
-    const frames = Array.from({ length: tiles.WATER_FRAMES }, (_, f) => tiles.water(0, f));
-    expect(distinct(frames)).toBe(tiles.WATER_FRAMES);
-    for (const f of frames) expect(opaque(f)).toBe(true);
-  });
-
-  it('variants differ only by a few glints, so the swell still joins up', () => {
-    const a = tiles.water(0, 3), b = tiles.water(1, 3);
-    let diff = 0;
-    for (let i = 0; i < a.data.length; i += 4) if (a.data[i] !== b.data[i] || a.data[i + 1] !== b.data[i + 1] || a.data[i + 2] !== b.data[i + 2]) diff++;
-    expect(diff).toBeGreaterThan(0);
-    expect(diff).toBeLessThanOrEqual(12);
+    expect(count(tiles.bank(tiles.BANK.N | tiles.BANK.W, 0))).toBeGreaterThan(count(west));
+    expect(distinct(Array.from({ length: tiles.WATER_FRAMES }, (_, f) => tiles.bank(tiles.BANK.W, f)))).toBeGreaterThan(3);
+    expect(same(west, tiles.bank(tiles.BANK.W, 0, 'sand'))).toBe(false);
+    expect(tiles.bankMask(tiles.BANK.W | tiles.BANK.NW | tiles.BANK.NE)).toBe(tiles.BANK.W | tiles.BANK.NE);
   });
 });
 

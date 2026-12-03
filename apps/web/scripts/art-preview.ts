@@ -68,8 +68,8 @@ function tiles(): Sheet {
     s.blit(T.rug((cy === 0 ? T.SIDE.N : 0) | (cx === 2 ? T.SIDE.E : 0) | (cy === 2 ? T.SIDE.S : 0) | (cx === 0 ? T.SIDE.W : 0)), cx * 16, y + cy * 16);
   }
   for (let cx = 0; cx < 6; cx++) { // a path with meadow either side
-    s.blit(T.grass(cx), 64 + cx * 16, y); s.blit(T.dirt(cx), 64 + cx * 16, y + 16); s.blit(T.dirtFringe(T.SIDE.N), 64 + cx * 16, y + 16);
-    s.blit(T.dirt(cx + 1), 64 + cx * 16, y + 32); s.blit(T.dirtFringe(T.SIDE.S), 64 + cx * 16, y + 32); s.blit(T.grass(cx + 1), 64 + cx * 16, y + 48);
+    s.blit(T.grass(cx), 64 + cx * 16, y); s.blit(T.dirt(cx), 64 + cx * 16, y + 16); s.blit(T.spill(T.SIDE.N, 'grass'), 64 + cx * 16, y + 16);
+    s.blit(T.dirt(cx + 1), 64 + cx * 16, y + 32); s.blit(T.spill(T.SIDE.S, 'grass'), 64 + cx * 16, y + 32); s.blit(T.grass(cx + 1), 64 + cx * 16, y + 48);
   }
   y += 64;
   for (let v = 0; v < 2; v++) for (let f = 0; f < T.WATER_FRAMES; f++) s.blit(T.water(v, f), f * 16, y + v * 16);

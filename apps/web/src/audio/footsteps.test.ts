@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { FOOTSTEP_SURFACES, validateAssetDef, type AssetDef } from '@lofi/shared';
-import { createFootstepBuffer } from './synths';
+import { createBushRustleBuffer, createFootstepBuffer } from './synths';
 import { createMockAudioContext } from './mockAudioContext';
-import { FootstepTracker, surfaceAt, WALK_STEP_MS } from './footsteps';
+import { FootstepTracker, RustleTracker, surfaceAt, WALK_STEP_MS } from './footsteps';
 
 function load(path: string): AssetDef {
   const file = resolve(__dirname, '../../public/assets/defs', path, 'asset.json');
@@ -74,5 +74,33 @@ describe('createFootstepBuffer', () => {
     const step = createFootstepBuffer(ctx, 'grass').getChannelData(0);
     const land = createFootstepBuffer(ctx, 'grass', true).getChannelData(0);
     expect(land.length).toBeGreaterThan(step.length);
+  });
+});
+
+describe('slow going', () => {
+  it('spaces footfalls out by the pace', () => {
+    const t = new FootstepTracker();
+    const at = (x: number, now: number) => t.update({ x, y: 0, action: 'walk', pace: 0.5 }, now);
+    at(0, 0);
+    expect(at(1, 10)).toBe('step');
+    expect(at(2, 10 + WALK_STEP_MS)).toBeNull();
+    expect(at(3, 10 + WALK_STEP_MS * 2)).toBe('step');
+  });
+
+  it('rustles on entering and with each step inside, not while standing or jumping', () => {
+    const r = new RustleTracker();
+    expect(r.update(1, false, 'walk', 'step')).toBe(false);
+    expect(r.update(2, true, 'walk', null)).toBe(true);
+    expect(r.update(2, true, 'idle', null)).toBe(false);
+    expect(r.update(2, true, 'walk', 'step')).toBe(true);
+    expect(r.update(2, true, 'jump', null)).toBe(false);
+    expect(r.update(2, true, 'walk', 'land')).toBe(true);
+  });
+
+  it('makes an audible rustle that starts and ends quietly', () => {
+    const data = createBushRustleBuffer(createMockAudioContext() as unknown as AudioContext).getChannelData(0);
+    expect(data.some((v) => Math.abs(v) > 0.02)).toBe(true);
+    expect(Math.abs(data[0]!)).toBeLessThan(0.01);
+    expect(Math.abs(data[data.length - 1]!)).toBeLessThan(0.01);
   });
 });

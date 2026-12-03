@@ -1,6 +1,7 @@
 // Write the sandy dirt and stepping stone assets, and the patch overlays, from their painters. Existing pictures are
 // never overwritten.
 //   pnpm --filter web exec tsx --conditions=development scripts/add-ground-assets.ts
+import { BUSH_FRAMES, BUSH_SIZES, BUSH_VARIANTS, bush } from '../src/engine/art/bushes';
 import { BOULDER_SIZES, BOULDER_VARIANTS, boulder } from '../src/engine/art/boulders';
 import { COTTAGE_H, COTTAGE_W, cottage } from '../src/engine/art/house';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -72,5 +73,25 @@ add('prop/cottage', blank('cottage', 'Cottage', 'prop', 20, { size: { w: COTTAGE
     blank(`boulder_${size}`, `${size[0]!.toUpperCase()}${size.slice(1)} Boulder`, 'prop', 21 + i, { size: { w, h }, baseY: h }),
     Object.fromEntries(Array.from({ length: BOULDER_VARIANTS }, (_, v) => [`boulder_${size}:${v}`, boulder(size, v)])));
 });
+add('prop/bush', blank('bush', 'Bush', 'prop', 24, { walkSpeed: 0.5 }),
+  Object.fromEntries(Array.from({ length: BUSH_VARIANTS }, (_, v) =>
+    Array.from({ length: BUSH_FRAMES }, (_, f) => [`bush:${v}:${f}`, bush(v, f)] as const)).flat()));
+(['medium', 'large'] as const).forEach((size, i) => {
+  const { w, h } = BUSH_SIZES[size];
+  const id = `bush_${size}`;
+  add(`prop/${id}`,
+    blank(id, `${size[0]!.toUpperCase()}${size.slice(1)} Bush`, 'prop', 25 + i, { size: { w, h }, baseY: h, walkSpeed: [0.45, 0.4][i] }),
+    Object.fromEntries(Array.from({ length: BUSH_VARIANTS }, (_, v) =>
+      Array.from({ length: BUSH_FRAMES }, (_, f) => [`${id}:${v}:${f}`, bush(v, f, size)] as const)).flat()));
+});
+// every neighbour mask that looks different from the others
+const spills = [...new Set(Array.from({ length: 256 }, (_, m) => T.bankMask(m)))].filter(Boolean);
+for (const [dir, ground] of [['grass_0', 'grass'], ['dirt_path', 'dirt']] as const) {
+  add(`terrain_tile/${dir}`, {}, Object.fromEntries(spills.flatMap((m) =>
+    Array.from({ length: T.SPILL_VARIANTS }, (_, v) => [`spill:${ground}:${m}:${v}`, T.spill(m, ground, v)] as const))));
+}
+add('terrain_tile/water_0', {},
+  Object.fromEntries(Array.from({ length: T.WATER_VARIANTS }, (_, v) =>
+    Array.from({ length: T.WATER_FRAMES }, (_, f) => [`water:${v}:${f}`, T.water(v, f)] as const)).flat()));
 add('terrain_tile/grass_0', {}, pictures('grassPatch', 1, 15, T.grassPatch));
 add('terrain_tile/dirt_path', {}, pictures('dirtPatch', 1, 15, T.dirtPatch));
