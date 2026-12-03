@@ -3,7 +3,6 @@ import {
   validateCatalogIndex,
   type AssetDef,
   type AssetManifest,
-  type BiomeDef,
   type CatalogIndex,
   type EmoteId,
   type HatId,
@@ -23,7 +22,6 @@ export type TextureGenerator = (def: AssetDef) => Texture;
 export class AssetLoader {
   private manifest: AssetManifest | null = null;
   private catalog: CatalogIndex | null = null;
-  private catalogListeners = new Set<(catalog: CatalogIndex | null) => void>();
   private assetById = new Map<string, AssetDef>();
   private generators = new Map<string, TextureGenerator>();
   private textureCache = new Map<string, Texture>();
@@ -80,30 +78,10 @@ export class AssetLoader {
         this.assetById.set(asset.id, asset);
       }
     }
-    for (const listener of Array.from(this.catalogListeners)) {
-      try {
-        listener(this.catalog);
-      } catch (err) {
-        console.error('[AssetLoader] Catalog listener error:', err);
-      }
-    }
   }
 
   public getCatalog(): CatalogIndex | null {
     return this.catalog;
-  }
-
-  public onCatalogChange(
-    cb: (catalog: CatalogIndex | null) => void
-  ): () => void {
-    this.catalogListeners.add(cb);
-    return () => {
-      this.catalogListeners.delete(cb);
-    };
-  }
-
-  public getBiomeDef(biomeId: string): BiomeDef | undefined {
-    return this.catalog?.biomes.find((b) => b.id === biomeId);
   }
 
   public getAssetDef(id: string): AssetDef | undefined {
