@@ -3,11 +3,12 @@
   "version": "0.0.1",
   "type": "module",
   "scripts": {
-    "dev": "vite --host",
+    "dev": "tsx --conditions=development scripts/gen-catalog.ts && vite --host",
     "studio": "vite --open /sprite-studio.html",
-    "build": "tsc && vite build",
+    "build": "tsx --conditions=development scripts/gen-catalog.ts && tsc && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
+    "gen:catalog": "tsx --conditions=development scripts/gen-catalog.ts",
     "gen:map": "tsx scripts/generate-starter-map.ts",
     "test": "vitest run",
     "art:preview": "tsx scripts/art-preview.ts"
