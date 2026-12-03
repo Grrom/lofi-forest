@@ -10,6 +10,12 @@
       "development": "./src/index.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./content": {
+      "types": "./src/content/index.ts",
+      "development": "./src/content/index.ts",
+      "import": "./dist/content/index.js",
+      "default": "./dist/content/index.js"
     }
   },
   "scripts": {
