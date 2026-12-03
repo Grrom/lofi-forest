@@ -2,6 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest';
 import { resolve } from 'node:path';
 import { Container, Sprite, Texture } from 'pixi.js';
 import {
+  validateAchievementDef,
   validateAssetDef,
   validateBiomeDef,
   validateCatalogIndex,
@@ -96,6 +97,10 @@ describe('Migrated procedural assets and starter map catalog integration', () =>
         expect(res.ok, `${file.path}: ${!res.ok ? res.error : ''}`).toBe(true);
         expect(res.warnings, `${file.path} warnings`).toEqual([]);
         biomeCount++;
+      } else if (kind === 'achievement') {
+        const res = validateAchievementDef(parsed);
+        expect(res.ok, `${file.path}: ${!res.ok ? res.error : ''}`).toBe(true);
+        expect(res.warnings, `${file.path} warnings`).toEqual([]);
       }
     }
 

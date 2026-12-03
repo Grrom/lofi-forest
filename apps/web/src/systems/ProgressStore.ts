@@ -124,6 +124,7 @@ export class ProgressStore {
   private lastStoredRaw: string | null = null;
   private inMemoryDirty = false;
   private listeners = new Set<ProgressListener>();
+  private sessionDiscoveredBiomes = new Set<string>();
 
   constructor(key: string = PROGRESS_STORAGE_KEY) {
     this.key = key;
@@ -301,7 +302,11 @@ export class ProgressStore {
     biomeId: string,
     biomeDef?: Pick<BiomeDef, 'unlocks'> | null
   ): string[] {
-    if (this.get().discoveredBiomes.includes(biomeId)) {
+    if (
+      typeof biomeId !== 'string' ||
+      biomeId.length === 0 ||
+      this.get().discoveredBiomes.includes(biomeId)
+    ) {
       return [];
     }
 
@@ -311,7 +316,12 @@ export class ProgressStore {
       newlyUnlocked = res.newlyUnlockedMaterials;
       return res.state;
     });
+    this.sessionDiscoveredBiomes.add(biomeId);
     return newlyUnlocked;
+  }
+
+  public isBiomeDiscoveredInSession(biomeId: string): boolean {
+    return this.sessionDiscoveredBiomes.has(biomeId);
   }
 
   public awardPassive(minutes: number): ProgressState {
@@ -357,6 +367,7 @@ export class ProgressStore {
     this.lastStoredRaw = null;
     this.inMemoryDirty = false;
     this.listeners.clear();
+    this.sessionDiscoveredBiomes.clear();
     this.current = deepFreeze(cloneProgress(DEFAULT_PROGRESS));
   }
 

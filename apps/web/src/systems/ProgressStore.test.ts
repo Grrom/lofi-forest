@@ -215,4 +215,18 @@ describe('ProgressStore', () => {
       (state as { bonusPoints: number }).bonusPoints = 999;
     }).toThrow();
   });
+
+  it('tracks session biome discoveries in memory without persisting them across reload', () => {
+    const store1 = new ProgressStore('session-biome-test');
+    expect(store1.isBiomeDiscoveredInSession('lake')).toBe(false);
+
+    store1.discoverBiome('lake');
+    expect(store1.isBiomeDiscoveredInSession('lake')).toBe(true);
+    expect(store1.get().discoveredBiomes).toEqual(['lake']);
+
+    // Simulate reload: discoveredBiomes persists, session flag resets
+    const store2 = new ProgressStore('session-biome-test');
+    expect(store2.get().discoveredBiomes).toEqual(['lake']);
+    expect(store2.isBiomeDiscoveredInSession('lake')).toBe(false);
+  });
 });

@@ -1,0 +1,9 @@
+{
+  "id": "all_biomes",
+  "name": "Forest Cartographer",
+  "description": "Discover every biome in the world.",
+  "trigger": {
+    "kind": "biomes_discovered",
+    "all": true
+  }
+}

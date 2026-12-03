@@ -1,0 +1,8 @@
+{
+  "id": "sit_in_rain",
+  "name": "Rain Watcher",
+  "description": "Take a seat while the rain falls.",
+  "trigger": {
+    "kind": "sit_in_rain"
+  }
+}
