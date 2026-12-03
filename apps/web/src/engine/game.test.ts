@@ -8,6 +8,9 @@ import { createMockAudioContext } from '../audio/mockAudioContext';
 import { generateStarterMap } from './starterMapData';
 import { CABIN_MAP_HEIGHT_TILES, CABIN_MAP_WIDTH_TILES } from './cabinMapData';
 import { createWorldLayers } from './layers';
+import { assetLoader } from './assets/AssetLoader';
+import { progressStore } from '../systems/ProgressStore';
+import { CABIN_STORAGE_KEY } from '../systems/cabinLayout';
 
 describe('applyPomoPhaseEffects', () => {
   it('focus -> break celebrates, pulses glow, and turns vignette off', () => {
@@ -275,6 +278,152 @@ describe('GameEngine setupSession', () => {
       ).toBe(1);
     } finally {
       engine.destroy();
+    }
+  });
+
+  // Review finding: remote players must remain rendered in entityLayer after cabin round trip
+  it('preserves remote players in entityLayer after entering the cabin and returning to starter', async () => {
+    const engine = new GameEngine();
+    engine.worldContainer = new Container();
+    engine.layers = createWorldLayers(engine.worldContainer);
+    engine.camera.updateViewport(640, 360);
+
+    try {
+      await engine.setupSession({
+        spectator: false,
+        biome: 'forest',
+        hideNames: false,
+        overlay: false,
+        focusMin: 50,
+        breakMin: 10,
+      });
+
+      const stubRemote = new Container() as any;
+      stubRemote.label = 'remote_peer_1';
+      stubRemote.destroy = vi.fn();
+      engine.layers.entityLayer.addChild(stubRemote);
+      engine.netSync!.remotePlayers.set('peer-1', stubRemote);
+
+      expect(engine.layers.entityLayer.children).toContain(stubRemote);
+
+      const cabinEntrance = engine.parsedMap.doors.find(
+        (d) => d.doorId === 'cabin_entrance'
+      )!;
+      engine.player.enterDoor(cabinEntrance);
+      await vi.waitFor(() => {
+        expect(engine.currentMapId).toBe('cabin');
+      });
+
+      const cabinExit = engine.parsedMap.doors.find(
+        (d) => d.doorId === 'cabin_exit'
+      )!;
+      engine.player.enterDoor(cabinExit);
+      await vi.waitFor(() => {
+        expect(engine.currentMapId).toBe('starter');
+      });
+
+      expect(engine.layers.entityLayer.children).toContain(stubRemote);
+    } finally {
+      engine.destroy();
+    }
+  });
+
+  // Review suggestion: entering cabin validates stored layout against catalog and unlocked materials
+  it('validates stored cabin layout against catalog and unlocked materials on cabin load', async () => {
+    const engine = new GameEngine();
+    engine.worldContainer = new Container();
+    engine.layers = createWorldLayers(engine.worldContainer);
+    engine.camera.updateViewport(640, 360);
+
+    const prevCatalog = assetLoader.getCatalog();
+    const storeMap = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => storeMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        storeMap.set(k, v);
+      },
+      removeItem: (k: string) => {
+        storeMap.delete(k);
+      },
+      clear: () => {
+        storeMap.clear();
+      },
+      key: () => null,
+      length: 0,
+    } as Storage);
+
+    try {
+      assetLoader.setCatalog({
+        assets: [
+          {
+            schemaVersion: 1,
+            id: 'flower',
+            name: 'Wildflowers',
+            category: 'decor',
+            visual: { kind: 'procedural', generator: 'proc:flower' },
+            baseY: 32,
+            size: { w: 32, h: 32 },
+            biomeUnlockId: 'forest',
+            cabinPlaceable: true,
+          },
+          {
+            schemaVersion: 1,
+            id: 'rug',
+            name: 'Rug',
+            category: 'decor',
+            visual: { kind: 'procedural', generator: 'proc:rug' },
+            baseY: 32,
+            size: { w: 32, h: 32 },
+            biomeUnlockId: 'pub',
+            cabinPlaceable: true,
+          },
+          {
+            schemaVersion: 1,
+            id: 'wall',
+            name: 'Wall',
+            category: 'prop',
+            visual: { kind: 'procedural', generator: 'proc:wall' },
+            baseY: 32,
+            size: { w: 32, h: 32 },
+            cabinPlaceable: false,
+          },
+        ],
+        biomes: [],
+        achievements: [],
+        diagnostics: [],
+      });
+
+      progressStore.reset();
+      progressStore.discoverBiome('forest', { unlocks: ['flower'] });
+
+      storeMap.set(
+        CABIN_STORAGE_KEY,
+        JSON.stringify({
+          items: [
+            { assetId: 'flower', gx: 1, gy: 1 }, // unlocked + placeable -> kept
+            { assetId: 'rug', gx: 2, gy: 1 }, // locked -> dropped
+            { assetId: 'wall', gx: 3, gy: 1 }, // not cabinPlaceable -> dropped
+          ],
+        })
+      );
+
+      await engine.setupSession({
+        spectator: false,
+        biome: 'forest',
+        hideNames: false,
+        overlay: false,
+        focusMin: 50,
+        breakMin: 10,
+      });
+
+      await engine.loadMap('cabin');
+
+      expect(engine.cabinLayout.items).toEqual([{ assetId: 'flower', gx: 1, gy: 1 }]);
+    } finally {
+      engine.destroy();
+      assetLoader.setCatalog(prevCatalog);
+      progressStore.reset();
+      vi.unstubAllGlobals();
     }
   });
 });

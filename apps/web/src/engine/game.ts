@@ -36,6 +36,7 @@ import {
   placeItem,
   removeItem,
   saveCabinLayout,
+  validateLayout,
   type CabinEditResult,
   type CabinLayout,
 } from '../systems/cabinLayout';
@@ -450,6 +451,13 @@ export class GameEngine {
       if (this.player?.container) {
         this.layers.entityLayer.addChild(this.player.container);
       }
+      if (this.netSync?.remotePlayers) {
+        for (const rp of this.netSync.remotePlayers.values()) {
+          if (!rp.destroyed) {
+            this.layers.entityLayer.addChild(rp);
+          }
+        }
+      }
     }
 
     this.fastTravelSystem?.setMap(parsed);
@@ -469,7 +477,11 @@ export class GameEngine {
     }
 
     if (mapId === 'cabin') {
-      this.cabinLayout = loadCabinLayout();
+      this.cabinLayout = validateLayout(
+        loadCabinLayout(),
+        assetLoader.getCatalog(),
+        progressStore.get().unlockedMaterials
+      ).layout;
       this.renderCabinProps();
       this.renderCabinGridOverlay();
     }
