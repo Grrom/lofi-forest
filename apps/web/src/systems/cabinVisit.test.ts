@@ -1,7 +1,12 @@
 import { describe, it, expect, vi } from 'vitest';
 import type { AssetDef, CatalogIndex } from '@lofi/shared';
 import { TrysteroTransport } from '../net/TrysteroTransport';
-import { CABIN_STORAGE_KEY, saveCabinLayout, loadCabinLayout } from './cabinLayout';
+import {
+  CABIN_STORAGE_KEY,
+  saveCabinLayout,
+  loadCabinLayout,
+  loadCabinPermissionMode,
+} from './cabinLayout';
 import { CabinVisitController } from './cabinVisit';
 
 function makeAsset(overrides: Partial<AssetDef> & { id: string }): AssetDef {
@@ -462,5 +467,125 @@ describe('CabinVisitController', () => {
     visitor.destroy();
     hostTransport.disconnect();
     visitorTransport.disconnect();
+  });
+
+  // Acceptance criteria:
+  // - Default selected option is "Just look around".
+  // - Selecting "Let friends decorate" updates stored mode and triggers the cabin_mode send (test with mock transport).
+  it('defaults host mode to look, persists mode changes to cabin storage, sends cabin_mode, and resolves hostName for visitors', () => {
+    const hostStorage = createMemoryStorage();
+    let cabinStateCb: ((peerId: string, state: any) => void) | undefined;
+    let cabinModeCb: ((peerId: string, msg: any) => void) | undefined;
+    let playersCb: ((players: Map<string, any>) => void) | undefined;
+
+    const mockHostTransport = {
+      mode: 'p2p' as const,
+      isHost: true,
+      connect: vi.fn().mockResolvedValue(undefined),
+      disconnect: vi.fn(),
+      sendLocalState: vi.fn(),
+      sendEmote: vi.fn(),
+      onPlayersChange: vi.fn(() => () => {}),
+      onEmote: vi.fn(() => () => {}),
+      onStatusChange: vi.fn(() => () => {}),
+      sendCabinState: vi.fn(),
+      sendCabinMode: vi.fn(),
+    };
+
+    const host = new CabinVisitController({
+      getCatalog: () => sampleCatalog,
+      getLocalUnlocked: () => ['flower'],
+      getLocalName: () => 'Maple',
+      storage: hostStorage,
+    });
+
+    // Default mode is 'look'
+    expect(host.getMode()).toBe('look');
+    expect(loadCabinPermissionMode(hostStorage)).toBe('look');
+
+    host.attachTransport(mockHostTransport);
+    host.setPermissionMode('decorate');
+
+    // Stored mode updated and cabin_mode sent
+    expect(loadCabinPermissionMode(hostStorage)).toBe('decorate');
+    expect(mockHostTransport.sendCabinMode).toHaveBeenCalledWith({ mode: 'decorate' });
+
+    // A reloaded host controller reads 'decorate' from cabin storage
+    const reloadedHost = new CabinVisitController({
+      getCatalog: () => sampleCatalog,
+      getLocalUnlocked: () => ['flower'],
+      getLocalName: () => 'Maple',
+      storage: hostStorage,
+    });
+    expect(reloadedHost.getMode()).toBe('decorate');
+
+    // Visitor resolves hostName from cabin_state and updates if player roster provides/updates name
+    const mockVisitorTransport = {
+      mode: 'p2p' as const,
+      isHost: false,
+      connect: vi.fn().mockResolvedValue(undefined),
+      disconnect: vi.fn(),
+      sendLocalState: vi.fn(),
+      sendEmote: vi.fn(),
+      onPlayersChange: vi.fn((cb) => {
+        playersCb = cb;
+        return () => {};
+      }),
+      onEmote: vi.fn(() => () => {}),
+      onStatusChange: vi.fn(() => () => {}),
+      onCabinState: vi.fn((cb) => {
+        cabinStateCb = cb;
+        return () => {};
+      }),
+      onCabinMode: vi.fn((cb) => {
+        cabinModeCb = cb;
+        return () => {};
+      }),
+    };
+
+    const visitor = new CabinVisitController({
+      getCatalog: () => sampleCatalog,
+      getLocalUnlocked: () => [],
+      storage: createMemoryStorage(),
+    });
+    visitor.attachTransport(mockVisitorTransport);
+
+    cabinStateCb?.('host-peer', {
+      mode: 'look',
+      layout: { items: [] },
+      unlocked: ['flower'],
+      hostName: 'Maple',
+    });
+    expect(visitor.getState().hostName).toBe('Maple');
+    expect(visitor.getState().mode).toBe('look');
+
+    cabinModeCb?.('host-peer', { mode: 'decorate' });
+    expect(visitor.getState().mode).toBe('decorate');
+    expect(visitor.getState().hostName).toBe('Maple');
+
+    // Roster name update propagates to visitor state
+    playersCb?.(
+      new Map([
+        [
+          'host-peer',
+          {
+            id: 'host-peer',
+            name: 'Cedar',
+            x: 0,
+            y: 0,
+            biome: 'forest',
+            facing: 'down',
+            action: 'idle',
+            outfit: { baseId: 'default', hatId: 'none', colorHex: '#ffffff' },
+            pomo: 'none',
+          },
+        ],
+      ])
+    );
+    expect(visitor.getState().hostName).toBe('Cedar');
+
+    host.destroy();
+    reloadedHost.destroy();
+    visitor.destroy();
   });
 });

@@ -616,9 +616,18 @@ export function validateCabinState(
     validatedUnlocked = list;
   }
 
+  let validatedHostName: string | undefined;
+  if (msg.hostName !== undefined) {
+    if (typeof msg.hostName !== 'string') {
+      return null;
+    }
+    validatedHostName = sanitizeName(msg.hostName);
+  }
+
   return {
     mode: msg.mode,
     layout: { items: validItems },
     ...(validatedUnlocked !== undefined ? { unlocked: validatedUnlocked } : {}),
+    ...(validatedHostName !== undefined ? { hostName: validatedHostName } : {}),
   };
 }

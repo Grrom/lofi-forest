@@ -683,4 +683,184 @@ describe('apps/web HUD and Audio UI', () => {
       localStorage.clear();
     }
   });
+
+  // Acceptance criteria:
+  // - Default selected option is "Just look around".
+  // - Selecting "Let friends decorate" updates stored mode and triggers the cabin_mode send (test with mock transport).
+  // - Visitor view shows the matching label for each mode and hides decorate tools in look mode.
+  // - A test greps rendered text for forbidden technical wording and finds none.
+  it('host cabin permission picker defaults to "Just look around", stores choice, sends cabin_mode, and renders no forbidden wording', async () => {
+    const { CABIN_STORAGE_KEY, loadCabinPermissionMode } = await import('./systems/cabinLayout');
+    const { GameEngine } = await import('./engine/game');
+
+    localStorage.clear();
+    StorageManager.reset();
+
+    const mockHostTransport = {
+      mode: 'p2p' as const,
+      isHost: true,
+      connect: vi.fn().mockResolvedValue(undefined),
+      disconnect: vi.fn(),
+      sendLocalState: vi.fn(),
+      sendEmote: vi.fn(),
+      onPlayersChange: vi.fn().mockReturnValue(() => {}),
+      onEmote: vi.fn().mockReturnValue(() => {}),
+      onStatusChange: vi.fn().mockReturnValue(() => {}),
+      sendCabinState: vi.fn(),
+      sendCabinEdit: vi.fn(),
+      sendCabinMode: vi.fn(),
+      onCabinState: vi.fn().mockReturnValue(() => {}),
+      onCabinEdit: vi.fn().mockReturnValue(() => {}),
+      onCabinMode: vi.fn().mockReturnValue(() => {}),
+      onPeerJoin: vi.fn().mockReturnValue(() => {}),
+      onPeerLeave: vi.fn().mockReturnValue(() => {}),
+    };
+
+    const hostEngine = new GameEngine();
+    await hostEngine.setTransport(mockHostTransport);
+    await hostEngine.setupSession({
+      spectator: false,
+      biome: 'forest',
+      hideNames: false,
+      overlay: false,
+      focusMin: 25,
+      breakMin: 5,
+    });
+    await hostEngine.loadMap('cabin');
+
+    // Point App's gameEngine methods to our isolated hostEngine instance
+    const origCurrentMapId = gameEngine.currentMapId;
+    const origGetState = gameEngine.getCabinVisitState.bind(gameEngine);
+    const origSetMode = gameEngine.setCabinPermissionMode.bind(gameEngine);
+    gameEngine.currentMapId = 'cabin';
+    gameEngine.getCabinVisitState = () => hostEngine.getCabinVisitState();
+    gameEngine.setCabinPermissionMode = (m) => hostEngine.setCabinPermissionMode(m);
+
+    try {
+      const { container } = render(<App />);
+
+      const lookBtn = screen.getByRole('button', { name: 'Just look around' });
+      const decorateBtn = screen.getByRole('button', { name: 'Let friends decorate' });
+      expect(lookBtn.getAttribute('aria-pressed')).toBe('true');
+      expect(decorateBtn.getAttribute('aria-pressed')).toBe('false');
+      expect(screen.getByText('Friends can visit but not change anything.')).toBeDefined();
+      expect(screen.getByText('Friends can add, move and remove items.')).toBeDefined();
+
+      // Greps full rendered App text for forbidden technical wording
+      const forbidden = /(readonly|read\s+and\s+write|\bread\b|\bwrite\b)/i;
+      expect(container.textContent ?? '').not.toMatch(forbidden);
+
+      // Selecting "Let friends decorate" updates stored mode and triggers cabin_mode send
+      act(() => {
+        fireEvent.click(decorateBtn);
+      });
+
+      expect(decorateBtn.getAttribute('aria-pressed')).toBe('true');
+      expect(lookBtn.getAttribute('aria-pressed')).toBe('false');
+      expect(loadCabinPermissionMode()).toBe('decorate');
+      expect(JSON.parse(localStorage.getItem(CABIN_STORAGE_KEY)!).mode).toBe('decorate');
+      expect(mockHostTransport.sendCabinMode).toHaveBeenCalledWith({ mode: 'decorate' });
+      expect(container.textContent ?? '').not.toMatch(forbidden);
+    } finally {
+      gameEngine.currentMapId = origCurrentMapId;
+      gameEngine.getCabinVisitState = origGetState;
+      gameEngine.setCabinPermissionMode = origSetMode;
+      hostEngine.destroy();
+      localStorage.clear();
+    }
+  });
+
+  it('visitor cabin HUD shows matching plain-language label on arrival and mode change and hides decorate tools in look mode', async () => {
+    const { GameEngine } = await import('./engine/game');
+
+    localStorage.clear();
+    StorageManager.reset();
+
+    let cabinStateCb: ((peerId: string, state: any) => void) | undefined;
+    let cabinModeCb: ((peerId: string, msg: any) => void) | undefined;
+
+    const mockVisitorTransport = {
+      mode: 'p2p' as const,
+      isHost: false,
+      connect: vi.fn().mockResolvedValue(undefined),
+      disconnect: vi.fn(),
+      sendLocalState: vi.fn(),
+      sendEmote: vi.fn(),
+      onPlayersChange: vi.fn().mockReturnValue(() => {}),
+      onEmote: vi.fn().mockReturnValue(() => {}),
+      onStatusChange: vi.fn().mockReturnValue(() => {}),
+      sendCabinState: vi.fn(),
+      sendCabinEdit: vi.fn(),
+      sendCabinMode: vi.fn(),
+      onCabinState: vi.fn((cb) => {
+        cabinStateCb = cb;
+        return () => {};
+      }),
+      onCabinEdit: vi.fn().mockReturnValue(() => {}),
+      onCabinMode: vi.fn((cb) => {
+        cabinModeCb = cb;
+        return () => {};
+      }),
+      onPeerJoin: vi.fn().mockReturnValue(() => {}),
+      onPeerLeave: vi.fn().mockReturnValue(() => {}),
+    };
+
+    const visitorEngine = new GameEngine();
+    await visitorEngine.setTransport(mockVisitorTransport);
+    await visitorEngine.setupSession({
+      spectator: false,
+      biome: 'forest',
+      hideNames: false,
+      overlay: false,
+      focusMin: 25,
+      breakMin: 5,
+    });
+    await visitorEngine.loadMap('cabin');
+
+    const origCurrentMapId = gameEngine.currentMapId;
+    const origGetState = gameEngine.getCabinVisitState.bind(gameEngine);
+    gameEngine.currentMapId = 'cabin';
+    gameEngine.getCabinVisitState = () => visitorEngine.getCabinVisitState();
+
+    try {
+      const { container } = render(<App />);
+
+      // Arrival state: host sends cabin_state in look mode
+      act(() => {
+        cabinStateCb?.('host-1', {
+          mode: 'look',
+          layout: { items: [] },
+          unlocked: [],
+          hostName: 'PineHost',
+        });
+      });
+
+      expect(
+        screen.getByText("You're visiting PineHost's cabin. Just looking around.")
+      ).toBeDefined();
+      expect(screen.queryByRole('button', { name: /toggle cabin decorating/i })).toBeNull();
+      expect(screen.queryByRole('group', { name: /cabin decor palette/i })).toBeNull();
+
+      const forbidden = /(readonly|read\s+and\s+write|\bread\b|\bwrite\b)/i;
+      expect(container.textContent ?? '').not.toMatch(forbidden);
+
+      // Host changes mode to decorate -> label updates and decorate button appears
+      act(() => {
+        cabinModeCb?.('host-1', { mode: 'decorate' });
+      });
+
+      expect(
+        screen.getByText("You're visiting PineHost's cabin. Feel free to help decorate!")
+      ).toBeDefined();
+      expect(
+        screen.getByRole('button', { name: /toggle cabin decorating/i })
+      ).toBeDefined();
+      expect(container.textContent ?? '').not.toMatch(forbidden);
+    } finally {
+      gameEngine.currentMapId = origCurrentMapId;
+      gameEngine.getCabinVisitState = origGetState;
+      visitorEngine.destroy();
+      localStorage.clear();
+    }
+  });
 });

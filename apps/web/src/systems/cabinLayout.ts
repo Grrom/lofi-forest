@@ -3,6 +3,7 @@ import {
   type AssetDef,
   type CabinItem,
   type CabinLayout,
+  type CabinPermissionMode,
   type CatalogIndex,
 } from '@lofi/shared';
 import {
@@ -383,6 +384,49 @@ export function parseStoredCabinLayout(
   return { items };
 }
 
+export function parseStoredCabinPermissionMode(
+  raw: string | null | undefined
+): CabinPermissionMode | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+      return null;
+    }
+    const mode = (parsed as Record<string, unknown>).mode;
+    return mode === 'look' || mode === 'decorate' ? mode : null;
+  } catch {
+    return null;
+  }
+}
+
+export function loadCabinPermissionMode(
+  storage: Storage | null = getDefaultStorage(),
+  key: string = CABIN_STORAGE_KEY
+): CabinPermissionMode {
+  if (!storage) return 'look';
+  try {
+    return parseStoredCabinPermissionMode(storage.getItem(key)) ?? 'look';
+  } catch {
+    return 'look';
+  }
+}
+
+export function saveCabinPermissionMode(
+  mode: CabinPermissionMode,
+  storage: Storage | null = getDefaultStorage(),
+  key: string = CABIN_STORAGE_KEY
+): boolean {
+  if (!storage) return false;
+  try {
+    const layout = loadCabinLayout(storage, key);
+    storage.setItem(key, JSON.stringify({ items: layout.items, mode }));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function loadCabinLayout(
   storage: Storage | null = getDefaultStorage(),
   key: string = CABIN_STORAGE_KEY,
@@ -403,8 +447,17 @@ export function saveCabinLayout(
   key: string = CABIN_STORAGE_KEY
 ): boolean {
   if (!storage) return false;
+  let existingMode: CabinPermissionMode | null = null;
   try {
-    storage.setItem(key, JSON.stringify({ items: layout.items }));
+    existingMode = parseStoredCabinPermissionMode(storage.getItem(key));
+  } catch {
+    existingMode = null;
+  }
+  try {
+    const payload = existingMode
+      ? { items: layout.items, mode: existingMode }
+      : { items: layout.items };
+    storage.setItem(key, JSON.stringify(payload));
     return true;
   } catch {
     return false;

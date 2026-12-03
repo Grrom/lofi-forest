@@ -87,7 +87,9 @@ describe('CabinDecorPanel', () => {
     expect(screen.queryByText('Wall')).toBeNull();
   });
 
-  it('host sees permission mode controls and can always decorate even in look mode', () => {
+  // Acceptance criterion:
+  // "Default selected option is \"Just look around\"."
+  it('host sees permission mode controls defaulting to "Just look around" with one-line hints and can always decorate', () => {
     const store = new ProgressStore('test-cabin-host-progress');
     store.discoverBiome('forest', { unlocks: ['flower'] });
     const onChangePermissionMode = vi.fn();
@@ -102,7 +104,6 @@ describe('CabinDecorPanel', () => {
         catalog={catalog}
         store={store}
         role="host"
-        permissionMode="look"
         onChangePermissionMode={onChangePermissionMode}
       />
     );
@@ -113,20 +114,27 @@ describe('CabinDecorPanel', () => {
     const lookBtn = screen.getByRole('button', { name: 'Just look around' });
     const decorateBtn = screen.getByRole('button', { name: 'Let friends decorate' });
     expect(lookBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(lookBtn.className).toContain('selected');
     expect(decorateBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Each option has a one-line hint under it
+    expect(screen.getByText('Friends can visit but not change anything.')).toBeTruthy();
+    expect(screen.getByText('Friends can add, move and remove items.')).toBeTruthy();
 
     fireEvent.click(decorateBtn);
     expect(onChangePermissionMode).toHaveBeenCalledWith('decorate');
   });
 
-  it('visitor cannot decorate in look mode, and in decorate mode only sees host unlocked cabinPlaceable items', () => {
+  // Acceptance criterion:
+  // "Visitor view shows the matching label for each mode and hides decorate tools in look mode."
+  it('visitor view shows plain-language label for each mode, hides decorate tools in look mode, and shows host unlocked items in decorate mode', () => {
     // Visitor has 'bench' unlocked locally, NOT 'rug'
     const visitorStore = new ProgressStore('test-cabin-visitor-progress');
     visitorStore.discoverBiome('lake', { unlocks: ['bench'] });
 
     const { rerender } = render(
       <CabinDecorPanel
-        isDecorating={false}
+        isDecorating={true}
         selectedAssetId={null}
         itemCount={2}
         onToggleDecorating={vi.fn()}
@@ -135,15 +143,20 @@ describe('CabinDecorPanel', () => {
         store={visitorStore}
         role="visitor"
         permissionMode="look"
+        hostName="Alice"
         hostUnlockedIds={['rug', 'wall']}
       />
     );
 
-    // In look mode, visitor sees "Just look around" and cannot toggle decorating
-    expect(screen.getByText('Just look around')).toBeTruthy();
+    // In look mode, visitor sees plain-language label and all decorate tools (toggle + palette) are hidden
+    expect(
+      screen.getByText("You're visiting Alice's cabin. Just looking around.")
+    ).toBeTruthy();
     expect(screen.queryByRole('button', { name: /toggle cabin decorating/i })).toBeNull();
+    expect(screen.queryByRole('group', { name: /cabin decor palette/i })).toBeNull();
+    expect(screen.queryByText('Remove')).toBeNull();
 
-    // Switching to decorate mode lets visitor decorate, using only host's unlocked cabinPlaceable items
+    // Switching to decorate mode updates the label and reveals decorate tools with host's unlocked cabinPlaceable items
     rerender(
       <CabinDecorPanel
         isDecorating={true}
@@ -155,10 +168,14 @@ describe('CabinDecorPanel', () => {
         store={visitorStore}
         role="visitor"
         permissionMode="decorate"
+        hostName="Alice"
         hostUnlockedIds={['rug', 'wall']}
       />
     );
 
+    expect(
+      screen.getByText("You're visiting Alice's cabin. Feel free to help decorate!")
+    ).toBeTruthy();
     expect(screen.getByRole('button', { name: /toggle cabin decorating/i })).toBeTruthy();
     // Host unlocked 'rug' -> shown
     expect(screen.getByText('Rug')).toBeTruthy();
@@ -166,5 +183,75 @@ describe('CabinDecorPanel', () => {
     expect(screen.queryByText('Wooden Bench')).toBeNull();
     // 'wall' is not cabinPlaceable -> hidden even if in hostUnlockedIds
     expect(screen.queryByText('Wall')).toBeNull();
+  });
+
+  // Acceptance criterion:
+  // "A test greps rendered text for forbidden technical wording and finds none."
+  it('contains no forbidden technical wording (read, write, readonly, read and write) in any rendered text', () => {
+    const store = new ProgressStore('test-cabin-wording-progress');
+    store.discoverBiome('pub', { unlocks: ['rug'] });
+    const forbidden = /(readonly|read\s+and\s+write|\bread\b|\bwrite\b)/i;
+
+    const views = [
+      <CabinDecorPanel
+        key="host-look"
+        isDecorating={true}
+        selectedAssetId={null}
+        itemCount={0}
+        onToggleDecorating={vi.fn()}
+        onSelectAsset={vi.fn()}
+        catalog={catalog}
+        store={store}
+        role="host"
+        permissionMode="look"
+      />,
+      <CabinDecorPanel
+        key="host-decorate"
+        isDecorating={true}
+        selectedAssetId="rug"
+        itemCount={1}
+        onToggleDecorating={vi.fn()}
+        onSelectAsset={vi.fn()}
+        catalog={catalog}
+        store={store}
+        role="host"
+        permissionMode="decorate"
+      />,
+      <CabinDecorPanel
+        key="visitor-look"
+        isDecorating={false}
+        selectedAssetId={null}
+        itemCount={1}
+        onToggleDecorating={vi.fn()}
+        onSelectAsset={vi.fn()}
+        catalog={catalog}
+        store={store}
+        role="visitor"
+        permissionMode="look"
+        hostName="Alice"
+        hostUnlockedIds={['rug']}
+      />,
+      <CabinDecorPanel
+        key="visitor-decorate"
+        isDecorating={true}
+        selectedAssetId={null}
+        itemCount={1}
+        onToggleDecorating={vi.fn()}
+        onSelectAsset={vi.fn()}
+        catalog={catalog}
+        store={store}
+        role="visitor"
+        permissionMode="decorate"
+        hostName="Alice"
+        hostUnlockedIds={['rug']}
+      />,
+    ];
+
+    for (const view of views) {
+      const { container, unmount } = render(view);
+      const renderedText = container.textContent ?? '';
+      expect(renderedText).not.toMatch(forbidden);
+      unmount();
+    }
   });
 });

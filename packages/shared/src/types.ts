@@ -113,6 +113,7 @@ export interface P2PCabinStateMsg {
   mode: CabinPermissionMode;
   layout: CabinLayout;
   unlocked?: string[];
+  hostName?: string;
 }
 
 export interface P2PCabinPlaceEditMsg {
