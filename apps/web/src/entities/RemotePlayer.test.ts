@@ -20,7 +20,7 @@ describe('RemotePlayer', () => {
       name: 'ForestFriend',
       x: 150,
       y: 200,
-      zone: 'forest',
+      biome: 'forest',
       facing: 'left',
       action: 'sit',
       outfit: { baseId: 'char_base', hatId: 'beanie', colorHex: '#2563eb' },
@@ -30,7 +30,7 @@ describe('RemotePlayer', () => {
     const rp = new RemotePlayer(state);
 
     expect(rp.id).toBe('remote-1');
-    expect(rp.zone).toBe('forest');
+    expect(rp.biome).toBe('forest');
     expect(rp.x).toBe(150);
     expect(rp.y).toBe(200);
     expect(rp.facing).toBe('left');
@@ -48,7 +48,7 @@ describe('RemotePlayer', () => {
       name: 'InitialName',
       x: 10,
       y: 20,
-      zone: 'forest',
+      biome: 'forest',
       facing: 'down',
       action: 'idle',
       outfit: { baseId: 'char_base', hatId: 'none', colorHex: '#ffffff' },
@@ -62,7 +62,7 @@ describe('RemotePlayer', () => {
       name: 'NewName',
       x: 50,
       y: 60,
-      zone: 'pub',
+      biome: 'pub',
       facing: 'right',
       action: 'walk',
       outfit: { baseId: 'char_base', hatId: 'cap', colorHex: '#ef4444' },
@@ -72,7 +72,7 @@ describe('RemotePlayer', () => {
     rp.updateState(updatedState, 1000);
 
     expect(rp.nameplate.text).toBe('NewName');
-    expect(rp.zone).toBe('pub');
+    expect(rp.biome).toBe('pub');
     expect(rp.action).toBe('walk');
     expect(rp.facing).toBe('right');
     expect(rp.outfit.hatId).toBe('cap');
@@ -87,7 +87,7 @@ describe('RemotePlayer', () => {
       name: 'Walker',
       x: 0,
       y: 0,
-      zone: 'forest',
+      biome: 'forest',
       facing: 'right',
       action: 'walk',
       outfit: { baseId: 'char_base', hatId: 'none', colorHex: '#ffffff' },

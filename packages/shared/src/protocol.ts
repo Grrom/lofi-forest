@@ -7,6 +7,7 @@ import {
   WORLD_WIDTH_PX,
 } from './constants.js';
 import type {
+  BiomeId,
   ClientMessage,
   EmoteId,
   Facing,
@@ -17,10 +18,9 @@ import type {
   PlayerNetState,
   PomoBadge,
   ServerMessage,
-  ZoneId,
 } from './types.js';
 
-const VALID_ZONES = new Set<string>(['forest', 'lake', 'pub']);
+const BIOME_ID_RE = /^[a-z][a-z0-9_]{0,31}$/;
 const VALID_FACINGS = new Set<string>([
   'left',
   'right',
@@ -45,8 +45,8 @@ const VALID_ACTIONS = new Set<string>([
 const VALID_POMO = new Set<string>(['none', 'focus', 'break']);
 const VALID_EMOTES = new Set<string>(EMOTE_IDS);
 
-export function isZoneId(v: unknown): v is ZoneId {
-  return typeof v === 'string' && VALID_ZONES.has(v);
+export function isBiomeId(v: unknown): v is BiomeId {
+  return typeof v === 'string' && BIOME_ID_RE.test(v);
 }
 
 export function isFacing(v: unknown): v is Facing {
@@ -87,7 +87,7 @@ export function isValidPlayerNetState(v: unknown): v is PlayerNetState {
     Number.isFinite(p.x) &&
     typeof p.y === 'number' &&
     Number.isFinite(p.y) &&
-    isZoneId(p.zone) &&
+    isBiomeId(p.biome) &&
     isFacing(p.facing) &&
     isPlayerAction(p.action) &&
     isPomoBadge(p.pomo)
@@ -178,7 +178,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
     case 'state': {
       if (typeof msg.x !== 'number' || !Number.isFinite(msg.x)) return null;
       if (typeof msg.y !== 'number' || !Number.isFinite(msg.y)) return null;
-      if (!isZoneId(msg.zone)) return null;
+      if (!isBiomeId(msg.biome)) return null;
       if (!isFacing(msg.facing)) return null;
       if (!isPlayerAction(msg.action)) return null;
       if (!isPomoBadge(msg.pomo)) return null;
@@ -186,7 +186,7 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         t: 'state',
         x: msg.x,
         y: msg.y,
-        zone: msg.zone,
+        biome: msg.biome,
         facing: msg.facing,
         action: msg.action,
         pomo: msg.pomo,
@@ -294,7 +294,7 @@ export function validateP2PPlayer(v: unknown): P2PPlayerMsg | null {
     !Number.isFinite(p.x) ||
     typeof p.y !== 'number' ||
     !Number.isFinite(p.y) ||
-    !isZoneId(p.zone) ||
+    !isBiomeId(p.biome) ||
     !isFacing(p.facing) ||
     !isPlayerAction(p.action) ||
     !isValidOutfit(p.outfit) ||
@@ -307,7 +307,7 @@ export function validateP2PPlayer(v: unknown): P2PPlayerMsg | null {
     name: sanitizeName(p.name),
     x: p.x,
     y: p.y,
-    zone: p.zone,
+    biome: p.biome,
     facing: p.facing,
     action: p.action,
     outfit: {

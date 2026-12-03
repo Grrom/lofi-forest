@@ -111,19 +111,19 @@ describe('AudioEngine', () => {
   });
 
   // Acceptance criterion:
-  // Test: zoneChanged to pub ramps each channel with end time currentTime + 1.5.
-  it('zoneChanged to pub ramps each channel with end time currentTime + 1.5', () => {
+  // Test: biomeChanged to pub ramps each channel with end time currentTime + 1.5.
+  it('biomeChanged to pub ramps each channel with end time currentTime + 1.5', () => {
     mockCtx.currentTime = 12.0;
     const expectedEnd = 12.0 + 1.5; // 13.5
 
-    // Emit zoneChanged to pub
-    gameEvents.emit('zoneChanged', { zone: 'pub' });
+    // Emit biomeChanged to pub
+    gameEvents.emit('biomeChanged', { biome: 'pub' });
 
     // Pub mix: pub 1, campfire 1, rain 0.35 through a 900 Hz low-pass, forest 0
-    expect(engine.zoneGains.pub.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, expectedEnd);
-    expect(engine.zoneGains.campfire.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, expectedEnd);
-    expect(engine.zoneGains.rain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.35, expectedEnd);
-    expect(engine.zoneGains.forest.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, expectedEnd);
+    expect(engine.biomeGains.pub.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, expectedEnd);
+    expect(engine.biomeGains.campfire.gain.linearRampToValueAtTime).toHaveBeenCalledWith(1, expectedEnd);
+    expect(engine.biomeGains.rain.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0.35, expectedEnd);
+    expect(engine.biomeGains.forest.gain.linearRampToValueAtTime).toHaveBeenCalledWith(0, expectedEnd);
 
     // Rain low-pass filter frequency ramped to 900 Hz
     expect(engine.rainFilter.frequency.linearRampToValueAtTime).toHaveBeenCalledWith(900, expectedEnd);

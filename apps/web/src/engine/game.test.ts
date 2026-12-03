@@ -65,11 +65,11 @@ describe('applyPomoPhaseEffects', () => {
 });
 
 describe('GameEngine setupSession', () => {
-  it('spectator mode creates no local avatar, parks camera on zone focus, and NetSync has no local player', async () => {
+  it('spectator mode creates no local avatar, parks camera on biome focus, and NetSync has no local player', async () => {
     const engine = new GameEngine();
     await engine.setupSession({
       spectator: true,
-      zone: 'pub',
+      biome: 'pub',
       hideNames: true,
       overlay: true,
       focusMin: 50,
@@ -79,7 +79,7 @@ describe('GameEngine setupSession', () => {
     expect(engine.isSpectator).toBe(true);
     expect(engine.player).toBeUndefined();
     expect(engine.camera.target).toBeDefined();
-    expect(engine.camera.target?.zone).toBe('pub');
+    expect(engine.camera.target?.biome).toBe('pub');
     expect((engine.netSync as any).localPlayer).toBeUndefined();
 
     engine.destroy();
@@ -89,7 +89,7 @@ describe('GameEngine setupSession', () => {
     const engine = new GameEngine();
     await engine.setupSession({
       spectator: false,
-      zone: 'forest',
+      biome: 'forest',
       hideNames: false,
       overlay: false,
       focusMin: 50,
@@ -124,7 +124,7 @@ describe('GameEngine setupSession', () => {
 
     await engine.setupSession({
       spectator: false,
-      zone: 'forest',
+      biome: 'forest',
       hideNames: false,
       overlay: false,
       focusMin: 50,

@@ -1,11 +1,11 @@
 import { Container, Graphics, Rectangle, Sprite, Text } from 'pixi.js';
 import type {
+  BiomeId,
   EmoteId,
   Facing,
   Outfit,
   PlayerAction,
   PomoBadge,
-  ZoneId,
 } from '@lofi/shared';
 import { ART_PALETTE } from '@lofi/shared';
 import { PLAYER_JUMP_MS, PLAYER_RUN_SPEED_PX_S, PLAYER_SPEED_PX_S, TILE_SIZE } from '@lofi/shared';
@@ -56,7 +56,7 @@ export const SEAT_FOOT_OFFSET_PX = TILE_SIZE - 6;
 export interface LocalPlayerOptions {
   initialX?: number;
   initialY?: number;
-  initialZone?: ZoneId;
+  initialBiome?: BiomeId;
   skipPixi?: boolean;
   fastTravelSystem?: FastTravelSystem;
 }
@@ -88,7 +88,7 @@ export interface TeleportTransition {
 export class LocalPlayer {
   public x: number = 0;
   public y: number = 0;
-  public zone: ZoneId = 'forest';
+  public biome: BiomeId = 'forest';
   public facing: Facing = 'down';
   public action: PlayerAction = 'idle';
 
@@ -162,10 +162,10 @@ export class LocalPlayer {
         map.spawn.y % TILE_SIZE === 0 ? map.spawn.y + half : map.spawn.y;
     }
 
-    if (options?.initialZone) {
-      this.zone = options.initialZone;
+    if (options?.initialBiome) {
+      this.biome = options.initialBiome;
     } else {
-      this.zone = this.getZoneAt(this.x, this.y) || 'forest';
+      this.biome = this.getBiomeAt(this.x, this.y) || 'forest';
     }
 
     this.fastTravelSystem = options?.fastTravelSystem || defaultFastTravelSystem;
@@ -285,14 +285,14 @@ export class LocalPlayer {
   public getLocalState(): {
     x: number;
     y: number;
-    zone: ZoneId;
+    biome: BiomeId;
     facing: Facing;
     action: PlayerAction;
   } {
     return {
       x: this.x,
       y: this.y,
-      zone: this.zone,
+      biome: this.biome,
       facing: this.facing,
       action: this.action,
     };
@@ -600,7 +600,7 @@ export class LocalPlayer {
 
     this.camera?.lookAt(this.x, this.y);
     gameEvents.emit('teleported', { x: this.x, y: this.y });
-    this.checkZoneChange();
+    this.checkBiomeChange();
   }
 
   /**
@@ -610,7 +610,7 @@ export class LocalPlayer {
    * 3. move the player and snap the camera
    * 4. burst at destination, alpha back to 1 over 250 ms
    * 5. emit GameEvents.teleported {x, y}
-   * The zone is re-evaluated after teleport.
+   * The biome is re-evaluated after teleport.
    */
   public teleport(
     destX: number,
@@ -636,7 +636,7 @@ export class LocalPlayer {
       this.camera?.lookAt(this.x, this.y);
       this.syncVisuals();
       gameEvents.emit('teleported', { x: destX, y: destY });
-      this.checkZoneChange();
+      this.checkBiomeChange();
       options?.onComplete?.();
       return Promise.resolve();
     }
@@ -737,8 +737,8 @@ export class LocalPlayer {
     // 5. Emit GameEvents.teleported {x, y}
     gameEvents.emit('teleported', { x: destX, y: destY });
 
-    // Zone re-evaluation after teleport
-    this.checkZoneChange();
+    // Biome re-evaluation after teleport
+    this.checkBiomeChange();
 
     onComplete?.();
   }
@@ -764,58 +764,58 @@ export class LocalPlayer {
     return false;
   }
 
-  public getZoneAt(x: number, y: number): ZoneId | null {
-    if (!this.map.zoneTriggers) return null;
-    for (const trigger of this.map.zoneTriggers) {
+  public getBiomeAt(x: number, y: number): BiomeId | null {
+    if (!this.map.biomeTriggers) return null;
+    for (const trigger of this.map.biomeTriggers) {
       if (
         x >= trigger.x &&
         x <= trigger.x + trigger.width &&
         y >= trigger.y &&
         y <= trigger.y + trigger.height
       ) {
-        return trigger.zone;
+        return trigger.biome;
       }
     }
     return null;
   }
 
-  public checkZoneChange(): void {
-    const newZone = this.getZoneAt(this.x, this.y);
-    if (newZone && newZone !== this.zone) {
-      this.zone = newZone;
-      gameEvents.emit('zoneChanged', { zone: newZone });
+  public checkBiomeChange(): void {
+    const newBiome = this.getBiomeAt(this.x, this.y);
+    if (newBiome && newBiome !== this.biome) {
+      this.biome = newBiome;
+      gameEvents.emit('biomeChanged', { biome: newBiome });
     }
   }
 
   private pickNextStrollTarget(): void {
-    // Gather reachable candidate waypoints in current zone
+    // Gather reachable candidate waypoints in current biome
     const candidates: Array<{ tileX: number; tileY: number }> = [];
 
-    // 1. Seats in current zone
+    // 1. Seats in current biome
     if (this.map.seats) {
       for (const s of this.map.seats) {
-        const zone = this.getZoneAt(s.x, s.y);
-        if (zone === this.zone && !isTileSolid(this.collisionMap, s.tileX, s.tileY)) {
+        const biome = this.getBiomeAt(s.x, s.y);
+        if (biome === this.biome && !isTileSolid(this.collisionMap, s.tileX, s.tileY)) {
           candidates.push({ tileX: s.tileX, tileY: s.tileY });
         }
       }
     }
 
-    // 2. Landmarks in current zone
+    // 2. Landmarks in current biome
     if (this.map.landmarks) {
       for (const lm of this.map.landmarks) {
-        const zone = this.getZoneAt(lm.x, lm.y);
-        if (zone === this.zone && !isTileSolid(this.collisionMap, lm.tileX, lm.tileY)) {
+        const biome = this.getBiomeAt(lm.x, lm.y);
+        if (biome === this.biome && !isTileSolid(this.collisionMap, lm.tileX, lm.tileY)) {
           candidates.push({ tileX: lm.tileX, tileY: lm.tileY });
         }
       }
     }
 
-    // 3. Campfires in current zone (walk to adjacent non-solid tile)
+    // 3. Campfires in current biome (walk to adjacent non-solid tile)
     if (this.map.campfires) {
       for (const cf of this.map.campfires) {
-        const zone = this.getZoneAt(cf.x, cf.y);
-        if (zone === this.zone) {
+        const biome = this.getBiomeAt(cf.x, cf.y);
+        if (biome === this.biome) {
           const neighbors = [
             { dx: 0, dy: 1 },
             { dx: 0, dy: -1 },
@@ -1059,8 +1059,8 @@ export class LocalPlayer {
       }
     }
 
-    // Zone check: current zone is the zone_trigger containing the player
-    this.checkZoneChange();
+    // Biome check: current biome is the biome_trigger containing the player
+    this.checkBiomeChange();
 
     // Fast travel landmark check
     this.fastTravelSystem?.checkPosition(this.x, this.y);

@@ -1,8 +1,8 @@
-import type { EmoteId, PlayerNetState, PomoBadge, ZoneId } from '@lofi/shared';
+import type { BiomeId, EmoteId, PlayerNetState, PomoBadge } from '@lofi/shared';
 import type { TransportStatus } from '../net/TransportAdapter';
 
 export interface GameEventPayloads {
-  zoneChanged: { zone: ZoneId };
+  biomeChanged: { biome: BiomeId };
   teleported: { x: number; y: number };
   pomoPhaseChanged: { phase: PomoBadge; endsAtMs: number | null };
   localEmote: { emote: EmoteId };

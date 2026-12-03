@@ -1,8 +1,9 @@
-import type { ZoneId } from './types.js';
+import { isBiomeId } from './protocol.js';
+import type { BiomeId } from './types.js';
 
 export interface SpectatorParams {
   spectator: boolean;
-  zone: ZoneId;
+  biome: BiomeId;
   hideNames: boolean;
   overlay: boolean;
   focusMin: number;
@@ -31,11 +32,8 @@ export function parseSpectatorParams(
   const spectator =
     mode === 'spectator' || spectatorParam === '1' || spectatorParam === 'true';
 
-  const rawZone = params.get('zone');
-  const zone: ZoneId =
-    rawZone === 'forest' || rawZone === 'lake' || rawZone === 'pub'
-      ? rawZone
-      : 'forest';
+  const rawBiome = params.get('biome') ?? params.get('zone');
+  const biome: BiomeId = isBiomeId(rawBiome) ? rawBiome : 'forest';
 
   const hideNamesParam = params.get('hideNames');
   const hideNames = hideNamesParam === '1' || hideNamesParam === 'true';
@@ -60,7 +58,7 @@ export function parseSpectatorParams(
 
   return {
     spectator,
-    zone,
+    biome,
     hideNames,
     overlay,
     focusMin,

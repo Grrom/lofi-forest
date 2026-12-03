@@ -67,11 +67,11 @@ function createMockMap(overrides?: Partial<ParsedTiledMap>): ParsedTiledMap {
         tileY: 21,
       },
     ],
-    zoneTriggers: [
+    biomeTriggers: [
       {
         id: 20,
         name: 'trigger_forest',
-        zone: 'forest',
+        biome: 'forest',
         x: 0,
         y: 0,
         width: 15 * TILE_SIZE,
@@ -80,7 +80,7 @@ function createMockMap(overrides?: Partial<ParsedTiledMap>): ParsedTiledMap {
       {
         id: 21,
         name: 'trigger_pub',
-        zone: 'pub',
+        biome: 'pub',
         x: 15 * TILE_SIZE,
         y: 0,
         width: 15 * TILE_SIZE,
@@ -246,8 +246,8 @@ describe('FastTravelSystem', () => {
   });
 
   // Acceptance Criterion 4:
-  // Test: teleporting from the forest to the pub landmark emits teleported, then zoneChanged {zone:'pub'}.
-  it("teleporting from the forest to the pub landmark emits teleported, then zoneChanged {zone:'pub'}", async () => {
+  // Test: teleporting from the forest to the pub landmark emits teleported, then biomeChanged {biome:'pub'}.
+  it("teleporting from the forest to the pub landmark emits teleported, then biomeChanged {biome:'pub'}", async () => {
     const rawMap = generateStarterMap();
     const starterMap = parseTiledMap(rawMap);
     const camera = new Camera();
@@ -258,14 +258,14 @@ describe('FastTravelSystem', () => {
     });
 
     // Verify player spawns in forest
-    expect(player.zone).toBe('forest');
+    expect(player.biome).toBe('forest');
 
     const emittedEvents: Array<{ event: string; payload: any }> = [];
     gameEvents.on('teleported', (payload) => {
       emittedEvents.push({ event: 'teleported', payload });
     });
-    gameEvents.on('zoneChanged', (payload) => {
-      emittedEvents.push({ event: 'zoneChanged', payload });
+    gameEvents.on('biomeChanged', (payload) => {
+      emittedEvents.push({ event: 'biomeChanged', payload });
     });
 
     // Pub landmark is locked initially; travel must be rejected
@@ -277,15 +277,15 @@ describe('FastTravelSystem', () => {
     // Teleport from forest to pub landmark
     await player.teleportToLandmark('cozy_pub');
 
-    // Must emit teleported, then zoneChanged {zone:'pub'}
+    // Must emit teleported, then biomeChanged {biome:'pub'}
     expect(emittedEvents.length).toBe(2);
     expect(emittedEvents[0].event).toBe('teleported');
     expect(emittedEvents[0].payload.x).toBeGreaterThan(100 * TILE_SIZE);
-    expect(emittedEvents[1].event).toBe('zoneChanged');
-    expect(emittedEvents[1].payload).toEqual({ zone: 'pub' });
+    expect(emittedEvents[1].event).toBe('biomeChanged');
+    expect(emittedEvents[1].payload).toEqual({ biome: 'pub' });
 
-    // Player zone is now pub
-    expect(player.zone).toBe('pub');
+    // Player biome is now pub
+    expect(player.biome).toBe('pub');
   });
 
   it('teleportToLandmark also works with landmark shorthand "pub"', async () => {
@@ -303,7 +303,7 @@ describe('FastTravelSystem', () => {
 
     await player.teleportToLandmark('pub');
     expect(teleportSpy).toHaveBeenCalled();
-    expect(player.zone).toBe('pub');
+    expect(player.biome).toBe('pub');
   });
 
   it('teleportToLandmark rejects locked landmarks and returns false', () => {

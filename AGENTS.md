@@ -27,7 +27,7 @@ Workspace-specific commands:
    `requestAnimationFrame` (and therefore the Pixi ticker) pauses when browser tabs are hidden or inactive. Heartbeats, network packet flushes, and time checks must run on `setInterval` or `setTimeout` to ensure tab resilience.
 
 3. **Game logic in pure modules without Pixi imports**:
-   Keep simulation logic, collision detection, pathfinding, Pomodoro state machines, interpolation, zone mixing, rate limiting, and protocol validators in pure modules free of Pixi imports so that they are fully unit-testable in Node/Vitest environments.
+   Keep simulation logic, collision detection, pathfinding, Pomodoro state machines, interpolation, biome mixing, rate limiting, and protocol validators in pure modules free of Pixi imports so that they are fully unit-testable in Node/Vitest environments.
 
 4. **Asset paths only via `manifest.json`**:
    Every visual asset, sprite, tileset, and audio track path must be resolved through `public/assets/manifest.json`. Never hardcode asset paths in source code. Fall back gracefully to procedural pixels or silence if an asset is missing.

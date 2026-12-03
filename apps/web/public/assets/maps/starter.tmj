@@ -41288,15 +41288,15 @@
         },
         {
           "id": 30,
-          "name": "zone_trigger_lake",
-          "type": "zone_trigger",
+          "name": "biome_trigger_lake",
+          "type": "biome_trigger",
           "x": 0,
           "y": 0,
           "width": 896,
           "height": 2048,
           "properties": [
             {
-              "name": "zone",
+              "name": "biome",
               "type": "string",
               "value": "lake"
             }
@@ -41304,15 +41304,15 @@
         },
         {
           "id": 31,
-          "name": "zone_trigger_forest",
-          "type": "zone_trigger",
+          "name": "biome_trigger_forest",
+          "type": "biome_trigger",
           "x": 896,
           "y": 0,
           "width": 2304,
           "height": 2048,
           "properties": [
             {
-              "name": "zone",
+              "name": "biome",
               "type": "string",
               "value": "forest"
             }
@@ -41320,15 +41320,15 @@
         },
         {
           "id": 32,
-          "name": "zone_trigger_pub",
-          "type": "zone_trigger",
+          "name": "biome_trigger_pub",
+          "type": "biome_trigger",
           "x": 3200,
           "y": 0,
           "width": 896,
           "height": 2048,
           "properties": [
             {
-              "name": "zone",
+              "name": "biome",
               "type": "string",
               "value": "pub"
             }
@@ -41404,7 +41404,7 @@
           "height": 32,
           "properties": [
             {
-              "name": "zone",
+              "name": "biome",
               "type": "string",
               "value": "forest"
             }
@@ -41420,7 +41420,7 @@
           "height": 32,
           "properties": [
             {
-              "name": "zone",
+              "name": "biome",
               "type": "string",
               "value": "lake"
             }
@@ -41436,7 +41436,7 @@
           "height": 32,
           "properties": [
             {
-              "name": "zone",
+              "name": "biome",
               "type": "string",
               "value": "pub"
             }

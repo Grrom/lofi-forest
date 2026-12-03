@@ -16,8 +16,8 @@ describe('Starter Map (starter.tmj)', () => {
   const parsed = parseTiledMap(rawJson);
 
   // Acceptance criterion:
-  // Test: parsed starter.tmj has exactly one spawn; landmarks forest_clearing, lakeside_dock and cozy_pub; at least one camera_focus per zone; size equal to MAP_WIDTH_TILES×MAP_HEIGHT_TILES.
-  it('parsed starter.tmj has exactly one spawn; landmarks forest_clearing, lakeside_dock and cozy_pub; at least one camera_focus per zone; size equal to MAP_WIDTH_TILES×MAP_HEIGHT_TILES', () => {
+  // Test: parsed starter.tmj has exactly one spawn; landmarks forest_clearing, lakeside_dock and cozy_pub; at least one camera_focus per biome; size equal to MAP_WIDTH_TILES×MAP_HEIGHT_TILES.
+  it('parsed starter.tmj has exactly one spawn; landmarks forest_clearing, lakeside_dock and cozy_pub; at least one camera_focus per biome; size equal to MAP_WIDTH_TILES×MAP_HEIGHT_TILES', () => {
     // Size check
     expect(parsed.width).toBe(MAP_WIDTH_TILES);
     expect(parsed.height).toBe(MAP_HEIGHT_TILES);
@@ -36,11 +36,57 @@ describe('Starter Map (starter.tmj)', () => {
     expect(landmarkIds).toContain('lakeside_dock');
     expect(landmarkIds).toContain('cozy_pub');
 
-    // At least one camera_focus per zone (forest, lake, pub)
-    const focusZones = parsed.cameraFoci.map((f) => f.zone);
-    expect(focusZones).toContain('forest');
-    expect(focusZones).toContain('lake');
-    expect(focusZones).toContain('pub');
+    // At least one camera_focus per biome (forest, lake, pub)
+    const focusBiomes = parsed.cameraFoci.map((f) => f.biome);
+    expect(focusBiomes).toContain('forest');
+    expect(focusBiomes).toContain('lake');
+    expect(focusBiomes).toContain('pub');
+  });
+
+  // Acceptance criterion:
+  // `starter.tmj` and generator use `biome_trigger` with a `biome` property, and parsing yields the same triggers as before (test).
+  it('starter.tmj and generator use biome_trigger with a biome property, and parsing yields the same triggers as before', () => {
+    const objects = rawJson.layers.find((l: any) => l.name === 'objects')?.objects ?? [];
+    const zoneTriggers = objects.filter((o: any) => o.type === 'zone_trigger');
+    expect(zoneTriggers).toHaveLength(0);
+
+    const rawBiomeTriggers = objects.filter((o: any) => o.type === 'biome_trigger');
+    expect(rawBiomeTriggers).toHaveLength(3);
+    for (const trigger of rawBiomeTriggers) {
+      const biomeProp = trigger.properties?.find((p: any) => p.name === 'biome');
+      expect(biomeProp).toBeDefined();
+      expect(typeof biomeProp.value).toBe('string');
+    }
+
+    expect(parsed.biomeTriggers).toEqual([
+      {
+        id: 30,
+        name: 'biome_trigger_lake',
+        biome: 'lake',
+        x: 0,
+        y: 0,
+        width: 28 * TILE_SIZE,
+        height: 64 * TILE_SIZE,
+      },
+      {
+        id: 31,
+        name: 'biome_trigger_forest',
+        biome: 'forest',
+        x: 28 * TILE_SIZE,
+        y: 0,
+        width: 72 * TILE_SIZE,
+        height: 64 * TILE_SIZE,
+      },
+      {
+        id: 32,
+        name: 'biome_trigger_pub',
+        biome: 'pub',
+        x: 100 * TILE_SIZE,
+        y: 0,
+        width: 28 * TILE_SIZE,
+        height: 64 * TILE_SIZE,
+      },
+    ]);
   });
 
   // Acceptance criterion:

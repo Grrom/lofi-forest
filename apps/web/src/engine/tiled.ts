@@ -1,5 +1,5 @@
 import { Sprite, Graphics } from 'pixi.js';
-import type { ZoneId } from '@lofi/shared';
+import type { BiomeId } from '@lofi/shared';
 import { TILE_SIZE, MAP_WIDTH_TILES, MAP_HEIGHT_TILES } from '@lofi/shared';
 import type { WorldLayers } from './layers';
 import { assetLoader, type AssetLoader } from './assets/AssetLoader';
@@ -101,10 +101,10 @@ export interface ParsedLandmark {
   tileY: number;
 }
 
-export interface ParsedZoneTrigger {
+export interface ParsedBiomeTrigger {
   id: number;
   name: string;
-  zone: ZoneId;
+  biome: BiomeId;
   x: number;
   y: number;
   width: number;
@@ -134,7 +134,7 @@ export interface ParsedDoor {
 export interface ParsedCameraFocus {
   id: number;
   name: string;
-  zone: ZoneId;
+  biome: BiomeId;
   x: number;
   y: number;
   tileX: number;
@@ -156,7 +156,7 @@ export interface ParsedTiledMap {
   spawn: ParsedSpawn;
   seats: ParsedSeat[];
   landmarks: ParsedLandmark[];
-  zoneTriggers: ParsedZoneTrigger[];
+  biomeTriggers: ParsedBiomeTrigger[];
   campfires: ParsedCampfire[];
   doors: ParsedDoor[];
   cameraFoci: ParsedCameraFocus[];
@@ -204,7 +204,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
   let spawn: ParsedSpawn | null = null;
   const seats: ParsedSeat[] = [];
   const landmarks: ParsedLandmark[] = [];
-  const zoneTriggers: ParsedZoneTrigger[] = [];
+  const biomeTriggers: ParsedBiomeTrigger[] = [];
   const campfires: ParsedCampfire[] = [];
   const doors: ParsedDoor[] = [];
   const cameraFoci: ParsedCameraFocus[] = [];
@@ -249,14 +249,14 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
         tileX,
         tileY,
       });
-    } else if (type === 'zone_trigger') {
-      const zone = String(
-        getPropValue(obj.properties, 'zone') || 'forest'
-      ) as ZoneId;
-      zoneTriggers.push({
+    } else if (type === 'biome_trigger') {
+      const biome = String(
+        getPropValue(obj.properties, 'biome') || 'forest'
+      ) as BiomeId;
+      biomeTriggers.push({
         id: obj.id,
         name: obj.name,
-        zone,
+        biome,
         x: obj.x,
         y: obj.y,
         width: obj.width || tileWidth,
@@ -289,13 +289,13 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
         tileY,
       });
     } else if (type === 'camera_focus') {
-      const zone = String(
-        getPropValue(obj.properties, 'zone') || 'forest'
-      ) as ZoneId;
+      const biome = String(
+        getPropValue(obj.properties, 'biome') || 'forest'
+      ) as BiomeId;
       cameraFoci.push({
         id: obj.id,
         name: obj.name,
-        zone,
+        biome,
         x,
         y,
         tileX,
@@ -329,7 +329,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
     spawn,
     seats,
     landmarks,
-    zoneTriggers,
+    biomeTriggers,
     campfires,
     doors,
     cameraFoci,

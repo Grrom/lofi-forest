@@ -123,8 +123,8 @@ describe('apps/web HUD and Audio UI', () => {
         { id: 10, name: 'seat_log', x: 100, y: 100, tileX: 6, tileY: 6, seatKind: 'log' },
       ],
       landmarks: [],
-      zoneTriggers: [
-        { id: 20, name: 'trigger_forest', zone: 'forest', x: 0, y: 0, width: 480, height: 480 },
+      biomeTriggers: [
+        { id: 20, name: 'trigger_forest', biome: 'forest', x: 0, y: 0, width: 480, height: 480 },
       ],
       campfires: [],
       doors: [],
@@ -491,12 +491,12 @@ describe('apps/web HUD and Audio UI', () => {
   it('in spectator mode the wardrobe, mixer, fast travel, emote bar, roster, room controls and Pomodoro card are not rendered, and no local avatar exists', async () => {
     await gameEngine.setupSession(
       parseSpectatorParams(
-        '?room=public&mode=spectator&zone=forest&hideNames=1&overlay=1'
+        '?room=public&mode=spectator&biome=forest&hideNames=1&overlay=1'
       )
     );
 
     render(
-      <App search="?room=public&mode=spectator&zone=forest&hideNames=1&overlay=1" />
+      <App search="?room=public&mode=spectator&biome=forest&hideNames=1&overlay=1" />
     );
 
     // 1. Wardrobe is not rendered

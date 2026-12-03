@@ -1,4 +1,4 @@
-export type ZoneId = 'forest' | 'lake' | 'pub';
+export type BiomeId = string;
 export type EmoteId = 'heart' | 'coffee' | 'music' | 'wave' | 'zzz' | 'sparkle';
 export type Facing =
   | 'left'
@@ -32,7 +32,7 @@ export interface PlayerNetState {
   name: string;
   x: number;
   y: number;
-  zone: ZoneId;
+  biome: BiomeId;
   facing: Facing;
   action: PlayerAction;
   outfit: Outfit;
@@ -49,7 +49,7 @@ export interface ClientStateMsg {
   t: 'state';
   x: number;
   y: number;
-  zone: ZoneId;
+  biome: BiomeId;
   facing: Facing;
   action: PlayerAction;
   pomo: PomoBadge;

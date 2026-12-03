@@ -4,7 +4,7 @@ import {
   Sprite,
   Texture,
 } from 'pixi.js';
-import type { ZoneId } from '@lofi/shared';
+import type { BiomeId } from '@lofi/shared';
 import {
   ART_PALETTE,
   ATMOSPHERE_COLORS,
@@ -47,7 +47,7 @@ export interface RainParticle {
 
 export class Atmosphere {
   public weather: WeatherType = 'auto';
-  public currentZone: ZoneId = 'forest';
+  public currentBiome: BiomeId = 'forest';
 
   // Pulse glow state (~1.5s boost)
   private pulseStartTimeMs = 0;
@@ -143,8 +143,8 @@ export class Atmosphere {
     this.weather = weather;
   }
 
-  public setZone(zone: ZoneId): void {
-    this.currentZone = zone;
+  public setBiome(biome: BiomeId): void {
+    this.currentBiome = biome;
   }
 
   /**
@@ -169,7 +169,7 @@ export class Atmosphere {
     if (this.weather === 'rain') return true;
     if (this.weather === 'clear') return false;
     // Auto: active while camera is in lake
-    return this.currentZone === 'lake';
+    return this.currentBiome === 'lake';
   }
 
   public getCampfireGlowBoost(nowMs = Date.now()): {

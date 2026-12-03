@@ -7,22 +7,22 @@ describe('GameEvents', () => {
   it('GameEvents delivers typed payloads and supports unsubscribe', () => {
     const events = new GameEvents();
 
-    const zoneHandler = vi.fn();
+    const biomeHandler = vi.fn();
     const teleportHandler = vi.fn();
     const pomoHandler = vi.fn();
     const emoteHandler = vi.fn();
     const inputHandler = vi.fn();
 
-    const unsubZone = events.on('zoneChanged', zoneHandler);
+    const unsubBiome = events.on('biomeChanged', biomeHandler);
     const unsubTeleport = events.on('teleported', teleportHandler);
     const unsubPomo = events.on('pomoPhaseChanged', pomoHandler);
     const unsubEmote = events.on('localEmote', emoteHandler);
     const unsubInput = events.on('localInput', inputHandler);
 
     // Emit typed payloads
-    events.emit('zoneChanged', { zone: 'lake' });
-    expect(zoneHandler).toHaveBeenCalledTimes(1);
-    expect(zoneHandler).toHaveBeenCalledWith({ zone: 'lake' });
+    events.emit('biomeChanged', { biome: 'lake' });
+    expect(biomeHandler).toHaveBeenCalledTimes(1);
+    expect(biomeHandler).toHaveBeenCalledWith({ biome: 'lake' });
 
     events.emit('teleported', { x: 500, y: 300 });
     expect(teleportHandler).toHaveBeenCalledTimes(1);
@@ -40,20 +40,20 @@ describe('GameEvents', () => {
     expect(inputHandler).toHaveBeenCalledTimes(1);
 
     // Unsubscribe
-    unsubZone();
+    unsubBiome();
     unsubTeleport();
     unsubPomo();
     unsubEmote();
     unsubInput();
 
     // Emitting again should not trigger unsubscribed handlers
-    events.emit('zoneChanged', { zone: 'pub' });
+    events.emit('biomeChanged', { biome: 'pub' });
     events.emit('teleported', { x: 100, y: 100 });
     events.emit('pomoPhaseChanged', { phase: 'break', endsAtMs: 1800000000 });
     events.emit('localEmote', { emote: 'heart' });
     events.emit('localInput', {});
 
-    expect(zoneHandler).toHaveBeenCalledTimes(1);
+    expect(biomeHandler).toHaveBeenCalledTimes(1);
     expect(teleportHandler).toHaveBeenCalledTimes(1);
     expect(pomoHandler).toHaveBeenCalledTimes(1);
     expect(emoteHandler).toHaveBeenCalledTimes(1);
@@ -70,6 +70,6 @@ describe('GameEvents', () => {
     events.emit('teleported');
 
     // @ts-expect-error wrong payload
-    events.emit('zoneChanged', { zone: 'moon' });
+    events.emit('biomeChanged', { biome: 123 });
   });
 });

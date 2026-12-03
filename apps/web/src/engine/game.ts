@@ -15,7 +15,7 @@ import { LocalPlayer, isInputFocused } from '../entities/LocalPlayer';
 import { updateEmoteBubbles } from '../entities/EmoteBubble';
 import { FastTravelSystem, defaultFastTravelSystem } from '../systems/FastTravelSystem';
 import { updateActiveBursts, clearActiveBursts } from './particles';
-import type { AssetManifest, EmoteId, PomoBadge, ZoneId } from '@lofi/shared';
+import type { AssetManifest, BiomeId, EmoteId, PomoBadge } from '@lofi/shared';
 import { ART_PALETTE, TILE_SIZE, parseSpectatorParams, type SpectatorParams } from '@lofi/shared';
 import { pomodoroController } from '../systems/PomodoroController';
 import { createTransport } from '../net/createTransport';
@@ -74,11 +74,11 @@ export class GameEngine {
   public spectatorCycle?: SpectatorCycleController;
   public isOverlayVisible = false;
 
-  private currentZone: ZoneId = 'forest';
+  private currentBiome: BiomeId = 'forest';
   private keysPressed = new Set<string>();
   private lastTickMs = Date.now();
   private updateIntervalId: any = null;
-  private unsubZoneChanged?: () => void;
+  private unsubBiomeChanged?: () => void;
   private unsubPomo?: () => void;
   private keydownListener?: (e: KeyboardEvent) => void;
 
@@ -120,13 +120,13 @@ export class GameEngine {
     const key = e.key;
     if (key === 'F1') {
       e.preventDefault?.();
-      this.setSpectatorZone('forest');
+      this.setSpectatorBiome('forest');
     } else if (key === 'F2') {
       e.preventDefault?.();
-      this.setSpectatorZone('lake');
+      this.setSpectatorBiome('lake');
     } else if (key === 'F3') {
       e.preventDefault?.();
-      this.setSpectatorZone('pub');
+      this.setSpectatorBiome('pub');
     } else if (key === 'h' || key === 'H') {
       e.preventDefault?.();
       this.toggleOverlay();
@@ -139,18 +139,18 @@ export class GameEngine {
     return this.isOverlayVisible;
   }
 
-  public setSpectatorZone(zone: ZoneId): void {
-    this.currentZone = zone;
-    this.atmosphere?.setZone(zone);
-    audioEngine.setZone(zone);
-    gameEvents.emit('zoneChanged', { zone });
+  public setSpectatorBiome(biome: BiomeId): void {
+    this.currentBiome = biome;
+    this.atmosphere?.setBiome(biome);
+    audioEngine.setBiome(biome);
+    gameEvents.emit('biomeChanged', { biome });
 
     if (!this.parsedMap) {
       try {
         this.parsedMap = parseTiledMap(generateStarterMap());
       } catch {}
     }
-    const focus = this.parsedMap?.cameraFoci?.find((f) => f.zone === zone);
+    const focus = this.parsedMap?.cameraFoci?.find((f) => f.biome === biome);
     if (focus) {
       this.camera.target = focus;
       this.camera.lookAt(focus.x, focus.y);
@@ -173,9 +173,9 @@ export class GameEngine {
       this.spectatorCycle = undefined;
     }
     this.detachSpectatorHotkeys();
-    if (this.unsubZoneChanged) {
-      this.unsubZoneChanged();
-      this.unsubZoneChanged = undefined;
+    if (this.unsubBiomeChanged) {
+      this.unsubBiomeChanged();
+      this.unsubBiomeChanged = undefined;
     }
     if (this.unsubPomo) {
       this.unsubPomo();
@@ -206,8 +206,8 @@ export class GameEngine {
         console.warn('[GameEngine] unlockNow error:', err);
       });
 
-      // Camera: park on camera_focus for the zone
-      this.setSpectatorZone(this.spectatorParams.zone);
+      // Camera: park on camera_focus for the biome
+      this.setSpectatorBiome(this.spectatorParams.biome);
 
       // Spectator stream-cycle controller
       this.spectatorCycle = new SpectatorCycleController({
@@ -240,12 +240,12 @@ export class GameEngine {
       this.fastTravelSystem = defaultFastTravelSystem;
       this.player.fastTravelSystem = defaultFastTravelSystem;
 
-      this.currentZone = this.player.zone;
-      this.atmosphere?.setZone(this.player.zone);
+      this.currentBiome = this.player.biome;
+      this.atmosphere?.setBiome(this.player.biome);
 
-      this.unsubZoneChanged = gameEvents.on('zoneChanged', ({ zone }) => {
-        this.currentZone = zone;
-        this.atmosphere?.setZone(zone);
+      this.unsubBiomeChanged = gameEvents.on('biomeChanged', ({ biome }) => {
+        this.currentBiome = biome;
+        this.atmosphere?.setBiome(biome);
       });
 
       // Initial Pomodoro sync and event subscription
@@ -461,7 +461,7 @@ export class GameEngine {
       this.camera.lookAt(this.camera.target.x, this.camera.target.y);
     }
 
-    // Update player (simulation, collision, zones, doors, seats, camera follow)
+    // Update player (simulation, collision, biomes, doors, seats, camera follow)
     if (this.player) {
       this.player.update(dt);
     }
@@ -571,9 +571,9 @@ export class GameEngine {
       this.spectatorCycle = undefined;
     }
     this.detachSpectatorHotkeys();
-    if (this.unsubZoneChanged) {
-      this.unsubZoneChanged();
-      this.unsubZoneChanged = undefined;
+    if (this.unsubBiomeChanged) {
+      this.unsubBiomeChanged();
+      this.unsubBiomeChanged = undefined;
     }
     if (this.unsubPomo) {
       this.unsubPomo();

@@ -1,11 +1,11 @@
 import type {
+  BiomeId,
   EmoteId,
   Facing,
   Outfit,
   PlayerAction,
   PlayerNetState,
   PomoBadge,
-  ZoneId,
 } from '@lofi/shared';
 import { NET_HEARTBEAT_MS, NET_SEND_HZ, parseSpectatorParams } from '@lofi/shared';
 import type { Container } from 'pixi.js';
@@ -22,7 +22,7 @@ export interface NetSyncOptions {
   getLocalState?: () => {
     x: number;
     y: number;
-    zone: ZoneId;
+    biome: BiomeId;
     facing: Facing;
     action: PlayerAction;
   };
@@ -48,7 +48,7 @@ function hasStateChanged(
   return (
     a.x !== b.x ||
     a.y !== b.y ||
-    a.zone !== b.zone ||
+    a.biome !== b.biome ||
     a.facing !== b.facing ||
     a.action !== b.action ||
     a.name !== b.name ||
@@ -67,7 +67,7 @@ export class NetSync {
   private getLocalStateFn?: () => {
     x: number;
     y: number;
-    zone: ZoneId;
+    biome: BiomeId;
     facing: Facing;
     action: PlayerAction;
   };
@@ -177,7 +177,7 @@ export class NetSync {
     let base: {
       x: number;
       y: number;
-      zone: ZoneId;
+      biome: BiomeId;
       facing: Facing;
       action: PlayerAction;
     };
@@ -187,7 +187,7 @@ export class NetSync {
     } else if (this.localPlayer) {
       base = this.localPlayer.getLocalState();
     } else {
-      base = { x: 0, y: 0, zone: 'forest', facing: 'down', action: 'idle' };
+      base = { x: 0, y: 0, biome: 'forest', facing: 'down', action: 'idle' };
     }
 
     const name = this.getNameFn

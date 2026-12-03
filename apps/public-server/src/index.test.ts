@@ -198,7 +198,7 @@ describe('public-server integration tests', () => {
         t: 'state',
         x: WORLD_WIDTH_PX + 500,
         y: -200,
-        zone: 'forest',
+        biome: 'forest',
         facing: 'left',
         action: 'walk',
         pomo: 'focus',
@@ -218,7 +218,7 @@ describe('public-server integration tests', () => {
       expect(aliceState!.y).toBe(0);
       expect(aliceState!.name).toBe(w1.name);
       expect(aliceState!.name).toMatch(/^[A-Z][a-z]+ [A-Z][a-z]+\d?$/);
-      expect(aliceState!.zone).toBe('forest');
+      expect(aliceState!.biome).toBe('forest');
       expect(aliceState!.action).toBe('walk');
     } finally {
       clients.forEach((c) => c.terminate());
@@ -304,7 +304,7 @@ describe('public-server integration tests', () => {
           t: 'state',
           x: 10,
           y: 10,
-          zone: 'forest',
+          biome: 'forest',
           facing: 'down',
           action: 'idle',
           pomo: 'none',
@@ -488,7 +488,7 @@ describe('public-server integration tests', () => {
         t: 'state',
         x: 50,
         y: 50,
-        zone: 'forest',
+        biome: 'forest',
         facing: 'left',
         action: 'walk',
         pomo: 'focus',
@@ -501,7 +501,7 @@ describe('public-server integration tests', () => {
         t: 'state',
         x: 300,
         y: 50,
-        zone: 'forest',
+        biome: 'forest',
         facing: 'left',
         action: 'walk',
         pomo: 'focus',
@@ -527,7 +527,7 @@ describe('public-server integration tests', () => {
         t: 'state',
         x: 120,
         y: 50,
-        zone: 'forest',
+        biome: 'forest',
         facing: 'left',
         action: 'walk',
         pomo: 'focus',
@@ -680,7 +680,7 @@ describe('public-server integration tests', () => {
         t: 'state',
         x: 100,
         y: 100,
-        zone: 'forest',
+        biome: 'forest',
         facing: 'down',
         action: 'idle',
         pomo: 'none',

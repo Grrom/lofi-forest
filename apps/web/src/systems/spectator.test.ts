@@ -12,20 +12,20 @@ describe('Spectator mode & Epoch cycle', () => {
   });
 
   // Acceptance criterion:
-  // Tests: parseSpectatorParams('?room=public&mode=spectator&zone=lake&hideNames=1') → spectator, lake, hideNames true, overlay false, 50/10; an invalid zone → forest; pomo=0-5 → 50/10.
-  it("parseSpectatorParams('?room=public&mode=spectator&zone=lake&hideNames=1') → spectator, lake, hideNames true, overlay false, 50/10; an invalid zone → forest; pomo=0-5 → 50/10", () => {
-    const params = parseSpectatorParams('?room=public&mode=spectator&zone=lake&hideNames=1');
+  // Tests: parseSpectatorParams('?room=public&mode=spectator&biome=lake&hideNames=1') → spectator, lake, hideNames true, overlay false, 50/10; an invalid biome → forest; pomo=0-5 → 50/10.
+  it("parseSpectatorParams('?room=public&mode=spectator&biome=lake&hideNames=1') → spectator, lake, hideNames true, overlay false, 50/10; an invalid biome → forest; pomo=0-5 → 50/10", () => {
+    const params = parseSpectatorParams('?room=public&mode=spectator&biome=lake&hideNames=1');
     expect(params).toEqual({
       spectator: true,
-      zone: 'lake',
+      biome: 'lake',
       hideNames: true,
       overlay: false,
       focusMin: 50,
       breakMin: 10,
     });
 
-    const invalidZone = parseSpectatorParams('?zone=dungeon');
-    expect(invalidZone.zone).toBe('forest');
+    const invalidBiome = parseSpectatorParams('?biome=Cafe!');
+    expect(invalidBiome.biome).toBe('forest');
 
     const invalidPomo = parseSpectatorParams('?pomo=0-5');
     expect(invalidPomo.focusMin).toBe(50);
@@ -53,13 +53,13 @@ describe('Spectator mode & Epoch cycle', () => {
   it('F3 moves the camera target to the pub camera_focus; H toggles the overlay', () => {
     gameEngine.isSpectator = true;
 
-    // 1. Initial spectator zone set to forest
-    gameEngine.setSpectatorZone('forest');
-    const forestFocus = gameEngine.parsedMap.cameraFoci.find((f) => f.zone === 'forest');
+    // 1. Initial spectator biome set to forest
+    gameEngine.setSpectatorBiome('forest');
+    const forestFocus = gameEngine.parsedMap.cameraFoci.find((f) => f.biome === 'forest');
     expect(gameEngine.camera.target).toBe(forestFocus);
 
     // 2. F3 moves camera target to pub camera_focus
-    const pubFocus = gameEngine.parsedMap.cameraFoci.find((f) => f.zone === 'pub');
+    const pubFocus = gameEngine.parsedMap.cameraFoci.find((f) => f.biome === 'pub');
     expect(pubFocus).toBeDefined();
 
     gameEngine.handleKeyDown({ key: 'F3', preventDefault: vi.fn() });
@@ -68,7 +68,7 @@ describe('Spectator mode & Epoch cycle', () => {
     expect(gameEngine.camera.target?.y).toBe(pubFocus!.y);
 
     // Also verify F1 and F2 move to forest and lake foci
-    const lakeFocus = gameEngine.parsedMap.cameraFoci.find((f) => f.zone === 'lake');
+    const lakeFocus = gameEngine.parsedMap.cameraFoci.find((f) => f.biome === 'lake');
     gameEngine.handleKeyDown({ key: 'F2', preventDefault: vi.fn() });
     expect(gameEngine.camera.target).toBe(lakeFocus);
 
@@ -84,7 +84,7 @@ describe('Spectator mode & Epoch cycle', () => {
     expect(gameEngine.isOverlayVisible).toBe(initialOverlay);
   });
 
-  it('with isSpectator = false, handleKeyDown does not toggle overlay, call preventDefault, or change camera target/zone', () => {
+  it('with isSpectator = false, handleKeyDown does not toggle overlay, call preventDefault, or change camera target/biome', () => {
     gameEngine.isSpectator = false;
     const initialOverlay = gameEngine.isOverlayVisible;
     const preventDefault = vi.fn();
@@ -98,12 +98,12 @@ describe('Spectator mode & Epoch cycle', () => {
     expect(gameEngine.isOverlayVisible).toBe(initialOverlay);
     expect(preventDefault).not.toHaveBeenCalled();
 
-    // F3 leaves camera.target and currentZone unchanged
+    // F3 leaves camera.target and currentBiome unchanged
     const initialTarget = gameEngine.camera.target;
-    const initialZone = (gameEngine as any).currentZone;
+    const initialBiome = (gameEngine as any).currentBiome;
     gameEngine.handleKeyDown({ key: 'F3', preventDefault });
     expect(gameEngine.camera.target).toBe(initialTarget);
-    expect((gameEngine as any).currentZone).toBe(initialZone);
+    expect((gameEngine as any).currentBiome).toBe(initialBiome);
     expect(preventDefault).not.toHaveBeenCalled();
 
     // Input focus guard: even if isSpectator = true, typing inside an input element is ignored

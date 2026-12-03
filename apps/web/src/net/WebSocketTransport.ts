@@ -109,7 +109,7 @@ export class WebSocketTransport implements TransportAdapter {
         t: 'state',
         x: state.x,
         y: state.y,
-        zone: state.zone,
+        biome: state.biome,
         facing: state.facing,
         action: state.action,
         pomo: state.pomo,

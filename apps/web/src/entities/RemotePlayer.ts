@@ -1,10 +1,10 @@
-import type { PlayerNetState, ZoneId } from '@lofi/shared';
+import type { BiomeId, PlayerNetState } from '@lofi/shared';
 import { PlayerAvatar, type PlayerAvatarOptions } from './PlayerAvatar';
 import { InterpolationBuffer } from '../net/interpolation';
 
 export interface RemotePlayerOptions extends PlayerAvatarOptions {
   id: string;
-  zone?: ZoneId;
+  biome?: BiomeId;
   x?: number;
   y?: number;
   hideNames?: boolean;
@@ -12,7 +12,7 @@ export interface RemotePlayerOptions extends PlayerAvatarOptions {
 
 export class RemotePlayer extends PlayerAvatar {
   public readonly id: string;
-  public zone: ZoneId;
+  public biome: BiomeId;
   public readonly buffer: InterpolationBuffer;
   public hideNames?: boolean;
 
@@ -27,7 +27,7 @@ export class RemotePlayer extends PlayerAvatar {
 
     this.label = 'remotePlayer';
     this.id = state.id;
-    this.zone = state.zone ?? 'forest';
+    this.biome = state.biome ?? 'forest';
     this.buffer = new InterpolationBuffer();
     if ((state as any).hideNames) {
       this.hideNames = true;
@@ -55,7 +55,7 @@ export class RemotePlayer extends PlayerAvatar {
       x: state.x,
       y: state.y,
     });
-    this.zone = state.zone;
+    this.biome = state.biome;
     this.setAction(state.action);
     this.setFacing(state.facing);
     this.setOutfit(state.outfit);
