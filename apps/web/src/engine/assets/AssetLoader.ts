@@ -1,5 +1,13 @@
 import { Assets, Texture } from 'pixi.js';
-import type { AssetManifest, EmoteId, HatId } from '@lofi/shared';
+import {
+  validateCatalogIndex,
+  type AssetDef,
+  type AssetManifest,
+  type BiomeDef,
+  type CatalogIndex,
+  type EmoteId,
+  type HatId,
+} from '@lofi/shared';
 import type { IconAnim } from '../art/artTextures';
 import {
   getEmoteAnimation,
@@ -12,6 +20,8 @@ import {
 
 export class AssetLoader {
   private manifest: AssetManifest | null = null;
+  private catalog: CatalogIndex | null = null;
+  private catalogListeners = new Set<(catalog: CatalogIndex | null) => void>();
   private textureCache = new Map<string, Texture>();
   private audioCache = new Map<string, AudioBuffer>();
   private failedAudioKeys = new Set<string>();
@@ -30,6 +40,7 @@ export class AssetLoader {
     this.failedAudioKeys.clear();
     this.warnedKeys.clear();
     this.manifest = null;
+    this.catalog = null;
   }
 
   public setManifest(manifest: AssetManifest | null): void {
@@ -38,6 +49,74 @@ export class AssetLoader {
 
   public getManifest(): AssetManifest | null {
     return this.manifest;
+  }
+
+  public setCatalog(catalog: CatalogIndex | null): void {
+    this.catalog = catalog;
+    for (const listener of Array.from(this.catalogListeners)) {
+      try {
+        listener(this.catalog);
+      } catch (err) {
+        console.error('[AssetLoader] Catalog listener error:', err);
+      }
+    }
+  }
+
+  public getCatalog(): CatalogIndex | null {
+    return this.catalog;
+  }
+
+  public onCatalogChange(
+    cb: (catalog: CatalogIndex | null) => void
+  ): () => void {
+    this.catalogListeners.add(cb);
+    return () => {
+      this.catalogListeners.delete(cb);
+    };
+  }
+
+  public getBiomeDef(biomeId: string): BiomeDef | undefined {
+    return this.catalog?.biomes.find((b) => b.id === biomeId);
+  }
+
+  public getAssetDef(assetId: string): AssetDef | undefined {
+    return this.catalog?.assets.find((a) => a.id === assetId);
+  }
+
+  public async loadCatalog(
+    url = '/assets/catalog.json'
+  ): Promise<CatalogIndex | null> {
+    if (this.catalog) return this.catalog;
+    try {
+      const res = await fetch(url);
+      if (!res.ok) {
+        this.warnOnce(
+          'catalog',
+          `[AssetLoader] Failed to fetch catalog from "${url}" (HTTP ${res.status}).`
+        );
+        this.setCatalog(null);
+        return null;
+      }
+      const data: unknown = await res.json();
+      const validated = validateCatalogIndex(data);
+      if (!validated.ok) {
+        this.warnOnce(
+          'catalog',
+          `[AssetLoader] Invalid catalog at "${url}": ${validated.error}.`
+        );
+        this.setCatalog(null);
+        return null;
+      }
+      this.setCatalog(validated.value);
+      return validated.value;
+    } catch (err) {
+      this.warnOnce(
+        'catalog',
+        `[AssetLoader] Error reading catalog from "${url}": ${err}`
+      );
+      this.setCatalog(null);
+      return null;
+    }
   }
 
   public async loadManifest(url = '/assets/manifest.json'): Promise<AssetManifest | null> {
@@ -407,6 +486,7 @@ export class AssetLoader {
 export const assetLoader = new AssetLoader();
 
 export const loadManifest = (url?: string) => assetLoader.loadManifest(url);
+export const loadCatalog = (url?: string) => assetLoader.loadCatalog(url);
 export const getTexture = (key: string) => assetLoader.getTexture(key);
 export const getHatTexture = (id: HatId | string) => assetLoader.getHatTexture(id);
 export const getEmoteTexture = (id: EmoteId | string) =>

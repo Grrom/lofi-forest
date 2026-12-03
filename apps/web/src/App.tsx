@@ -18,6 +18,7 @@ import { MixerPanel } from './components/MixerPanel';
 import { gameEvents } from './engine/events';
 import { WardrobePanel } from './ui/WardrobePanel';
 import { EmoteBar } from './components/EmoteBar';
+import { BiomeDiscoveryToast } from './components/BiomeDiscoveryToast';
 import { PomoCard } from './components/PomoCard';
 import { RosterPanel } from './components/RosterPanel';
 import { RoomControls } from './components/RoomControls';
@@ -437,6 +438,7 @@ export default function App({ search }: { search?: string } = {}) {
         />
       )}
     </div>
+    <BiomeDiscoveryToast />
     <EmoteBar />
     </>
   );

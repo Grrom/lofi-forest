@@ -619,4 +619,68 @@ describe('apps/web HUD and Audio UI', () => {
     (gameEngine as any).transport = undefined;
     StorageManager.reset();
   });
+
+  // Acceptance criteria:
+  // "First entry shows a toast with the biome name and unlocked item names; second entry shows nothing."
+  // "Unlocked materials are stored in the progress store."
+  it('shows BiomeDiscoveryToast in App on first biomeChanged and stores unlocked materials', async () => {
+    const { assetLoader } = await import('./engine/assets/AssetLoader');
+    const { gameEvents } = await import('./engine/events');
+    const { defaultProgressStore, resetProgressStore } = await import('./systems/ProgressStore');
+
+    localStorage.clear();
+    resetProgressStore();
+    assetLoader.setCatalog({
+      schemaVersion: 1,
+      assets: [
+        {
+          schemaVersion: 1,
+          id: 'driftwood',
+          name: 'Driftwood Bench',
+          category: 'decor',
+          visual: { kind: 'png', src: 'driftwood.png', frameW: 32, frameH: 32 },
+          baseY: 24,
+          size: { w: 32, h: 32 },
+          biomeUnlockId: 'lake',
+        },
+      ],
+      biomes: [
+        {
+          id: 'lake',
+          name: 'Misty Lake',
+          ambience: {
+            forest: 0.4,
+            campfire: 0,
+            rain: 1,
+            pub: 0,
+            rainFilterCutoff: 20000,
+          },
+          atmospherePreset: 'misty',
+          unlocks: ['driftwood'],
+        },
+      ],
+      achievements: [],
+      diagnostics: [],
+    });
+
+    try {
+      render(<App />);
+
+      expect(screen.queryByTestId('biome-discovery-toast')).toBeNull();
+
+      act(() => {
+        gameEvents.emit('biomeChanged', { biome: 'lake' });
+      });
+
+      const toast = screen.getByTestId('biome-discovery-toast');
+      expect(toast.textContent).toContain('Misty Lake');
+      expect(toast.textContent).toContain('Driftwood Bench');
+      expect(defaultProgressStore.get().discoveredBiomes).toEqual(['lake']);
+      expect(defaultProgressStore.get().unlockedMaterials).toEqual(['driftwood']);
+    } finally {
+      assetLoader.setCatalog(null);
+      resetProgressStore();
+      localStorage.clear();
+    }
+  });
 });
