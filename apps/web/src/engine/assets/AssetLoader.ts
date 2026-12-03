@@ -1,3 +1,8 @@
+import { behaviorOf } from '@lofi/shared';
+import { getPixelTexture } from '../art/pixelTextures';
+import { setPictureOverrides } from '../art/pixelArt';
+import { forgetArtTextures } from '../art/artTextures';
+import { forgetTreeTextures } from '../trees/treeTextures';
 import { Assets, Texture } from 'pixi.js';
 import {
   validateCatalogIndex,
@@ -92,6 +97,12 @@ export class AssetLoader {
     this.assetById.clear();
     this.assetByGid.clear();
     this.biomeById.clear();
+    // Changed art: drop cached textures so they are redrawn. Not destroyed: sprites may still show them.
+    if (setPictureOverrides(catalog?.assets ?? [])) {
+      forgetArtTextures();
+      forgetTreeTextures();
+      this.textureCache.clear();
+    }
     if (catalog) {
       for (const asset of catalog.assets) {
         this.assetById.set(asset.id, asset);
@@ -288,7 +299,13 @@ export class AssetLoader {
       );
     }
 
-    const generatorName = def.visual.generator;
+    if (def.visual.kind === 'pixels' && !def.visual.behavior) {
+      const texture = getPixelTexture(def);
+      this.textureCache.set(cacheKey, texture);
+      return texture;
+    }
+
+    const generatorName = behaviorOf(def)!;
     const generator = this.generators.get(generatorName);
     if (!generator) {
       this.warnOnce(
@@ -585,8 +602,14 @@ export class AssetLoader {
       return this.textureCache.get(id)!;
     }
     const def = this.assetById.get(id);
-    if (def && def.visual.kind === 'procedural') {
-      const generator = this.generators.get(def.visual.generator);
+    if (def && def.visual.kind === 'pixels' && !def.visual.behavior) {
+      const texture = getPixelTexture(def);
+      this.textureCache.set(id, texture);
+      return texture;
+    }
+    const behavior = def ? behaviorOf(def) : undefined;
+    if (def && behavior) {
+      const generator = this.generators.get(behavior);
       if (generator) {
         try {
           const texture = generator(def);
@@ -595,13 +618,13 @@ export class AssetLoader {
         } catch (err) {
           this.warnOnce(
             id,
-            `[AssetLoader] Generator "${def.visual.generator}" for asset "${def.id}" failed: ${err}. Falling back to placeholder.`
+            `[AssetLoader] Generator "${behavior}" for asset "${def.id}" failed: ${err}. Falling back to placeholder.`
           );
         }
       } else {
         this.warnOnce(
           id,
-          `[AssetLoader] Generator "${def.visual.generator}" for asset "${def.id}" is not registered. Falling back to placeholder.`
+          `[AssetLoader] Generator "${behavior}" for asset "${def.id}" is not registered. Falling back to placeholder.`
         );
       }
     }

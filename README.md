@@ -25,6 +25,8 @@ Run the dev-only Studio (Characters, Assets, Maps at `/studio.html`):
 pnpm --filter web studio
 ```
 
+To let other devices on your private network or Tailscale save from the Studio, run it with `LOFI_STUDIO_ALLOW_LAN=1 pnpm --filter web dev` and open `/studio.html` on this machine's address. There is no password: anyone who can reach it can overwrite or delete asset files.
+
 Run the public server (`PORT=8080`):
 ```bash
 pnpm --filter public-server dev

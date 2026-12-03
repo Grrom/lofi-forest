@@ -1,10 +1,12 @@
 import {
+  behaviorOf,
   ASSET_CATEGORIES,
   type AssetCategory,
   type AssetDef,
 } from '@lofi/shared';
 import { PAL } from '../../engine/art/palette';
 import { Pix } from '../../engine/art/pix';
+import { picturesOf, renderRows } from '../../engine/art/pixelArt';
 import * as propsArt from '../../engine/art/props';
 import * as tilesArt from '../../engine/art/tiles';
 import { renderCanopy, renderTrunk, type TreePixels } from '../../engine/trees/treeArt';
@@ -120,8 +122,13 @@ const offscreenCanvasCache = new Map<string, HTMLCanvasElement>();
 
 /** Render a procedural `AssetDef` (or fallback swatch) into a pure RGBA `Pix` buffer. */
 export function renderProceduralAssetPix(def?: AssetDef): Pix {
-  if (def && def.visual.kind === 'procedural') {
-    const key = def.visual.generator;
+  if (def?.visual.kind === 'pixels') {
+    const rows = picturesOf(def.visual)[0];
+    if (rows) return renderRows(rows, def.visual.colors);
+  }
+  const behavior = def ? behaviorOf(def) : undefined;
+  if (behavior) {
+    const key = behavior;
     const cached = pixCache.get(key);
     if (cached) return cached;
 
@@ -141,7 +148,9 @@ export function getProceduralAssetCanvas(def?: AssetDef): HTMLCanvasElement | nu
   const cacheKey =
     def && def.visual.kind === 'procedural'
       ? `proc:${def.visual.generator}`
-      : `fallback:${def?.id ?? 'unknown'}:${def?.size.w ?? 32}x${def?.size.h ?? 32}`;
+      : def?.visual.kind === 'pixels'
+        ? `pixels:${def.id}:${JSON.stringify(def.visual)}`
+        : `fallback:${def?.id ?? 'unknown'}:${def?.size.w ?? 32}x${def?.size.h ?? 32}`;
   const existing = offscreenCanvasCache.get(cacheKey);
   if (existing) return existing;
 

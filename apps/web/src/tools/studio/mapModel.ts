@@ -1,5 +1,5 @@
-import { TILE_SIZE } from '@lofi/shared';
-import { bfsReachableLandmarks, parseTiledMap } from '../../engine/tiled';
+import { TILE_SIZE, type AssetDef } from '@lofi/shared';
+import { bfsReachableLandmarks, parseTiledMap, validateTiledMapJson } from '../../engine/tiled';
 import type {
   TiledMapJson,
   TiledRawLayer,
@@ -296,6 +296,33 @@ export function setCollision(
   solid: boolean
 ): MapDocument {
   return paintTile(doc, 'collision', x, y, solid ? 1 : 0);
+}
+
+/** Mark every solid cell with a red box and a cross, so invisible collisions can be found. */
+export function drawCollisionOverlay(
+  ctx: Pick<
+    CanvasRenderingContext2D,
+    'fillStyle' | 'strokeStyle' | 'lineWidth' | 'fillRect' | 'strokeRect' | 'beginPath' | 'moveTo' | 'lineTo' | 'stroke'
+  >,
+  doc: MapDocument
+): void {
+  const { width, tileWidth: tw, tileHeight: th } = doc;
+  ctx.fillStyle = 'rgba(255, 60, 60, 0.35)';
+  ctx.strokeStyle = 'rgba(255, 60, 60, 0.9)';
+  ctx.lineWidth = 1;
+  doc.layers.collision.forEach((solid, i) => {
+    if (solid <= 0) return;
+    const x = (i % width) * tw;
+    const y = Math.floor(i / width) * th;
+    ctx.fillRect(x, y, tw, th);
+    ctx.strokeRect(x + 0.5, y + 0.5, tw - 1, th - 1);
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x + tw, y + th);
+    ctx.moveTo(x + tw, y);
+    ctx.lineTo(x, y + th);
+    ctx.stroke();
+  });
 }
 
 /** Toggle a collision cell between solid and open. */
@@ -655,6 +682,51 @@ export function parseMapJson(raw: TiledMapJson, id = 'untitled'): MapDocument {
     ...(extraLayers.length > 0 ? { extraLayers } : {}),
     tilesets: Array.isArray(raw.tilesets) ? [...raw.tilesets] : [],
   };
+}
+
+/** Markdown table of the catalog's assets, to hand to a map-writing agent. */
+export function formatAssetList(
+  assets: ReadonlyArray<
+    Pick<AssetDef, 'id' | 'name' | 'category' | 'gid' | 'size' | 'interaction'>
+  >
+): string {
+  const layerFor = (a: { id: string; category: string }): string => {
+    if (a.category === 'terrain_tile') return 'ground';
+    if (a.category === 'decor') return 'decor';
+    return a.id.includes('canopy') ? 'canopy' : 'entities';
+  };
+  const rows = [...assets]
+    .sort((a, b) => (a.gid ?? Infinity) - (b.gid ?? Infinity) || a.id.localeCompare(b.id))
+    .map(
+      (a) =>
+        `| ${a.gid ?? '-'} | ${a.id} | ${a.name} | ${a.category} | ${a.size.w}×${a.size.h} | ${layerFor(a)} | ${a.interaction?.sittable ? 'yes' : ''} |`
+    );
+  return [
+    '# Available assets',
+    '',
+    'Use only these. "Layer" is the usual one. An asset with GID "-" cannot go in a tile layer: place it as a `prop` object with an `assetId` property.',
+    '',
+    '| GID | id | Name | Category | Size (px) | Layer | Seat |',
+    '|---|---|---|---|---|---|---|',
+    ...rows,
+    '',
+  ].join('\n');
+}
+
+/** Parse hand-edited `.tmj` text, rejecting anything the game could not load. */
+export function parseMapText(
+  text: string,
+  id: string
+): { ok: true; doc: MapDocument } | { ok: false; error: string } {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (err) {
+    return { ok: false, error: `Invalid JSON: ${(err as Error).message}` };
+  }
+  const checked = validateTiledMapJson(raw);
+  if (!checked.ok) return { ok: false, error: checked.error };
+  return { ok: true, doc: parseMapJson(checked.value, id) };
 }
 
 /** Initialize undo/redo history for a map document. */

@@ -1,3 +1,6 @@
+import { stepPixelSprites, type PixelSprite } from './art/pixelTextures';
+import { behaviorOf, type AssetDef, type PixelsVisual } from '@lofi/shared';
+import { hash3 } from './art/pix';
 import { Sprite, Graphics } from 'pixi.js';
 import type { BiomeId, EmitterKind } from '@lofi/shared';
 import { EMITTER_KINDS, TILE_SIZE, MAP_WIDTH_TILES, MAP_HEIGHT_TILES } from '@lofi/shared';
@@ -784,6 +787,14 @@ export function renderTiledMap(
     return true;
   };
 
+  const pixelSprites: PixelSprite[] = [];
+  const addPixelSprite = (sprite: Sprite, def: AssetDef, x: number, y: number) => {
+    const frames = (def.visual as PixelsVisual).frames?.length ?? 1;
+    if (frames < 2) return;
+    const phase = Math.floor(hash3(x, y, 91) * frames);
+    pixelSprites.push({ sprite, def, phase });
+  };
+
   const renderLayer = (
     data: number[],
     targetContainer: import('pixi.js').Container,
@@ -801,16 +812,14 @@ export function renderTiledMap(
         if (def) {
           if (
             isEntityLayer &&
-            def.visual.kind === 'procedural' &&
-            def.visual.generator === 'proc:tree_trunk'
+            behaviorOf(def) === 'proc:tree_trunk'
           ) {
             placeTreeTrunk(x, y, targetContainer);
             continue;
           }
           if (
             isCanopyLayer &&
-            def.visual.kind === 'procedural' &&
-            def.visual.generator === 'proc:tree_canopy'
+            behaviorOf(def) === 'proc:tree_canopy'
           ) {
             if (placeTreeCanopy(x, y, targetContainer)) continue;
           }
@@ -822,6 +831,11 @@ export function renderTiledMap(
           const texture = loader.getAssetTextureSync(def.id);
           const sprite = new Sprite(texture);
           sprite.x = x * map.tileWidth;
+          // Wide pixel art is centred over its tile
+          if (def.visual.kind === 'pixels' && !def.visual.behavior) {
+            sprite.x += (map.tileWidth - def.size.w) / 2;
+            addPixelSprite(sprite, def, x, y);
+          }
           sprite.y = (y + 1) * map.tileHeight - def.size.h;
           sprite.width = def.size.w;
           sprite.height = def.size.h;
@@ -905,6 +919,7 @@ export function renderTiledMap(
     sprite.y = prop.y + propH - h;
     sprite.width = w;
     sprite.height = h;
+    if (def?.visual.kind === 'pixels') addPixelSprite(sprite, def, prop.id, 0);
 
     const footY = sprite.y + baseY;
     (sprite as any).footY = footY;
@@ -971,6 +986,7 @@ export function renderTiledMap(
 
       // Water, foam, fire, flowers and grass: all on wall-clock time
       worldArt.update(nowMs);
+      if (!reducedMotion) stepPixelSprites(pixelSprites, nowMs);
 
       // Update entity layer z-indices
       for (const child of layers.entityLayer.children) {

@@ -102,7 +102,7 @@ describe('Issue #42 Acceptance Criteria: Shared content schemas and validators',
       'audio_emitter',
       'icon',
     ]);
-    expect(EMITTER_KINDS).toEqual(['loop', 'crackle', 'walla', 'chatter']);
+    expect(EMITTER_KINDS).toEqual(['loop', 'crackle', 'walla', 'chatter', 'rustle']);
     expect(ACHIEVEMENT_TRIGGER_KINDS).toEqual([
       'biomes_discovered',
       'sit_in_rain',

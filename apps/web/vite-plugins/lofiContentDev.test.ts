@@ -22,6 +22,7 @@ import {
   classifyContentChange,
   createStudioMiddleware,
   isLoopbackAddress,
+  isPrivateNetworkAddress,
   lofiContentDev,
   resolveContentPath,
   type ContentWatcherLike,
@@ -445,5 +446,50 @@ describe('lofiContentDev Vite plugin', () => {
 
       handle.dispose();
     });
+  });
+});
+
+describe('LAN saving (allowLan)', () => {
+  const post = (remoteAddress: string, origin: string | undefined, allowLan = true) => {
+    const dir = mkdtempSync(join(tmpdir(), 'lofi-lan-'));
+    const req = Object.assign(Readable.from(['{"path":"maps/a.tmj","text":"{}"}']), {
+      url: '/__studio/save',
+      method: 'POST',
+      socket: { remoteAddress },
+      headers: { host: '192.168.1.10:5174', origin },
+    }) as unknown as IncomingMessage;
+
+    return new Promise<number>((done) => {
+      const res = {
+        statusCode: 200,
+        setHeader() {},
+        end() {
+          rmSync(dir, { recursive: true, force: true });
+          done(this.statusCode);
+        },
+      };
+      createStudioMiddleware(dir, { allowLan })(req, res as unknown as ServerResponse, () => {});
+    });
+  };
+  const same = 'http://192.168.1.10:5174';
+
+  it('recognises private and Tailscale addresses only', () => {
+    for (const a of ['10.0.0.5', '172.16.0.1', '::ffff:192.168.1.42', '100.102.1.1']) {
+      expect(isPrivateNetworkAddress(a)).toBe(true);
+    }
+    for (const a of ['8.8.8.8', '172.32.0.1', '100.128.0.1', '999.1.1.1', undefined]) {
+      expect(isPrivateNetworkAddress(a)).toBe(false);
+    }
+  });
+
+  it('saves from a private address on the same origin', async () => {
+    expect(await post('192.168.1.42', same)).toBe(200);
+  });
+
+  it('rejects when disabled, from public addresses, or cross-origin', async () => {
+    expect(await post('192.168.1.42', same, false)).toBe(403);
+    expect(await post('8.8.8.8', same)).toBe(403);
+    expect(await post('192.168.1.42', 'http://evil.example')).toBe(403);
+    expect(await post('192.168.1.42', undefined)).toBe(403);
   });
 });

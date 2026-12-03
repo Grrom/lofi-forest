@@ -25,6 +25,9 @@ import {
   findUnreachableLandmarks,
   setSpawn,
   toggleCollision,
+  drawCollisionOverlay,
+  parseMapText,
+  formatAssetList,
   getTile,
   moveObject,
   paintTile,
@@ -39,6 +42,13 @@ import {
   type MapObject,
   type MapTileLayerId,
 } from './mapModel';
+import {
+  MAP_SLOTS,
+  mapFileForSlot,
+  withMapSource,
+  type MapManifest,
+  type MapSlot,
+} from '../../engine/mapSlots';
 
 export type MapTool =
   | 'paint'
@@ -110,7 +120,7 @@ const AssetThumb: React.FC<{ asset: AssetDef; pngRevision: number }> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
   useEffect(() => {
-    if (asset.visual.kind !== 'procedural') return;
+    if (asset.visual.kind === 'png') return;
     const canvas = canvasRef.current;
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -182,6 +192,7 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
   const [emitterRadius, setEmitterRadius] = useState<string>('');
   const [emitterVolume, setEmitterVolume] = useState<string>('');
   const [showGrid, setShowGrid] = useState<boolean>(true);
+  const [showCollisions, setShowCollisions] = useState(true);
   const [snapToGrid, setSnapToGrid] = useState<boolean>(true);
   const [zoom, setZoom] = useState<number>(1);
   const [statusMessage, setStatusMessage] = useState<{
@@ -259,6 +270,53 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
     () => doc.objects.filter((o) => o.type.toLowerCase() === 'prop' || Boolean(o.assetId)),
     [doc.objects]
   );
+
+  // Which file the game loads for each map, as recorded in manifest.json
+  const [manifest, setManifest] = useState<MapManifest | null>(null);
+
+  const fetchManifest = useCallback(async (): Promise<MapManifest | null> => {
+    try {
+      const res = await doFetch(`/assets/manifest.json?t=${Date.now()}`);
+      return res.ok ? ((await res.json()) as MapManifest) : null;
+    } catch {
+      return null;
+    }
+  }, [doFetch]);
+
+  useEffect(() => {
+    void fetchManifest().then(setManifest);
+  }, [fetchManifest]);
+
+  const handleUseInGame = async (slot: MapSlot, fileId: string) => {
+    const fail = (why: string) =>
+      setStatusMessage({ kind: 'error', text: `Failed to set the ${slot} map: ${why}` });
+    // Re-read first so other manifest edits are not overwritten
+    const current = await fetchManifest();
+    if (!current) {
+      fail('could not read manifest.json');
+      return;
+    }
+    const next = withMapSource(current, slot, fileId);
+    try {
+      const res = await doFetch('/__studio/save', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: 'manifest.json', text: `${JSON.stringify(next, null, 2)}\n` }),
+      });
+      if (!res.ok) {
+        fail(`HTTP ${res.status}`);
+        return;
+      }
+    } catch (err) {
+      fail(err instanceof Error ? err.message : String(err));
+      return;
+    }
+    setManifest(next);
+    setStatusMessage({
+      kind: 'success',
+      text: `The game now loads ${fileId}.tmj as ${slot}. Reload the game to see it.`,
+    });
+  };
 
   const refreshMapList = useCallback(async () => {
     try {
@@ -425,8 +483,15 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
       }
     }
 
+    // The Collision tool always shows the overlay, even with the checkbox off
+    if (showCollisions || activeTool === 'collision') {
+      drawCollisionOverlay(ctx, doc);
+    }
+
     ctx.restore();
   }, [
+    showCollisions,
+    activeTool,
     doc,
     catalog,
     assetsById,
@@ -691,6 +756,7 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
     const fresh = createMap({ id: cleanId, width: w, height: h });
     setMapIdInput(cleanId);
     setSelectedObjectId(null);
+    setTmjText(null);
     setHistory(resetMapHistory(fresh));
     setStatusMessage({ kind: 'info', text: `Created new ${w}x${h} map "${cleanId}".` });
   };
@@ -714,6 +780,7 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
       setMapIdInput(cleanId);
       setOpenTargetId(cleanId);
       setSelectedObjectId(null);
+      setTmjText(null);
       setHistory(resetMapHistory(parsed));
       setStatusMessage({
         kind: 'success',
@@ -781,6 +848,40 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
     }
   };
 
+  // Raw TMJ editor: `null` while closed
+  const [tmjText, setTmjText] = useState<string | null>(null);
+  const tmjRef = useRef<HTMLTextAreaElement>(null);
+
+  const [assetListText, setAssetListText] = useState<string | null>(null);
+  const assetListRef = useRef<HTMLTextAreaElement>(null);
+
+  const copyText = async (text: string, area: HTMLTextAreaElement | null, label: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+    } catch {
+      // The Clipboard API is unavailable over plain http on a LAN address
+      area?.select();
+      if (!area || !document.execCommand?.('copy')) {
+        setStatusMessage({ kind: 'error', text: 'Copy failed. Select the text and copy it.' });
+        return;
+      }
+    }
+    setStatusMessage({ kind: 'success', text: `Copied ${label}.` });
+  };
+
+  const handleApplyTmj = () => {
+    if (tmjText === null) return;
+    const result = parseMapText(tmjText, doc.id);
+    if (!result.ok) {
+      setStatusMessage({ kind: 'error', text: result.error });
+      return;
+    }
+    setHistory((prev) => commitMapChange(prev, result.doc));
+    setSelectedObjectId(null);
+    setTmjText(null);
+    setStatusMessage({ kind: 'info', text: 'Applied TMJ. Save .tmj to write the file.' });
+  };
+
   const handleDeleteSelectedProp = () => {
     if (selectedObjectId === null) return;
     setHistory((prev) => commitMapChange(prev, deleteObject(prev.present, selectedObjectId)));
@@ -837,7 +938,89 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
             >
               Save .tmj
             </button>
+            <button
+              type="button"
+              style={styles.btn}
+              onClick={() => setTmjText(tmjText === null ? serializeMapString(doc) : null)}
+            >
+              {tmjText === null ? 'Edit TMJ' : 'Close TMJ'}
+            </button>
           </div>
+          <div style={{ ...styles.subhead, marginTop: 8 }}>Loaded in game</div>
+          {MAP_SLOTS.map((slot) => (
+            <label key={slot} style={styles.fieldLabel}>
+              {slot === 'starter' ? 'World (starter)' : 'Cabin'}
+              <select
+                aria-label={`Game ${slot} map`}
+                value={mapFileForSlot(manifest, slot)}
+                disabled={!manifest}
+                onChange={(e) => void handleUseInGame(slot, e.target.value)}
+                style={styles.input}
+              >
+                {Array.from(new Set([...availableMaps, mapFileForSlot(manifest, slot)])).map((id) => (
+                  <option key={id} value={id}>
+                    {id}.tmj
+                  </option>
+                ))}
+              </select>
+            </label>
+          ))}
+          <div style={styles.btnRow}>
+            <button
+              type="button"
+              style={styles.btn}
+              disabled={!catalog}
+              onClick={() =>
+                setAssetListText(
+                  assetListText === null && catalog ? formatAssetList(catalog.assets) : null
+                )
+              }
+            >
+              {assetListText === null ? 'Asset list' : 'Close asset list'}
+            </button>
+          </div>
+          {assetListText !== null && (
+            <>
+              <textarea
+                ref={assetListRef}
+                aria-label="Asset list"
+                value={assetListText}
+                readOnly
+                wrap="off"
+                style={{ ...styles.input, height: 240, marginTop: 8, fontFamily: 'monospace' }}
+              />
+              <div style={styles.btnRow}>
+                <button
+                  type="button"
+                  style={styles.btn}
+                  onClick={() => void copyText(assetListText, assetListRef.current, 'asset list')}
+                >
+                  Copy list
+                </button>
+              </div>
+            </>
+          )}
+          {tmjText !== null && (
+            <>
+              <textarea
+                ref={tmjRef}
+                aria-label="TMJ source"
+                value={tmjText}
+                onChange={(e) => setTmjText(e.target.value)}
+                spellCheck={false}
+                wrap="off"
+                style={{ ...styles.input, height: 320, marginTop: 8, fontFamily: 'monospace' }}
+              />
+              <div style={styles.btnRow}>
+                <button type="button" style={styles.btn} onClick={() => void copyText(tmjText, tmjRef.current, 'TMJ')}>
+                  Copy
+                </button>
+                <button type="button" style={styles.btnPrimary} onClick={handleApplyTmj}>
+                  Apply
+                </button>
+              </div>
+            </>
+          )}
 
           <div style={{ ...styles.row, marginTop: 8 }}>
             <select
@@ -1053,6 +1236,14 @@ export const MapsTab: React.FC<MapsTabProps> = ({ catalogState, fetchFn }) => {
                 onChange={(e) => setShowGrid(e.target.checked)}
               />
               Grid 32×32
+            </label>
+            <label style={styles.checkLabel}>
+              <input
+                type="checkbox"
+                checked={showCollisions}
+                onChange={(e) => setShowCollisions(e.target.checked)}
+              />
+              Collisions
             </label>
             <label style={styles.checkLabel}>
               <input

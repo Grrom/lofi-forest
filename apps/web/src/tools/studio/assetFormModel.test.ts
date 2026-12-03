@@ -15,6 +15,7 @@ import {
   encodeRgbaToPngBase64,
   encodeRgbaToPngBytes,
   formToDef,
+  formatAssetInventory,
   groupAssetsByCategory,
   hasAssetIdConflict,
   isAllowedPaletteColor,
@@ -345,5 +346,41 @@ describe('assetFormModel', () => {
       expect(warnRes.warnings[0]).toContain('defs/decor/tea_cup/tea_cup.png');
       expect(warnRes.warnings[0]).toContain('Disk locked');
     }
+  });
+});
+
+describe('pixel assets in the form', () => {
+  it('keeps the drawing through defToForm and formToDef', () => {
+    const def = {
+      schemaVersion: 1,
+      id: 'rock',
+      name: 'Rock',
+      category: 'prop' as const,
+      visual: { kind: 'pixels' as const, colors: { a: 'stone.mid' }, rows: ['a'] },
+      baseY: 32,
+      size: { w: 32, h: 32 },
+    };
+
+    expect(formToDef(defToForm(def))).toEqual(def);
+  });
+});
+
+describe('formatAssetInventory', () => {
+  it('lists each asset with how its art is stored, and the next free GID', () => {
+    const base = { schemaVersion: 1, category: 'prop' as const, size: { w: 1, h: 1 }, baseY: 1 };
+    const visual = { kind: 'pixels' as const, colors: { a: 'stone.mid' } };
+    const list = formatAssetInventory([
+      { ...base, id: 'rock', name: 'Rock', gid: 4, visual: { ...visual, rows: ['a'] } },
+      {
+        ...base,
+        id: 'wall',
+        name: 'Wall',
+        visual: { ...visual, behavior: 'proc:wall', sets: { 'wall:0': ['a'], 'wall:1': ['a'] } },
+      },
+    ]);
+
+    expect(list).toContain('next free GID is 5');
+    expect(list).toContain('| rock | Rock | prop | 4 | 1×1 | still |');
+    expect(list).toContain('proc:wall; sets: wall:0 … wall:1 (2)');
   });
 });

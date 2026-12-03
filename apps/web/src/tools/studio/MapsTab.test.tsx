@@ -370,3 +370,25 @@ describe('MapsTab', () => {
     );
   });
 });
+
+describe('MapsTab TMJ editor', () => {
+  afterEach(cleanup);
+
+  it('shows the open map as TMJ and rejects invalid edits', () => {
+    const catalogState = {
+      catalog: makeTestCatalog(),
+      loading: false,
+      error: null,
+      refetch: vi.fn(),
+    } as unknown as UseCatalogResult;
+    render(<MapsTab catalogState={catalogState} fetchFn={vi.fn(() => new Promise<Response>(() => {}))} />);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit TMJ' }));
+    const area = screen.getByLabelText('TMJ source') as HTMLTextAreaElement;
+    expect(JSON.parse(area.value).type).toBe('map');
+
+    fireEvent.change(area, { target: { value: '{' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.getByText(/Invalid JSON/)).toBeTruthy();
+  });
+});

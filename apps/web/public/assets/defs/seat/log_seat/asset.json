@@ -5,8 +5,50 @@
   "category": "seat",
   "gid": 11,
   "visual": {
-    "kind": "procedural",
-    "generator": "proc:log_seat"
+    "kind": "pixels",
+    "behavior": "proc:log_seat",
+    "colors": {
+      "a": "wood.deep",
+      "b": "wood.highlight",
+      "c": "wood.mid",
+      "d": "wood.shadow"
+    },
+    "sets": {
+      "logSeat": [
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        "............aaaaaaaaa...........",
+        ".........aaabbbbbbbbbaaa........",
+        ".......aabbbbbbbbbbbbbbbaa......",
+        "......abbbbbbbbcccbbbbbbbca.....",
+        ".....abbbbbcccbbbbbcccbbbcca....",
+        "....abbbbbcbbbbcccbbbbcbbbcca...",
+        "....abbbbcbbbccbbbccbbbcbbbca...",
+        "...abbbbcbbbcbbbbbbbcbbbcbbcca..",
+        "...abbbbcbbccbbdddbbccbbcbbcca..",
+        "...abbbbcbbbcbbbbbbbcbbbcbbcca..",
+        "...acbbbbcbbbccbbbccbbbcbbbcaa..",
+        "...abbbbbbcbbbbcccbbbbcbbbccaa..",
+        "...abbbbbbbcccbbbbbcccbbbccdaa..",
+        "...abbbbccbbbbbcccbbbbbcccddaa..",
+        "...abbbbccccbbbbbbbbbcccddddaa..",
+        "...abbbbcccccccccccccccdddddaa..",
+        "...abbbbcccccccccccccccdddddaa..",
+        "...abbbbcccccccccccccccdddddaa..",
+        "....adddddddddddddddddddddaaa...",
+        "....addddddddddddddddddddaaaa...",
+        ".....adddddddddddddddddaaaaa....",
+        "......addddddddddddddaaaaaa.....",
+        ".......addddddddddaaaaaaaa......",
+        "........aaaaaaaaaaaaaaaaa.......",
+        "..........aaaaaaaaaaaaa.........",
+        "................a...............",
+        "................................"
+      ]
+    }
   },
   "size": {
     "w": 32,

@@ -17,6 +17,7 @@ import {
 import {
   createBrownNoiseBuffer,
   createCrackleBuffer,
+  createRustleBuffer,
   createWallaBuffer,
   synthesizeWindChime,
   synthesizeTeleportArpeggio,
@@ -82,6 +83,8 @@ export class EmitterManager {
   private channels: Record<MixerChannel, GainNode> | null = null;
   private loader: AssetLoader;
   private entries = new Map<string, RegisteredEmitter>();
+  /** One rustle loop per context, shared by every tree cluster. */
+  private rustleBuffers = new WeakMap<AudioContext, AudioBuffer>();
   private lastListener: { x: number; y: number } | null = null;
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private rampSec: number;
@@ -225,6 +228,9 @@ export class EmitterManager {
       if (!buffer) {
         if (effectiveKind === 'crackle') {
           buffer = createCrackleBuffer(ctx);
+        } else if (effectiveKind === 'rustle') {
+          buffer = this.rustleBuffers.get(ctx) ?? createRustleBuffer(ctx);
+          this.rustleBuffers.set(ctx, buffer);
         } else if (effectiveKind === 'walla' || effectiveKind === 'chatter') {
           buffer = createWallaBuffer(
             ctx,

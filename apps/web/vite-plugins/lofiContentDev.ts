@@ -153,6 +153,39 @@ export function isLoopbackAddress(remoteAddress: string | undefined): boolean {
   return false;
 }
 
+/**
+ * True for private LAN (`10/8`, `172.16/12`, `192.168/16`) and Tailscale
+ * (`100.64/10`) IPv4 addresses, including their IPv4-mapped IPv6 form.
+ */
+export function isPrivateNetworkAddress(remoteAddress: string | undefined): boolean {
+  const addr = (remoteAddress ?? '').trim().toLowerCase().replace(/^::ffff:/, '');
+  if (!/^(\d{1,3}\.){3}\d{1,3}$/.test(addr)) return false;
+  const [a, b, c, d] = addr.split('.').map(Number) as [number, number, number, number];
+  if ([a, b, c, d].some((n) => n > 255)) return false;
+  return (
+    a === 10 ||
+    (a === 172 && b >= 16 && b <= 31) ||
+    (a === 192 && b === 168) ||
+    (a === 100 && b >= 64 && b <= 127)
+  );
+}
+
+/** A write is same-origin when its `Origin` host matches the `Host` it was sent to. */
+function isSameOrigin(req: IncomingMessage): boolean {
+  const { origin, host } = req.headers ?? {};
+  if (!origin || !host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
+export interface StudioMiddlewareOptions {
+  /** Also accept private-network clients (set by `LOFI_STUDIO_ALLOW_LAN=1`). */
+  allowLan?: boolean;
+}
+
 /** Atomically write a file by writing to a sibling temp file and renaming. */
 export async function atomicWriteFile(
   targetPath: string,
@@ -219,9 +252,12 @@ export type StudioMiddleware = (
 /**
  * Connect-style middleware implementing `POST /__studio/save`,
  * `POST /__studio/delete`, and `GET /__studio/maps`, restricted to
- * loopback clients and files under `assetsDir`.
+ * loopback clients (plus private-network ones with `allowLan`) and files under `assetsDir`.
  */
-export function createStudioMiddleware(assetsDir: string): StudioMiddleware {
+export function createStudioMiddleware(
+  assetsDir: string,
+  { allowLan = false }: StudioMiddlewareOptions = {}
+): StudioMiddleware {
   return (req, res, next) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
     if (
@@ -235,8 +271,15 @@ export function createStudioMiddleware(assetsDir: string): StudioMiddleware {
 
     const remoteAddress = req.socket?.remoteAddress;
     if (!isLoopbackAddress(remoteAddress)) {
-      sendJson(res, 403, { ok: false, error: 'Forbidden: loopback requests only' });
-      return;
+      if (!allowLan || !isPrivateNetworkAddress(remoteAddress)) {
+        sendJson(res, 403, { ok: false, error: 'Forbidden: loopback requests only' });
+        return;
+      }
+      // Stops other websites open in a LAN browser from writing files.
+      if (req.method !== 'GET' && !isSameOrigin(req)) {
+        sendJson(res, 403, { ok: false, error: 'Forbidden: cross-origin request' });
+        return;
+      }
     }
 
     if (pathname === '/__studio/maps') {
@@ -548,7 +591,9 @@ export function lofiContentDev(options: LofiContentDevOptions = {}): Plugin {
         );
       });
 
-      server.middlewares.use(createStudioMiddleware(assetsDir));
+      server.middlewares.use(createStudioMiddleware(assetsDir, {
+        allowLan: process.env.LOFI_STUDIO_ALLOW_LAN === '1',
+      }));
 
       const handle = attachContentWatcher({
         assetsDir,

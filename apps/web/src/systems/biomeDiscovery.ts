@@ -1,3 +1,5 @@
+import { behaviorOf } from '@lofi/shared';
+import { picturesOf, renderRows } from '../engine/art/pixelArt';
 import type { AssetDef, CatalogIndex } from '@lofi/shared';
 import type { Pix } from '../engine/art/pix';
 import * as props from '../engine/art/props';
@@ -129,7 +131,12 @@ export function resolveAssetIconSrc(
     return `/assets/defs/${asset.category}/${asset.id}/${cleanRel}`;
   }
 
-  const generator = asset.visual.generator;
+  if (asset.visual.kind === 'pixels') {
+    const rows = picturesOf(asset.visual)[0];
+    if (rows) return pixToSvgDataUrl(renderRows(rows, asset.visual.colors));
+  }
+
+  const generator = behaviorOf(asset);
   if (
     !generator ||
     !Object.prototype.hasOwnProperty.call(PROCEDURAL_ICON_PAINTERS, generator)

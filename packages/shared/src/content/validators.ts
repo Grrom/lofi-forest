@@ -19,7 +19,9 @@ import {
   type EmitterDefaults,
   type EmitterVariation,
   type ValidationResult,
+  type PixelsVisual,
 } from './types.js';
+import { ART_PALETTE } from '../palette.js';
 
 export const SLUG_REGEX = /^[a-z0-9]+(?:[-_][a-z0-9]+)*$/;
 
@@ -232,6 +234,87 @@ export function validateEmitterDefaults(
 const VISUAL_PROCEDURAL_KEYS = new Set(['kind', 'generator']);
 const VISUAL_PNG_KEYS = new Set(['kind', 'src', 'frames', 'frameW', 'frameH']);
 
+const MAX_PICTURE_SIDE = 256;
+const MAX_FRAMES = 64;
+const MAX_SETS = 512;
+
+function isPaletteName(v: unknown): boolean {
+  if (typeof v !== 'string') return false;
+  const [group, tone, extra] = v.split('.');
+  const palette = ART_PALETTE as Record<string, Record<string, string>>;
+  return (
+    extra === undefined &&
+    Object.prototype.hasOwnProperty.call(palette, group!) &&
+    tone !== undefined &&
+    Object.prototype.hasOwnProperty.call(palette[group!], tone)
+  );
+}
+
+function rowsError(rows: unknown, colors: Record<string, unknown>): string | null {
+  if (!Array.isArray(rows) || rows.length < 1 || rows.length > MAX_PICTURE_SIDE) {
+    return `must be a list of 1 to ${MAX_PICTURE_SIDE} rows`;
+  }
+  const width = typeof rows[0] === 'string' ? rows[0].length : 0;
+  for (let y = 0; y < rows.length; y++) {
+    const row: unknown = rows[y];
+    if (typeof row !== 'string' || !row || row.length !== width || width > MAX_PICTURE_SIDE) {
+      return `row ${y} must be a string as long as the first row`;
+    }
+    for (const ch of row) {
+      if (ch !== '.' && !Object.prototype.hasOwnProperty.call(colors, ch)) {
+        return `row ${y} uses "${ch}", which is not in "colors"`;
+      }
+    }
+  }
+  return null;
+}
+
+function validatePixelsVisual(raw: Record<string, unknown>): ValidationResult<AssetVisual> {
+  const { colors, rows, frames, frameMs, behavior, sets } = raw;
+  if (!isPlainObject(colors)) return fail('"visual.colors" must be a JSON object');
+  for (const [key, name] of Object.entries(colors)) {
+    if (key.length !== 1 || key === '.') {
+      return fail(`"visual.colors" key "${key}" must be one character other than "."`);
+    }
+    if (!isPaletteName(name)) {
+      return fail(`"visual.colors.${key}" must be a palette name such as "wood.mid"`);
+    }
+  }
+
+  const pictures: [string, unknown][] = [];
+  if (behavior !== undefined) {
+    if (typeof behavior !== 'string' || !behavior) return fail('"visual.behavior" must be a string');
+    if (rows !== undefined || frames !== undefined) {
+      return fail('A "visual" with "behavior" uses "sets", not "rows" or "frames"');
+    }
+    if (!isPlainObject(sets) || Object.keys(sets).length > MAX_SETS) {
+      return fail(`"visual.sets" must be an object with up to ${MAX_SETS} pictures`);
+    }
+    for (const [key, value] of Object.entries(sets)) pictures.push([`sets["${key}"]`, value]);
+  } else {
+    if (sets !== undefined) return fail('"visual.sets" needs "visual.behavior"');
+    if ((rows === undefined) === (frames === undefined)) {
+      return fail('"visual" needs exactly one of "rows" or "frames"');
+    }
+    if (rows !== undefined) {
+      pictures.push(['rows', rows]);
+    } else {
+      if (!Array.isArray(frames) || frames.length < 1 || frames.length > MAX_FRAMES) {
+        return fail(`"visual.frames" must be a list of 1 to ${MAX_FRAMES} frames`);
+      }
+      frames.forEach((frame, i) => pictures.push([`frames[${i}]`, frame]));
+    }
+  }
+  for (const [where, picture] of pictures) {
+    const error = rowsError(picture, colors);
+    if (error) return fail(`"visual.${where}" ${error}`);
+  }
+  if (frameMs !== undefined && !(typeof frameMs === 'number' && frameMs >= 16 && frameMs <= 5000)) {
+    return fail('"visual.frameMs" must be a number from 16 to 5000');
+  }
+  return ok(raw as unknown as PixelsVisual, []);
+}
+
 function validateVisual(raw: unknown): ValidationResult<AssetVisual> {
   if (raw === undefined) {
     return fail('Missing required field "visual"');
@@ -244,6 +327,8 @@ function validateVisual(raw: unknown): ValidationResult<AssetVisual> {
   }
 
   const warnings: string[] = [];
+
+  if (raw.kind === 'pixels') return validatePixelsVisual(raw);
 
   if (raw.kind === 'procedural') {
     warnUnknownFields(raw, VISUAL_PROCEDURAL_KEYS, 'visual', warnings);
@@ -296,7 +381,7 @@ function validateVisual(raw: unknown): ValidationResult<AssetVisual> {
   }
 
   return fail(
-    'Invalid "visual.kind": must be "procedural" or "png"',
+    'Invalid "visual.kind": must be "procedural", "png" or "pixels"',
     warnings
   );
 }

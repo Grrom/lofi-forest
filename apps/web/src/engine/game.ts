@@ -32,6 +32,8 @@ import type { TransportAdapter } from '../net/TransportAdapter';
 import { NetSync } from '../net/NetSync';
 import { generateStarterMap } from './starterMapData';
 import { generateCabinMap } from './cabinMapData';
+import { mapFileForSlot } from './mapSlots';
+import { stepPixelSprites } from './art/pixelTextures';
 import { SpectatorCycleController } from '../systems/spectator';
 import { audioEngine } from '../audio/AudioEngine';
 import { setBiomeDefs } from '../audio/zoneMix';
@@ -662,11 +664,13 @@ export class GameEngine {
     let raw: unknown;
 
     if (typeof mapIdOrPayload === 'string') {
-      if (mapIdOrPayload !== this.currentMapId) {
+      // The changed file matters only if it is the one the current map is loaded from
+      const manifest = assetLoader.getManifest();
+      if (mapIdOrPayload !== mapFileForSlot(manifest, this.currentMapId)) {
         return false;
       }
-      const manifest = assetLoader.getManifest();
-      const mapSrc = manifest?.maps?.[mapIdOrPayload]?.src ?? `/assets/maps/${mapIdOrPayload}.tmj`;
+      const mapSrc =
+        manifest?.maps?.[this.currentMapId]?.src ?? `/assets/maps/${this.currentMapId}.tmj`;
       const bustUrl = `${mapSrc}${mapSrc.includes('?') ? '&' : '?'}t=${Date.now()}`;
       try {
         const res = await fetch(bustUrl, { cache: 'no-store' });
@@ -835,6 +839,15 @@ export class GameEngine {
     return result;
   }
 
+  private stepCabinPixels(nowMs: number): void {
+    if (this.currentMapId !== 'cabin') return;
+    const items = this.cabinPropSprites.flatMap((sprite) => {
+      const def = assetLoader.getAssetDef((sprite as any).assetId);
+      return def?.visual.kind === 'pixels' && def.visual.frames ? [{ sprite, def, phase: 0 }] : [];
+    });
+    stepPixelSprites(items, nowMs);
+  }
+
   public renderCabinProps(): void {
     if (!this.layers) return;
 
@@ -860,6 +873,7 @@ export class GameEngine {
       const texture = assetLoader.getAssetTextureSync(item.assetId);
       const sprite = new Sprite(texture);
       sprite.label = `cabin_prop_${item.assetId}_${item.gx}_${item.gy}`;
+      (sprite as any).assetId = item.assetId;
       sprite.x = tileX * tw;
       sprite.y = (tileY + 1) * th - h;
       sprite.width = w;
@@ -1142,6 +1156,7 @@ export class GameEngine {
 
     // Update map animations (water frame swap every 500 ms)
     this.mapRenderer?.update(now);
+    this.stepCabinPixels(now);
 
     // Update atmosphere (glow flicker, pulse, rain, vignette)
     this.atmosphere?.update(this.camera, now);

@@ -399,14 +399,14 @@ describe('AudioEngine', () => {
     }
   });
 
-  it('registers map campfires and emitter objects, stays silent if no buffer, and unregisters on map reload', async () => {
+  it('registers map campfires and emitter objects, synthesizes campfire crackle if no file, and unregisters on map reload', async () => {
     const loadSpy = vi.spyOn(mockLoader, 'loadAudioBuffer').mockResolvedValue(null);
 
     await engine.startAmbience();
     // Global campfire loop is not loaded by startAmbience
     expect(loadSpy).not.toHaveBeenCalledWith(mockCtx, 'campfire');
 
-    // Load map 1 with missing buffer -> silence (no BufferSource started for emitters)
+    // Load map 1 with missing files -> the campfire crackles (synth), the loop emitter stays silent
     const sourcesBefore = mockCtx.createBufferSource.mock.calls.length;
     await engine.syncMapEmitters({
       tileWidth: 32,
@@ -428,7 +428,9 @@ describe('AudioEngine', () => {
 
     expect(engine.emitters.has('campfire_clearing')).toBe(true);
     expect(engine.emitters.has('record_player')).toBe(true);
-    expect(mockCtx.createBufferSource.mock.calls.length).toBe(sourcesBefore);
+    expect(mockCtx.createBufferSource.mock.calls.length).toBe(sourcesBefore + 1);
+    expect(engine.emitters.get('campfire_clearing')!.source).not.toBeNull();
+    expect(engine.emitters.get('record_player')!.source).toBeNull();
 
     // Reload map 2 with a real mock buffer -> old map emitters unregister and stop
     const mockBuffer = { duration: 10 } as AudioBuffer;

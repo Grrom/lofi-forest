@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import { createMockAudioContext } from './mockAudioContext';
-import { createCrackleBuffer, createWallaBuffer } from './synths';
+import {
+  createCrackleBuffer,
+  createRustleBuffer,
+  createWallaBuffer,
+} from './synths';
 
 function measureBufferStats(buf: AudioBuffer) {
   const data = buf.getChannelData(0);
@@ -88,5 +92,16 @@ describe('audio/synths', () => {
     const cafeDepth = measureModulationDepth(cafeBuf, chunkSamples);
     const pubDepth = measureModulationDepth(pubBuf, chunkSamples);
     expect(pubDepth).toBeGreaterThan(cafeDepth * 1.5);
+  });
+});
+
+describe('createRustleBuffer', () => {
+  it('produces non-silent samples within range', () => {
+    const data = new Float32Array(8000);
+    const ctx = { sampleRate: 8000, createBuffer: () => ({ getChannelData: () => data }) };
+    createRustleBuffer(ctx as unknown as AudioContext, 1);
+
+    expect(data.some((v) => v !== 0)).toBe(true);
+    expect(data.every((v) => Math.abs(v) <= 1)).toBe(true);
   });
 });

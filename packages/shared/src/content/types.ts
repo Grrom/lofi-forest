@@ -29,7 +29,32 @@ export interface PngVisual {
   frameH: number;
 }
 
-export type AssetVisual = ProceduralVisual | PngVisual;
+/** Rows of one picture: each character is a key of `colors`, or "." for empty. */
+export type PixelRows = string[];
+
+/** Art stored as pixels. A still picture uses `rows`; an animation uses `frames`. */
+export interface PixelsVisual {
+  kind: 'pixels';
+  /** One character to a palette colour name such as "wood.mid". */
+  colors: Record<string, string>;
+  rows?: PixelRows;
+  frames?: PixelRows[];
+  /** Milliseconds each frame is held (default 200). */
+  frameMs?: number;
+  /** Built-in behaviour (variants, edges, wind) that chooses among `sets`, e.g. "proc:water_0". */
+  behavior?: string;
+  /** Named pictures the behaviour picks from, e.g. "grass:2". */
+  sets?: Record<string, PixelRows>;
+}
+
+export type AssetVisual = ProceduralVisual | PngVisual | PixelsVisual;
+
+/** The built-in behaviour that draws an asset, if any: a procedural generator, or pixel art's `behavior`. */
+export function behaviorOf(asset: { visual: AssetVisual }): string | undefined {
+  const { visual } = asset;
+  if (visual.kind === 'procedural') return visual.generator;
+  return visual.kind === 'pixels' ? visual.behavior : undefined;
+}
 
 export interface AssetSize {
   w: number;
@@ -48,7 +73,7 @@ export interface AssetInteraction {
   toggleable?: boolean;
 }
 
-export const EMITTER_KINDS = ['loop', 'crackle', 'walla', 'chatter'] as const;
+export const EMITTER_KINDS = ['loop', 'crackle', 'walla', 'chatter', 'rustle'] as const;
 
 export type EmitterKind = (typeof EMITTER_KINDS)[number];
 

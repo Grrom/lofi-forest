@@ -1,4 +1,5 @@
 import {
+  behaviorOf,
   TILE_SIZE,
   type AssetDef,
   type CatalogIndex,
@@ -107,6 +108,59 @@ export interface MapEmittersSource {
   campfires?: MapCampfireLike[];
   emitters?: MapEmitterLike[];
   props?: MapPropLike[];
+  /** Map width in tiles; needed to locate trees in `entities`. */
+  width?: number;
+  /** Entity tile layer (row-major GIDs), where tree trunks live. */
+  entities?: readonly number[];
+}
+
+/** Trees within one square of this many tiles share a single rustle source. */
+export const TREE_CLUSTER_TILES = 8;
+export const TREE_RUSTLE_RADIUS = 256;
+const TREE_TRUNK_GID = 9;
+
+/**
+ * Groups tree trunks into grid cells and returns one quiet rustle emitter per cell,
+ * placed at the trees' average position. Denser cells are slightly louder.
+ */
+export function treeEmittersFromParsedMap(
+  map: MapEmittersSource,
+  catalog?: CatalogIndex | null
+): RegisteredMapEmitter[] {
+  const { entities, width } = map;
+  if (!entities || !width) return [];
+  const tw = map.tileWidth || TILE_SIZE;
+  const th = map.tileHeight || TILE_SIZE;
+  const trunkGid =
+    catalog?.assets?.find(
+      (a) => behaviorOf(a) === 'proc:tree_trunk'
+    )?.gid ?? TREE_TRUNK_GID;
+
+  const cells = new Map<string, { x: number; y: number; count: number }>();
+  entities.forEach((gid, i) => {
+    if (gid !== trunkGid) return;
+    const tx = i % width;
+    const ty = Math.floor(i / width);
+    const key = `${Math.floor(tx / TREE_CLUSTER_TILES)}_${Math.floor(ty / TREE_CLUSTER_TILES)}`;
+    const cell = cells.get(key) ?? { x: 0, y: 0, count: 0 };
+    cell.x += (tx + 0.5) * tw;
+    cell.y += (ty + 0.5) * th;
+    cell.count++;
+    cells.set(key, cell);
+  });
+
+  return Array.from(cells, ([key, cell]) => ({
+    id: `trees_${key}`,
+    spec: {
+      x: cell.x / cell.count,
+      y: cell.y / cell.count,
+      channel: 'ambience' as const,
+      kind: 'rustle' as const,
+      radius: TREE_RUSTLE_RADIUS,
+      volume: 0.15 + 0.15 * Math.min(1, cell.count / 8),
+      seed: `trees_${key}`,
+    },
+  }));
 }
 
 export interface RegisteredMapEmitter {
@@ -318,6 +372,7 @@ export function mapEmittersFromParsedMap(
         x: cf.x + tw / 2,
         y: cf.y + th / 2,
         channel: 'campfire',
+        kind: 'crackle',
         soundKey: cf.src || 'campfire',
         radius: cf.radius ?? DEFAULT_EMITTER_RADIUS,
         falloff: cf.falloff ?? DEFAULT_EMITTER_FALLOFF,
@@ -337,7 +392,7 @@ export function mapEmittersFromParsedMap(
     const channel = em.channel ?? channelForEmitterKind(kind);
     const src = em.src ?? asset?.emitter?.src;
     const fallbackKey =
-      kind === 'crackle' || kind === 'walla' || kind === 'chatter'
+      kind === 'crackle' || kind === 'walla' || kind === 'chatter' || kind === 'rustle'
         ? undefined
         : 'ambience';
     const soundKey = src || em.assetId || fallbackKey;
@@ -392,6 +447,8 @@ export function mapEmittersFromParsedMap(
       result.push({ id, spec });
     }
   }
+
+  result.push(...treeEmittersFromParsedMap(map, catalog));
 
   return result;
 }

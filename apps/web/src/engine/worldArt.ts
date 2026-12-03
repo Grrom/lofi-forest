@@ -1,3 +1,4 @@
+import { behaviorOf } from '@lofi/shared';
 import { Sprite, type Container } from 'pixi.js';
 import type { AssetDef } from '@lofi/shared';
 import { GID } from './starterMapData';
@@ -95,11 +96,11 @@ export class WorldArt {
     y: number,
     into: Container
   ): Sprite | null {
-    if (def.visual.kind !== 'procedural') return null;
+    const gen = behaviorOf(def);
+    if (!gen) return null;
 
     const m = this.map;
     const pick = (n: number, seed: number) => Math.floor(hash3(x, y, seed) * n);
-    const gen = def.visual.generator;
 
     if (layer === 'ground') {
       switch (gen) {

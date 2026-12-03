@@ -5,8 +5,10 @@
   "category": "terrain_tile",
   "gid": 5,
   "visual": {
-    "kind": "procedural",
-    "generator": "proc:water_1"
+    "kind": "pixels",
+    "behavior": "proc:water_1",
+    "colors": {},
+    "sets": {}
   },
   "size": {
     "w": 32,

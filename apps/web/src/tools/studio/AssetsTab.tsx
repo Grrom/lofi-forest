@@ -1,11 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  validateAssetDef,
   ASSET_CATEGORIES,
   EMITTER_KINDS,
   type AssetCategory,
   type AssetDef,
   type EmitterKind,
 } from '@lofi/shared';
+import { picturesOf, pixelFrameAt, renderRows } from '../../engine/art/pixelArt';
 import { readPixelHex } from '../spriteStudio/spriteSheetModel';
 import {
   ASSET_PALETTE_SWATCHES,
@@ -20,6 +22,7 @@ import {
   duplicateAssetForm,
   encodeRgbaToPngBase64,
   formToDef,
+  formatAssetInventory,
   groupAssetsByCategory,
   hasAssetIdConflict,
   isAllowedPaletteColor,
@@ -225,12 +228,97 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
     return renderProceduralPreview(form.generator);
   }, [form.visualKind, form.generator]);
 
+  // Animated pixel assets play in the preview on wall-clock time; named sets are picked from a list
+  const [previewNow, setPreviewNow] = useState(() => Date.now());
+  const [previewSet, setPreviewSet] = useState(0);
+  useEffect(() => setPreviewSet(0), [selectedId]);
+  useEffect(() => {
+    if (!form.pixels?.frames || form.visualKind !== 'pixels') return;
+    const timer = window.setInterval(() => setPreviewNow(Date.now()), 50);
+    return () => window.clearInterval(timer);
+  }, [form.visualKind, form.pixels]);
+
+  const pixelPicture = form.pixels?.sets
+    ? previewSet
+    : form.pixels
+      ? pixelFrameAt(form.pixels, previewNow)
+      : 0;
+
   const activePreviewBuffer = useMemo<PixelBuffer | null>(() => {
+    if (form.visualKind === 'pixels' && form.pixels) {
+      const rows = picturesOf(form.pixels)[pixelPicture];
+      if (!rows) return renderProceduralPreview(form.pixels.behavior ?? '');
+      const pix = renderRows(rows, form.pixels.colors);
+      return { width: pix.w, height: pix.h, rgba: new Uint8ClampedArray(pix.data) };
+    }
     if (form.visualKind === 'procedural') {
       return proceduralPreview;
     }
     return pixelBuffer;
-  }, [form.visualKind, proceduralPreview, pixelBuffer]);
+  }, [form.visualKind, form.pixels, pixelPicture, proceduralPreview, pixelBuffer]);
+
+  // Whole asset.json editor: `null` while closed
+  const [jsonText, setJsonText] = useState<string | null>(null);
+  const jsonRef = useRef<HTMLTextAreaElement>(null);
+  const currentJson = () => JSON.stringify(formToDef(form), null, 2);
+
+  useEffect(() => setJsonText(null), [selectedId]);
+
+  const handleCopyJson = async () => {
+    const text = jsonText ?? currentJson();
+    try {
+      await navigator.clipboard.writeText(text);
+      setStatusMessage('Copied asset JSON');
+    } catch {
+      // The Clipboard API is unavailable over plain http on a LAN address
+      setJsonText(text);
+      window.setTimeout(() => jsonRef.current?.select(), 0);
+      setStatusMessage('Select the JSON and copy it');
+    }
+  };
+
+  const [inventory, setInventory] = useState<string | null>(null);
+  const inventoryRef = useRef<HTMLTextAreaElement>(null);
+
+  const handleCopyInventory = async () => {
+    try {
+      await navigator.clipboard.writeText(inventory ?? '');
+      setStatusMessage('Copied asset list');
+    } catch {
+      // The Clipboard API is unavailable over plain http on a LAN address
+      inventoryRef.current?.select();
+      setStatusMessage(document.execCommand?.('copy') ? 'Copied asset list' : 'Select the list and copy it');
+    }
+  };
+
+  const handleApplyJson = () => {
+    let result;
+    try {
+      result = validateAssetDef(JSON.parse(jsonText ?? ''));
+    } catch (err) {
+      setValidationError(`Invalid JSON: ${(err as Error).message}`);
+      return;
+    }
+    if (!result.ok) {
+      setValidationError(result.error);
+      return;
+    }
+    const def = result.value;
+    // Pasting another asset must edit that one, never rename (and delete) the selected one
+    if (def.id !== originalDef?.id) {
+      const existing = catalog?.assets.find((a) => a.id === def.id);
+      if (existing) {
+        loadAssetIntoEditor(existing);
+      } else {
+        setSelectedId(null);
+        setOriginalDef(null);
+        setIsNewDraft(true);
+      }
+    }
+    setForm(defToForm(def));
+    setValidationError(null);
+    setStatusMessage('Applied JSON. Save to write the file.');
+  };
 
   useEffect(() => {
     drawRgbaToCanvas(previewCanvasRef.current, activePreviewBuffer, previewZoom);
@@ -604,6 +692,26 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
           </button>
           <button
             type="button"
+            style={styles.secondaryBtn}
+            disabled={!catalog}
+            onClick={() =>
+              setInventory(inventory === null && catalog ? formatAssetInventory(catalog.assets) : null)
+            }
+          >
+            {inventory === null ? 'Asset list' : 'Close list'}
+          </button>
+          <button type="button" style={styles.secondaryBtn} onClick={() => void handleCopyJson()}>
+            Copy JSON
+          </button>
+          <button
+            type="button"
+            style={styles.secondaryBtn}
+            onClick={() => setJsonText(jsonText === null ? currentJson() : null)}
+          >
+            {jsonText === null ? 'Edit JSON' : 'Close JSON'}
+          </button>
+          <button
+            type="button"
             style={styles.dangerBtn}
             onClick={() => void handleDelete()}
             disabled={busy || (!originalDef && !isNewDraft)}
@@ -813,13 +921,71 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
             </div>
           </section>
 
+          {inventory !== null && (
+            <section style={studioPanelStyles.card}>
+              <h3 style={studioPanelStyles.sectionTitle}>Asset list</h3>
+              <textarea
+                ref={inventoryRef}
+                aria-label="Asset list"
+                value={inventory}
+                readOnly
+                wrap="off"
+                style={{ ...styles.input, width: '100%', height: 280, fontFamily: 'monospace' }}
+              />
+              <button type="button" style={styles.secondaryBtn} onClick={() => void handleCopyInventory()}>
+                Copy list
+              </button>
+            </section>
+          )}
+
+          {jsonText !== null && (
+            <section style={studioPanelStyles.card}>
+              <h3 style={studioPanelStyles.sectionTitle}>asset.json</h3>
+              <textarea
+                ref={jsonRef}
+                aria-label="Asset JSON"
+                value={jsonText}
+                onChange={(e) => setJsonText(e.target.value)}
+                spellCheck={false}
+                wrap="off"
+                style={{ ...styles.input, width: '100%', height: 280, fontFamily: 'monospace' }}
+              />
+              <button type="button" style={styles.secondaryBtn} onClick={handleApplyJson}>
+                Apply
+              </button>
+            </section>
+          )}
+
           {/* Visual section: Procedural read-only OR PNG import & pixel paint */}
           <section style={studioPanelStyles.card}>
             <h3 style={studioPanelStyles.sectionTitle}>
               Visual ({form.visualKind})
             </h3>
 
-            {form.visualKind === 'procedural' ? (
+            {form.visualKind === 'pixels' ? (
+              <div style={styles.fieldGrid}>
+                <p style={{ ...studioPanelStyles.muted, margin: 0 }}>
+                  Pixel art from JSON. Use Edit JSON to change it.
+                </p>
+                {form.pixels?.sets && (
+                  <label style={styles.label}>
+                    Picture
+                    <select
+                      aria-label="Preview picture"
+                      value={previewSet}
+                      onChange={(e) => setPreviewSet(Number(e.target.value))}
+                      style={styles.input}
+                    >
+                      {Object.keys(form.pixels.sets).map((name, i) => (
+                        <option key={name} value={i}>
+                          {name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+              </div>
+            ) : form.visualKind === 'procedural' ? (
               <div style={styles.fieldGrid}>
                 <div style={styles.field}>
                   <label htmlFor="asset-generator" style={styles.label}>

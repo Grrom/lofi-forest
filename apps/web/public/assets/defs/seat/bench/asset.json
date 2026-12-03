@@ -5,8 +5,50 @@
   "category": "seat",
   "gid": 13,
   "visual": {
-    "kind": "procedural",
-    "generator": "proc:bench"
+    "kind": "pixels",
+    "behavior": "proc:bench",
+    "colors": {
+      "a": "wood.deep",
+      "b": "wood.highlight",
+      "c": "wood.mid",
+      "d": "wood.shadow"
+    },
+    "sets": {
+      "bench": [
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        "..aaaaaaaaaaaaaaaaaaaaaaaaaaaa..",
+        ".abbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
+        ".abbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
+        ".acccccccccccccccccccccccccccca.",
+        ".acccccccccccccccccccccccccccca.",
+        ".adddddddddddddddddddddddddddda.",
+        "..aaaaaaaaaaaaaaaaaaaaaaaaaaaa..",
+        "..aaaaaaaaaaaaaaaaaaaaaaaaaaaa..",
+        ".abbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
+        ".abbbbbbbbbbbbbbbbbbbbbbbbbbbba.",
+        ".accccccccccccccccccddddcccccca.",
+        ".acccccccccccccccccccccccccccca.",
+        ".adddddddddddddddddddddddddddda.",
+        ".aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa.",
+        ".adddddddddddddddddddddddddddda.",
+        "..aacddaaaaaaaaaaaaaaaaacddaaa..",
+        "...acddaa..............acddaa...",
+        "...acddaa..............acddaa...",
+        "...acddaa..............acddaa...",
+        "...acddaa..............acddaa...",
+        "...acddaa..............acddaa...",
+        "...acddaa..............acddaa...",
+        "...acddaa..............acddaa...",
+        "...acddaa..............acddaa...",
+        "...acddaa..............acddaa...",
+        "....aaaa................aaaa....",
+        "................................"
+      ]
+    }
   },
   "size": {
     "w": 32,

@@ -1,3 +1,4 @@
+import type { PixelsVisual } from '@lofi/shared';
 import {
   ART_PALETTE,
   ASSET_CATEGORIES,
@@ -21,7 +22,9 @@ export interface AssetFormState {
   id: string;
   name: string;
   category: AssetCategory;
-  visualKind: 'procedural' | 'png';
+  visualKind: 'procedural' | 'png' | 'pixels';
+  /** The drawing of a `pixels` asset; edited as JSON, so the form carries it unchanged. */
+  pixels?: PixelsVisual;
   generator: string;
   pngSrc: string;
   pngFrameW: string;
@@ -162,6 +165,7 @@ export function defToForm(def: AssetDef): AssetFormState {
     name: def.name,
     category: def.category,
     visualKind: visual.kind,
+    ...(visual.kind === 'pixels' ? { pixels: visual } : {}),
     generator: visual.kind === 'procedural' ? visual.generator : '',
     pngSrc: visual.kind === 'png' ? visual.src : defaultPngSrc(def.category, def.id),
     pngFrameW: visual.kind === 'png' ? String(visual.frameW) : String(def.size.w),
@@ -215,7 +219,9 @@ export function formToDef(form: AssetFormState): AssetDef {
   const emitterSrc = form.emitterSrc.trim();
 
   const visual =
-    form.visualKind === 'procedural'
+    form.visualKind === 'pixels'
+      ? form.pixels!
+      : form.visualKind === 'procedural'
       ? {
           kind: 'procedural' as const,
           generator: form.generator,
@@ -727,4 +733,47 @@ export async function deleteAssetFromStudio(
   }
 
   return { ok: true, deletedPaths };
+}
+
+/** `water:0:0 … water:3:7` style summary of set names, grouped by their first part. */
+function describeSets(names: string[]): string {
+  const groups = new Map<string, string[]>();
+  for (const name of names) {
+    const head = name.split(':')[0]!;
+    groups.set(head, [...(groups.get(head) ?? []), name]);
+  }
+  return Array.from(groups.values(), (g) =>
+    g.length === 1 ? g[0] : `${g[0]} … ${g[g.length - 1]} (${g.length})`
+  ).join(', ');
+}
+
+function describeArt(visual: AssetDef['visual']): string {
+  if (visual.kind === 'png') return 'PNG file';
+  if (visual.kind === 'procedural') return `drawn by code (${visual.generator})`;
+  if (visual.behavior) {
+    const names = Object.keys(visual.sets ?? {});
+    return `${visual.behavior}; ${names.length ? `sets: ${describeSets(names)}` : 'no sets of its own'}`;
+  }
+  return visual.frames ? `animation, ${visual.frames.length} frames` : 'still';
+}
+
+/** Markdown inventory of the current assets, to hand to an asset-authoring agent. */
+export function formatAssetInventory(assets: readonly AssetDef[]): string {
+  const nextGid = Math.max(0, ...assets.map((a) => a.gid ?? 0)) + 1;
+  const rows = [...assets]
+    .sort((a, b) => a.category.localeCompare(b.category) || a.id.localeCompare(b.id))
+    .map(
+      (a) =>
+        `| ${a.id} | ${a.name} | ${a.category} | ${a.gid ?? '-'} | ${a.size.w}×${a.size.h} | ${describeArt(a.visual)} |`
+    );
+  return [
+    '# Current assets',
+    '',
+    `Do not reuse an id or GID. The next free GID is ${nextGid}.`,
+    '',
+    '| id | Name | Category | GID | Size (px) | Art |',
+    '|---|---|---|---|---|---|',
+    ...rows,
+    '',
+  ].join('\n');
 }

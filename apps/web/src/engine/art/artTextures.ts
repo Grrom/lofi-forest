@@ -1,5 +1,6 @@
 import { BufferImageSource, Texture } from 'pixi.js';
 import type { Pix } from './pix';
+import { pictureOverride } from './pixelArt';
 import * as tiles from './tiles';
 import * as props from './props';
 import * as icons from './icons';
@@ -10,7 +11,8 @@ const cache = new Map<string, Texture>();
 export function textureOf(key: string, make: () => Pix): Texture {
   let t = cache.get(key);
   if (!t) {
-    const p = make();
+    // An asset's own pixels win over the built-in painter
+    const p = pictureOverride(key) ?? make();
     const source = new BufferImageSource({
       resource: p.data,
       width: p.w,
@@ -22,6 +24,11 @@ export function textureOf(key: string, make: () => Pix): Texture {
     cache.set(key, t);
   }
   return t;
+}
+
+/** Redraw on next use, leaving existing textures alive for sprites that hold them. */
+export function forgetArtTextures(): void {
+  cache.clear();
 }
 
 export function clearArtTextures(): void {

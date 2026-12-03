@@ -9,6 +9,7 @@ import {
   type TreeVariant,
   type WindLevel,
 } from './treeArt';
+import { pictureOverride } from '../art/pixelArt';
 
 export interface TreeTextureSet {
   trunk: Texture;
@@ -36,11 +37,20 @@ export function getTreeTextures(variant: TreeVariant, shape: number): TreeTextur
   const key = `${variant}:${shape}`;
   let set = cache.get(key);
   if (set) return set;
-  const trunk = renderTrunk(variant, shape);
+  // An asset's own pixels win over the painter
+  const drawn = (name: string, paint: () => TreePixels): TreePixels => {
+    const own = pictureOverride(name);
+    return own ? { ...paint(), w: own.w, h: own.h, rgba: own.data } : paint();
+  };
+  const trunk = drawn(`tree:${key}:trunk`, () => renderTrunk(variant, shape));
   const canopy: Texture[][] = [];
   for (let wind = 0; wind < WIND_LEVELS; wind++) {
     const frames: Texture[] = [];
-    for (let f = 0; f < SWAY_FRAMES; f++) frames.push(toTexture(renderCanopy(variant, shape, f, wind as WindLevel)));
+    for (let f = 0; f < SWAY_FRAMES; f++) frames.push(
+      toTexture(
+        drawn(`tree:${key}:canopy:${wind}:${f}`, () => renderCanopy(variant, shape, f, wind as WindLevel))
+      )
+    );
     canopy.push(frames);
   }
   set = {
@@ -51,6 +61,11 @@ export function getTreeTextures(variant: TreeVariant, shape: number): TreeTextur
   };
   cache.set(key, set);
   return set;
+}
+
+/** Redraw on next use, leaving existing textures alive for sprites that hold them. */
+export function forgetTreeTextures(): void {
+  cache.clear();
 }
 
 export function clearTreeTextures(): void {

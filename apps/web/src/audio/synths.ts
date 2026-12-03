@@ -152,6 +152,41 @@ export function createWallaBuffer(
 }
 
 /**
+ * Generates a soft leaf-rustle AudioBuffer: band-limited noise that swells in slow gusts.
+ * Gust cycles are whole numbers per buffer so the loop has no seam.
+ */
+export function createRustleBuffer(
+  ctx: AudioContext,
+  durationSec = 6
+): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  const bufferSize = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, bufferSize, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  // 1-pole high-pass (~1500 Hz) and low-pass (~6000 Hz)
+  const dt = 1 / sampleRate;
+  const rcHp = 1 / (2 * Math.PI * 1500);
+  const alphaHp = rcHp / (rcHp + dt);
+  const alphaLp = dt / (1 / (2 * Math.PI * 6000) + dt);
+
+  let prevX = 0;
+  let hp = 0;
+  let lp = 0;
+  for (let i = 0; i < bufferSize; i++) {
+    const x = Math.random() * 2 - 1;
+    hp = alphaHp * (hp + x - prevX);
+    prevX = x;
+    lp += alphaLp * (hp - lp);
+    const phase = (2 * Math.PI * i) / bufferSize;
+    const gust = 0.5 + 0.3 * Math.sin(2 * phase) + 0.2 * Math.sin(5 * phase + 1.3);
+    data[i] = Math.max(-1, Math.min(1, lp * gust * 0.8));
+  }
+
+  return buffer;
+}
+
+/**
  * Synthesizes a gentle sine/triangle wind-chime at scheduled time `when`.
  */
 export function synthesizeWindChime(

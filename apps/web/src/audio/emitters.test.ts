@@ -7,6 +7,7 @@ import {
   channelForEmitterKind,
   emitterSpecFromAsset,
   mapEmittersFromParsedMap,
+  treeEmittersFromParsedMap,
   VARIATION_BOUNDS,
 } from './emitters';
 
@@ -239,5 +240,32 @@ describe('audio/emitters', () => {
         },
       });
     });
+  });
+});
+
+describe('campfire and tree sounds', () => {
+  it('gives map campfires a crackle', () => {
+    const [fire] = mapEmittersFromParsedMap({
+      campfires: [{ id: 1, name: 'fire', x: 0, y: 0 }],
+    });
+    expect(fire.spec.kind).toBe('crackle');
+    expect(fire.spec.channel).toBe('campfire');
+  });
+
+  it('shares one rustle source per cluster of trees', () => {
+    const width = 16;
+    const entities = new Array(width * 8).fill(0);
+    entities[0] = 9;
+    entities[2] = 9;
+    entities[12] = 9;
+    const trees = treeEmittersFromParsedMap({ width, entities });
+
+    expect(trees).toHaveLength(2);
+    expect(trees[0].spec).toMatchObject({ kind: 'rustle', channel: 'ambience', x: 48, y: 16 });
+    expect(trees[0].spec.volume!).toBeGreaterThan(trees[1].spec.volume!);
+  });
+
+  it('adds no tree sound to a map without trees', () => {
+    expect(treeEmittersFromParsedMap({ width: 2, entities: [0, 0] })).toEqual([]);
   });
 });

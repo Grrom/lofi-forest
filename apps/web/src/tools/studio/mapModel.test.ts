@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseTiledMap, type TiledMapJson } from '../../engine/tiled';
 import {
   addBiomeTrigger,
@@ -32,6 +32,10 @@ import {
   serializeMapJson,
   serializeMapString,
   undoMap,
+  drawCollisionOverlay,
+  parseMapText,
+  formatAssetList,
+  type MapDocument,
 } from './mapModel';
 
 describe('mapModel (pure, no Pixi)', () => {
@@ -296,5 +300,61 @@ describe('mapModel collisions, biomes, spawn, emitters', () => {
     expect(parsed.spawn).toEqual(expect.objectContaining({ tileX: 1, tileY: 1 }));
     expect(parsed.landmarks.map((l) => l.id)).toEqual(['near', 'far']);
     expect(parsed.doors[0]).toEqual(expect.objectContaining({ doorId: 'a', targetDoorId: 'b' }));
+  });
+});
+
+describe('drawCollisionOverlay', () => {
+  it('marks only the solid cells, at their tile positions', () => {
+    const fillRect = vi.fn();
+    const ctx = {
+      fillStyle: '',
+      strokeStyle: '',
+      lineWidth: 0,
+      fillRect,
+      strokeRect: vi.fn(),
+      beginPath: vi.fn(),
+      moveTo: vi.fn(),
+      lineTo: vi.fn(),
+      stroke: vi.fn(),
+    };
+    const doc = {
+      width: 3,
+      tileWidth: 32,
+      tileHeight: 32,
+      layers: { collision: [0, 0, 0, 0, 1, 0] },
+    } as unknown as MapDocument;
+
+    drawCollisionOverlay(ctx, doc);
+
+    expect(fillRect.mock.calls).toEqual([[32, 32, 32, 32]]);
+  });
+});
+
+describe('parseMapText', () => {
+  const layer = (data: number[]) => ({ name: 'ground', type: 'tilelayer', data });
+  const map = (data: number[]) => JSON.stringify({ width: 2, height: 1, layers: [layer(data)] });
+
+  it('loads valid edited TMJ', () => {
+    const result = parseMapText(map([1, 2]), 'starter');
+    expect(result.ok && result.doc.layers.ground).toEqual([1, 2]);
+  });
+
+  it('rejects broken JSON and wrong layer sizes', () => {
+    expect(parseMapText('{', 'starter').ok).toBe(false);
+    expect(parseMapText(map([1]), 'starter').ok).toBe(false);
+  });
+});
+
+describe('formatAssetList', () => {
+  it('lists every asset with its GID and usual layer, in GID order', () => {
+    const size = { w: 32, h: 32 };
+    const list = formatAssetList([
+      { id: 'lamp', name: 'Lamp', category: 'prop', size },
+      { id: 'grass_0', name: 'Grass', category: 'terrain_tile', gid: 1, size },
+    ]);
+
+    expect(list).toContain('| 1 | grass_0 | Grass | terrain_tile | 32×32 | ground |  |');
+    expect(list).toContain('| - | lamp | Lamp | prop | 32×32 | entities |  |');
+    expect(list.indexOf('grass_0')).toBeLessThan(list.indexOf('lamp'));
   });
 });
