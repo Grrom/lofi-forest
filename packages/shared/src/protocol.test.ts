@@ -3,15 +3,23 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   AFK_MS,
+  CABIN_GRID_HEIGHT,
+  CABIN_GRID_WIDTH,
   clampToWorld,
   EMOTE_HOLD_MS,
   EMOTE_IDS,
   INTERP_DELAY_MS,
   isBiomeId,
   isValidRoomCode,
+  type AssetDef,
   type BiomeId,
+  type CatalogIndex,
   MAP_HEIGHT_TILES,
   MAP_WIDTH_TILES,
+  MAX_CABIN_EDIT_BYTES,
+  MAX_CABIN_ITEMS,
+  MAX_CABIN_MODE_BYTES,
+  MAX_CABIN_STATE_BYTES,
   MAX_FRAME_BYTES,
   MAX_NAME_LEN,
   NET_HEARTBEAT_MS,
@@ -24,6 +32,9 @@ import {
   sanitizeName,
   TELEPORT_SNAP_PX,
   TILE_SIZE,
+  validateCabinEdit,
+  validateCabinMode,
+  validateCabinState,
   validateEmote,
   validateP2PPlayer,
   WORLD_HEIGHT_PX,
@@ -508,5 +519,307 @@ describe('Additional protocol and P2P validator tests', () => {
       'zzz',
       'sparkle',
     ]);
+  });
+});
+
+function makeCabinTestAsset(
+  overrides: Partial<AssetDef> & { id: string }
+): AssetDef {
+  return {
+    schemaVersion: 1,
+    name: overrides.id,
+    category: 'decor',
+    visual: { kind: 'procedural', generator: `proc:${overrides.id}` },
+    baseY: 32,
+    size: { w: 32, h: 32 },
+    ...overrides,
+  };
+}
+
+describe('Issue #58 Cabin Visit Protocol Validators', () => {
+  const catalog: CatalogIndex = {
+    assets: [
+      makeCabinTestAsset({ id: 'flower', cabinPlaceable: true }),
+      makeCabinTestAsset({ id: 'rug', cabinPlaceable: true }),
+      makeCabinTestAsset({ id: 'wall', category: 'prop', cabinPlaceable: false }),
+      makeCabinTestAsset({ id: 'grass_0', category: 'terrain_tile' }),
+    ],
+    biomes: [],
+    achievements: [],
+    diagnostics: [],
+  };
+
+  // Acceptance criterion:
+  // "Invalid, oversized or unknown-asset layouts and edits are rejected by the validators (tests)."
+  describe('Invalid, oversized or unknown-asset layouts and edits are rejected by the validators (tests)', () => {
+    it('accepts valid cabin_state, cabin_edit, and cabin_mode payloads', () => {
+      const state = validateCabinState(
+        {
+          mode: 'decorate',
+          layout: {
+            items: [
+              { assetId: 'flower', gx: 0, gy: 0 },
+              { assetId: 'rug', gx: 11, gy: 7 },
+            ],
+          },
+          unlocked: ['flower', 'rug'],
+        },
+        { catalog }
+      );
+      expect(state).toEqual({
+        mode: 'decorate',
+        layout: {
+          items: [
+            { assetId: 'flower', gx: 0, gy: 0 },
+            { assetId: 'rug', gx: 11, gy: 7 },
+          ],
+        },
+        unlocked: ['flower', 'rug'],
+      });
+
+      expect(
+        validateCabinEdit(
+          { op: 'place', assetId: 'flower', gx: 3, gy: 4 },
+          { catalog, unlocked: ['flower'] }
+        )
+      ).toEqual({ op: 'place', assetId: 'flower', gx: 3, gy: 4 });
+
+      expect(
+        validateCabinEdit(
+          { op: 'move', fromGx: 0, fromGy: 0, toGx: 5, toGy: 6 },
+          { catalog }
+        )
+      ).toEqual({ op: 'move', fromGx: 0, fromGy: 0, toGx: 5, toGy: 6 });
+
+      expect(
+        validateCabinEdit({ op: 'remove', gx: 5, gy: 6 }, { catalog })
+      ).toEqual({ op: 'remove', gx: 5, gy: 6 });
+
+      expect(validateCabinMode({ mode: 'look' })).toEqual({ mode: 'look' });
+      expect(validateCabinMode(JSON.stringify({ mode: 'decorate' }))).toEqual({
+        mode: 'decorate',
+      });
+    });
+
+    it('rejects invalid cabin_state shapes, modes, off-grid coordinates, and duplicate cells', () => {
+      expect(validateCabinState(null)).toBeNull();
+      expect(validateCabinState(undefined)).toBeNull();
+      expect(validateCabinState('not-json')).toBeNull();
+      expect(validateCabinState([])).toBeNull();
+
+      // Invalid mode
+      expect(
+        validateCabinState({ mode: 'admin', layout: { items: [] } })
+      ).toBeNull();
+
+      // Missing or invalid layout
+      expect(validateCabinState({ mode: 'look', layout: null })).toBeNull();
+      expect(
+        validateCabinState({ mode: 'look', layout: { items: 'bad' } })
+      ).toBeNull();
+
+      // Off-grid and non-integer coordinates
+      for (const [gx, gy] of [
+        [-1, 0],
+        [0, -1],
+        [CABIN_GRID_WIDTH, 0],
+        [0, CABIN_GRID_HEIGHT],
+        [1.5, 2],
+        [NaN, 0],
+        [Infinity, 0],
+        ['1' as unknown as number, 0],
+      ]) {
+        expect(
+          validateCabinState({
+            mode: 'look',
+            layout: { items: [{ assetId: 'flower', gx, gy }] },
+          })
+        ).toBeNull();
+      }
+
+      // Duplicate/overlapping cell
+      expect(
+        validateCabinState({
+          mode: 'look',
+          layout: {
+            items: [
+              { assetId: 'flower', gx: 2, gy: 3 },
+              { assetId: 'rug', gx: 2, gy: 3 },
+            ],
+          },
+        })
+      ).toBeNull();
+    });
+
+    it('rejects oversized cabin_state layouts (> 64 items or > max byte cap)', () => {
+      // 65 items (above MAX_CABIN_ITEMS = 64) across distinct cells
+      const items65 = [];
+      for (let gy = 0; gy < CABIN_GRID_HEIGHT; gy++) {
+        for (let gx = 0; gx < CABIN_GRID_WIDTH; gx++) {
+          items65.push({ assetId: 'flower', gx, gy });
+        }
+      }
+      expect(items65.length).toBe(96);
+      expect(
+        validateCabinState(
+          { mode: 'look', layout: { items: items65.slice(0, MAX_CABIN_ITEMS) } },
+          { catalog }
+        )
+      ).not.toBeNull();
+      expect(
+        validateCabinState(
+          {
+            mode: 'look',
+            layout: { items: items65.slice(0, MAX_CABIN_ITEMS + 1) },
+          },
+          { catalog }
+        )
+      ).toBeNull();
+
+      // Byte-oversized JSON payload
+      const huge = JSON.stringify({
+        mode: 'look',
+        layout: { items: [] },
+        extra: 'a'.repeat(MAX_CABIN_STATE_BYTES + 1),
+      });
+      expect(validateCabinState(huge)).toBeNull();
+    });
+
+    it('rejects unknown-asset, non-cabinPlaceable, and locked-asset layouts', () => {
+      // Unknown asset
+      expect(
+        validateCabinState(
+          {
+            mode: 'look',
+            layout: { items: [{ assetId: 'unknown_lamp', gx: 0, gy: 0 }] },
+          },
+          { catalog }
+        )
+      ).toBeNull();
+
+      // Non-cabinPlaceable asset
+      expect(
+        validateCabinState(
+          {
+            mode: 'look',
+            layout: { items: [{ assetId: 'wall', gx: 0, gy: 0 }] },
+          },
+          { catalog }
+        )
+      ).toBeNull();
+      expect(
+        validateCabinState(
+          {
+            mode: 'look',
+            layout: { items: [{ assetId: 'grass_0', gx: 0, gy: 0 }] },
+          },
+          { catalog }
+        )
+      ).toBeNull();
+
+      // Invalid assetId slug
+      expect(
+        validateCabinState({
+          mode: 'look',
+          layout: { items: [{ assetId: '../bad!', gx: 0, gy: 0 }] },
+        })
+      ).toBeNull();
+
+      // Locked asset when unlocked set is supplied
+      expect(
+        validateCabinState(
+          {
+            mode: 'decorate',
+            layout: { items: [{ assetId: 'rug', gx: 0, gy: 0 }] },
+          },
+          { catalog, unlocked: ['flower'] }
+        )
+      ).toBeNull();
+    });
+
+    it('rejects invalid, oversized, off-grid, unknown-asset, or non-placeable cabin_edit messages', () => {
+      expect(validateCabinEdit(null)).toBeNull();
+      expect(validateCabinEdit('bad-json')).toBeNull();
+      expect(validateCabinEdit({ op: 'drop' })).toBeNull();
+
+      // Unknown / non-placeable / locked asset in place
+      expect(
+        validateCabinEdit(
+          { op: 'place', assetId: 'does_not_exist', gx: 1, gy: 1 },
+          { catalog }
+        )
+      ).toBeNull();
+      expect(
+        validateCabinEdit(
+          { op: 'place', assetId: 'wall', gx: 1, gy: 1 },
+          { catalog }
+        )
+      ).toBeNull();
+      expect(
+        validateCabinEdit(
+          { op: 'place', assetId: 'rug', gx: 1, gy: 1 },
+          { catalog, unlocked: ['flower'] }
+        )
+      ).toBeNull();
+      expect(
+        validateCabinEdit({ op: 'place', assetId: 'Bad Slug!', gx: 1, gy: 1 })
+      ).toBeNull();
+
+      // Off-grid coordinates in place, move, remove
+      expect(
+        validateCabinEdit(
+          { op: 'place', assetId: 'flower', gx: -1, gy: 0 },
+          { catalog }
+        )
+      ).toBeNull();
+      expect(
+        validateCabinEdit(
+          { op: 'place', assetId: 'flower', gx: 12, gy: 0 },
+          { catalog }
+        )
+      ).toBeNull();
+      expect(
+        validateCabinEdit({
+          op: 'move',
+          fromGx: 0,
+          fromGy: 0,
+          toGx: 0,
+          toGy: 8,
+        })
+      ).toBeNull();
+      expect(
+        validateCabinEdit({
+          op: 'move',
+          fromGx: -1,
+          fromGy: 0,
+          toGx: 1,
+          toGy: 1,
+        })
+      ).toBeNull();
+      expect(validateCabinEdit({ op: 'remove', gx: 1.5, gy: 2 })).toBeNull();
+
+      // Oversized cabin_edit payload
+      const oversizedEdit = JSON.stringify({
+        op: 'remove',
+        gx: 0,
+        gy: 0,
+        pad: 'x'.repeat(MAX_CABIN_EDIT_BYTES + 1),
+      });
+      expect(validateCabinEdit(oversizedEdit)).toBeNull();
+    });
+
+    it('rejects invalid or oversized cabin_mode messages', () => {
+      expect(validateCabinMode(null)).toBeNull();
+      expect(validateCabinMode({ mode: 'invalid' })).toBeNull();
+      expect(validateCabinMode({ mode: 123 })).toBeNull();
+      expect(
+        validateCabinMode(
+          JSON.stringify({
+            mode: 'look',
+            pad: 'x'.repeat(MAX_CABIN_MODE_BYTES + 1),
+          })
+        )
+      ).toBeNull();
+    });
   });
 });

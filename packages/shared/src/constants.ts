@@ -39,3 +39,13 @@ export const EMOTE_IDS: readonly EmoteId[] = [
 ] as const;
 
 export const PUBLIC_ROOM_CODE = 'public';
+
+export const CABIN_GRID_WIDTH = 12;
+export const CABIN_GRID_HEIGHT = 8;
+export const CABIN_GRID_OFFSET_X = 2;
+export const CABIN_GRID_OFFSET_Y = 2;
+export const MAX_CABIN_ITEMS = 64;
+export const MAX_CABIN_STATE_BYTES = 16384;
+export const MAX_CABIN_EDIT_BYTES = 512;
+export const MAX_CABIN_MODE_BYTES = 128;
+export const MAX_CABIN_UNLOCKED = 256;

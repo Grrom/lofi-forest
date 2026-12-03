@@ -1,6 +1,7 @@
 import type {
   AchievementDef,
   BiomeId,
+  CabinPermissionMode,
   EmoteId,
   PlayerNetState,
   PomoBadge,
@@ -8,6 +9,7 @@ import type {
 import type { TransportStatus } from '../net/TransportAdapter';
 import type { MapEmittersSource } from '../audio/emitters';
 import type { BiomeDiscoveryToastData } from '../systems/biomeDiscovery';
+import type { CabinRole } from '../systems/cabinVisit';
 
 export interface GameEventPayloads {
   biomeChanged: { biome: BiomeId };
@@ -24,6 +26,11 @@ export interface GameEventPayloads {
   mapChanged: { mapId: string };
   cabinDecorModeChanged: { active: boolean; selectedAssetId: string | null };
   cabinLayoutChanged: { items: ReadonlyArray<{ assetId: string; gx: number; gy: number }> };
+  cabinVisitChanged: {
+    role: CabinRole;
+    mode: CabinPermissionMode;
+    hostUnlockedIds: string[];
+  };
   pomoPhaseChanged: { phase: PomoBadge; endsAtMs: number | null };
   localEmote: { emote: EmoteId };
   localInput: Record<string, never>;

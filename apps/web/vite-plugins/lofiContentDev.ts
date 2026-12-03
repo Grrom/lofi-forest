@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, lstatSync, realpathSync } from 'node:fs';
-import { mkdir, rename, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rename, unlink, writeFile } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import type { Plugin } from 'vite';
@@ -217,13 +217,18 @@ export type StudioMiddleware = (
 ) => void;
 
 /**
- * Connect-style middleware implementing `POST /__studio/save` and
- * `POST /__studio/delete`, restricted to loopback clients and files under `assetsDir`.
+ * Connect-style middleware implementing `POST /__studio/save`,
+ * `POST /__studio/delete`, and `GET /__studio/maps`, restricted to
+ * loopback clients and files under `assetsDir`.
  */
 export function createStudioMiddleware(assetsDir: string): StudioMiddleware {
   return (req, res, next) => {
     const pathname = new URL(req.url ?? '/', 'http://localhost').pathname;
-    if (pathname !== '/__studio/save' && pathname !== '/__studio/delete') {
+    if (
+      pathname !== '/__studio/save' &&
+      pathname !== '/__studio/delete' &&
+      pathname !== '/__studio/maps'
+    ) {
       next();
       return;
     }
@@ -231,6 +236,34 @@ export function createStudioMiddleware(assetsDir: string): StudioMiddleware {
     const remoteAddress = req.socket?.remoteAddress;
     if (!isLoopbackAddress(remoteAddress)) {
       sendJson(res, 403, { ok: false, error: 'Forbidden: loopback requests only' });
+      return;
+    }
+
+    if (pathname === '/__studio/maps') {
+      if (req.method !== 'GET') {
+        sendJson(res, 405, { ok: false, error: 'Method not allowed' });
+        return;
+      }
+      void (async () => {
+        try {
+          const mapsDir = join(assetsDir, 'maps');
+          const entries = await readdir(mapsDir, { withFileTypes: true });
+          const maps = entries
+            .filter((e) => e.isFile() && e.name.toLowerCase().endsWith('.tmj'))
+            .map((e) => basename(e.name, extname(e.name)))
+            .sort(compareLex);
+          sendJson(res, 200, { ok: true, maps });
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+            sendJson(res, 200, { ok: true, maps: [] });
+            return;
+          }
+          sendJson(res, 500, {
+            ok: false,
+            error: err instanceof Error ? err.message : String(err),
+          });
+        }
+      })();
       return;
     }
 

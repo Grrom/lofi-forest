@@ -16,7 +16,12 @@ import { LocalPlayer, isInputFocused } from '../entities/LocalPlayer';
 import { updateEmoteBubbles } from '../entities/EmoteBubble';
 import { FastTravelSystem, defaultFastTravelSystem } from '../systems/FastTravelSystem';
 import { updateActiveBursts, clearActiveBursts } from './particles';
-import type { BiomeId, EmoteId, PomoBadge } from '@lofi/shared';
+import type {
+  BiomeId,
+  CabinPermissionMode,
+  EmoteId,
+  PomoBadge,
+} from '@lofi/shared';
 import { ART_PALETTE, TILE_SIZE, parseSpectatorParams, type SpectatorParams } from '@lofi/shared';
 import { pomodoroController } from '../systems/PomodoroController';
 import { createTransport } from '../net/createTransport';
@@ -35,6 +40,7 @@ import {
   createEmptyCabinLayout,
   DEFAULT_CABIN_GRID,
   loadCabinLayout,
+  moveItem,
   placeItem,
   removeItem,
   saveCabinLayout,
@@ -42,6 +48,10 @@ import {
   type CabinEditResult,
   type CabinLayout,
 } from '../systems/cabinLayout';
+import {
+  CabinVisitController,
+  type CabinVisitState,
+} from '../systems/cabinVisit';
 
 export const EMITTER_UPDATE_INTERVAL_MS = 100;
 
@@ -98,6 +108,7 @@ export class GameEngine {
   public isDecorating = false;
   public selectedDecorAssetId: string | null = null;
   public cabinLayout: CabinLayout = createEmptyCabinLayout();
+  public cabinVisit?: CabinVisitController;
   private cabinPropSprites: Sprite[] = [];
   private cabinGridOverlay?: Graphics;
 
@@ -114,6 +125,7 @@ export class GameEngine {
   private unsubPlayerSat?: () => void;
   private unsubPomoCompleted?: () => void;
   private unsubPomo?: () => void;
+  private unsubProgress?: () => void;
   private keydownListener?: (e: KeyboardEvent) => void;
 
   constructor() {
@@ -249,6 +261,14 @@ export class GameEngine {
       this.unsubPomo();
       this.unsubPomo = undefined;
     }
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = undefined;
+    }
+    if (this.cabinVisit) {
+      this.cabinVisit.destroy();
+      this.cabinVisit = undefined;
+    }
     if (this.netSync) {
       this.netSync.destroy();
       this.netSync = undefined;
@@ -315,7 +335,32 @@ export class GameEngine {
       this.fastTravelSystem = defaultFastTravelSystem;
       this.player.fastTravelSystem = defaultFastTravelSystem;
 
-      this.cabinLayout = loadCabinLayout();
+      this.cabinVisit = new CabinVisitController({
+        getCatalog: () => assetLoader.getCatalog(),
+        getLocalUnlocked: () => progressStore.get().unlockedMaterials,
+        onLayoutChange: (layout) => {
+          this.cabinLayout = layout;
+          if (this.currentMapId === 'cabin') {
+            this.renderCabinProps();
+          }
+          gameEvents.emit('cabinLayoutChanged', { items: layout.items });
+        },
+        onVisitStateChange: (state) => {
+          if (!state.canLocalDecorate && this.isDecorating) {
+            this.setDecoratingMode(false);
+          }
+          gameEvents.emit('cabinVisitChanged', {
+            role: state.role,
+            mode: state.mode,
+            hostUnlockedIds: state.hostUnlockedIds,
+          });
+        },
+      });
+      this.cabinLayout = this.cabinVisit.getActiveLayout();
+
+      this.unsubProgress = progressStore.subscribe(() => {
+        this.cabinVisit?.notifyHostUnlocksChanged();
+      });
 
       this.handleBiomeEntered(this.player.biome);
 
@@ -388,6 +433,7 @@ export class GameEngine {
         }
       }
       await this.transport.connect();
+      this.cabinVisit?.attachTransport(this.transport);
       this.netSync = new NetSync(this.transport, this.player, {
         layers: this.layers,
         worldUiLayer: this.layers?.worldUiLayer,
@@ -542,11 +588,13 @@ export class GameEngine {
     }
 
     if (mapId === 'cabin') {
-      this.cabinLayout = validateLayout(
-        loadCabinLayout(),
-        assetLoader.getCatalog(),
-        progressStore.get().unlockedMaterials
-      ).layout;
+      this.cabinLayout = this.cabinVisit
+        ? this.cabinVisit.syncOnEnterCabin()
+        : validateLayout(
+            loadCabinLayout(),
+            assetLoader.getCatalog(),
+            progressStore.get().unlockedMaterials
+          ).layout;
       this.renderCabinProps();
       this.renderCabinGridOverlay();
     }
@@ -562,7 +610,8 @@ export class GameEngine {
   }
 
   public setDecoratingMode(enabled: boolean): boolean {
-    const next = enabled && this.currentMapId === 'cabin';
+    const canDecorate = this.cabinVisit ? this.cabinVisit.canLocalDecorate() : true;
+    const next = enabled && this.currentMapId === 'cabin' && canDecorate;
     if (this.isDecorating === next) return this.isDecorating;
     this.isDecorating = next;
     this.renderCabinGridOverlay();
@@ -581,11 +630,31 @@ export class GameEngine {
     });
   }
 
+  public setCabinPermissionMode(mode: CabinPermissionMode): void {
+    this.cabinVisit?.setPermissionMode(mode);
+  }
+
+  public getCabinVisitState(): CabinVisitState {
+    if (this.cabinVisit) {
+      return this.cabinVisit.getState();
+    }
+    return {
+      role: 'solo',
+      mode: 'look',
+      layout: this.cabinLayout,
+      hostUnlockedIds: [],
+      canLocalDecorate: true,
+    };
+  }
+
   public placeCabinItemAtTile(tileX: number, tileY: number): CabinEditResult {
     const gx = tileX - DEFAULT_CABIN_GRID.offsetX;
     const gy = tileY - DEFAULT_CABIN_GRID.offsetY;
     if (!this.selectedDecorAssetId) {
       return { ok: false, error: 'not_placeable', layout: this.cabinLayout };
+    }
+    if (this.cabinVisit) {
+      return this.cabinVisit.placeAtGrid(this.selectedDecorAssetId, gx, gy);
     }
     const catalog = assetLoader.getCatalog();
     const unlocked = progressStore.get().unlockedMaterials;
@@ -606,9 +675,35 @@ export class GameEngine {
     return result;
   }
 
+  public moveCabinItemAtTile(
+    fromTileX: number,
+    fromTileY: number,
+    toTileX: number,
+    toTileY: number
+  ): CabinEditResult {
+    const fromGx = fromTileX - DEFAULT_CABIN_GRID.offsetX;
+    const fromGy = fromTileY - DEFAULT_CABIN_GRID.offsetY;
+    const toGx = toTileX - DEFAULT_CABIN_GRID.offsetX;
+    const toGy = toTileY - DEFAULT_CABIN_GRID.offsetY;
+    if (this.cabinVisit) {
+      return this.cabinVisit.moveAtGrid(fromGx, fromGy, toGx, toGy);
+    }
+    const result = moveItem(this.cabinLayout, fromGx, fromGy, toGx, toGy);
+    if (result.ok) {
+      this.cabinLayout = result.layout;
+      saveCabinLayout(this.cabinLayout);
+      this.renderCabinProps();
+      gameEvents.emit('cabinLayoutChanged', { items: this.cabinLayout.items });
+    }
+    return result;
+  }
+
   public removeCabinItemAtTile(tileX: number, tileY: number): CabinEditResult {
     const gx = tileX - DEFAULT_CABIN_GRID.offsetX;
     const gy = tileY - DEFAULT_CABIN_GRID.offsetY;
+    if (this.cabinVisit) {
+      return this.cabinVisit.removeAtGrid(gx, gy);
+    }
     const result = removeItem(this.cabinLayout, gx, gy);
     if (result.ok) {
       this.cabinLayout = result.layout;
@@ -962,6 +1057,7 @@ export class GameEngine {
     }
     this.transport = transport;
     await this.transport.connect();
+    this.cabinVisit?.attachTransport(this.transport);
     if (this.player && this.layers) {
       this.netSync = new NetSync(this.transport, this.player, {
         layers: this.layers,
@@ -987,6 +1083,7 @@ export class GameEngine {
 
     this.transport = createTransport('?room=public');
     await this.transport.connect();
+    this.cabinVisit?.attachTransport(this.transport);
     if (this.player && this.layers) {
       this.netSync = new NetSync(this.transport, this.player, {
         layers: this.layers,
@@ -1017,6 +1114,14 @@ export class GameEngine {
     if (this.unsubPomo) {
       this.unsubPomo();
       this.unsubPomo = undefined;
+    }
+    if (this.unsubProgress) {
+      this.unsubProgress();
+      this.unsubProgress = undefined;
+    }
+    if (this.cabinVisit) {
+      this.cabinVisit.destroy();
+      this.cabinVisit = undefined;
     }
     if (this.updateIntervalId) {
       clearInterval(this.updateIntervalId);

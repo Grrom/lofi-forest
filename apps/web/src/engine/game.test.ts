@@ -11,6 +11,7 @@ import { createWorldLayers } from './layers';
 import { assetLoader } from './assets/AssetLoader';
 import { progressStore } from '../systems/ProgressStore';
 import { CABIN_STORAGE_KEY } from '../systems/cabinLayout';
+import { TrysteroTransport } from '../net/TrysteroTransport';
 
 describe('applyPomoPhaseEffects', () => {
   it('focus -> break celebrates, pulses glow, and turns vignette off', () => {
@@ -421,6 +422,163 @@ describe('GameEngine setupSession', () => {
       expect(engine.cabinLayout.items).toEqual([{ assetId: 'flower', gx: 1, gy: 1 }]);
     } finally {
       engine.destroy();
+      assetLoader.setCatalog(prevCatalog);
+      progressStore.reset();
+      vi.unstubAllGlobals();
+    }
+  });
+
+  // Acceptance criteria:
+  // - Visitor edit in `look` mode is ignored and the layout is unchanged (test).
+  // - Visitor edit in `decorate` mode is applied and rebroadcast.
+  // - Mode change reaches a connected visitor.
+  // - Visitor never persists the host's layout into their own cabin key.
+  it('syncs live cabin visits over Trystero with host-controlled permissions and never persists host layout to visitor storage', async () => {
+    const prevCatalog = assetLoader.getCatalog();
+    const visitorStorageMap = new Map<string, string>();
+    const visitorOwnRaw = JSON.stringify({
+      items: [{ assetId: 'flower', gx: 0, gy: 0 }],
+    });
+    visitorStorageMap.set(CABIN_STORAGE_KEY, visitorOwnRaw);
+
+    vi.stubGlobal('localStorage', {
+      getItem: (k: string) => visitorStorageMap.get(k) ?? null,
+      setItem: (k: string, v: string) => {
+        visitorStorageMap.set(k, v);
+      },
+      removeItem: (k: string) => {
+        visitorStorageMap.delete(k);
+      },
+      clear: () => {
+        visitorStorageMap.clear();
+      },
+      key: () => null,
+      length: 0,
+    } as Storage);
+
+    assetLoader.setCatalog({
+      assets: [
+        {
+          schemaVersion: 1,
+          id: 'flower',
+          name: 'Wildflowers',
+          category: 'decor',
+          visual: { kind: 'procedural', generator: 'proc:flower' },
+          baseY: 32,
+          size: { w: 32, h: 32 },
+          cabinPlaceable: true,
+        },
+        {
+          schemaVersion: 1,
+          id: 'rug',
+          name: 'Rug',
+          category: 'decor',
+          visual: { kind: 'procedural', generator: 'proc:rug' },
+          baseY: 32,
+          size: { w: 32, h: 32 },
+          cabinPlaceable: true,
+        },
+      ],
+      biomes: [],
+      achievements: [],
+      diagnostics: [],
+    });
+
+    const peers = new Map<
+      string,
+      {
+        peerJoinCbs: Array<(peerId: string) => void>;
+        actionReceivers: Map<string, (data: any, peerId: string) => void>;
+      }
+    >();
+    const makeJoinRoomFn = (selfId: string) => () => {
+      const entry = {
+        peerJoinCbs: [] as Array<(peerId: string) => void>,
+        actionReceivers: new Map<string, (data: any, peerId: string) => void>(),
+      };
+      peers.set(selfId, entry);
+      return {
+        makeAction: (actionName: string) => {
+          const sendFn = (data: any, targetPeerId?: string) => {
+            for (const [otherId, other] of peers.entries()) {
+              if (otherId === selfId) continue;
+              if (targetPeerId !== undefined && otherId !== targetPeerId) continue;
+              other.actionReceivers.get(actionName)?.(data, selfId);
+            }
+          };
+          const onReceiveFn = (cb: (data: any, peerId: string) => void) => {
+            entry.actionReceivers.set(actionName, cb);
+          };
+          return [sendFn, onReceiveFn];
+        },
+        onPeerJoin: (cb: (peerId: string) => void) => {
+          entry.peerJoinCbs.push(cb);
+        },
+        onPeerLeave: vi.fn(),
+        getPeers: () => ({}),
+        leave: vi.fn(),
+      };
+    };
+
+    const visitorEngine = new GameEngine();
+    visitorEngine.worldContainer = new Container();
+    visitorEngine.layers = createWorldLayers(visitorEngine.worldContainer);
+    visitorEngine.camera.updateViewport(640, 360);
+
+    const hostTransport = new TrysteroTransport('pine-777', {
+      isHost: true,
+      joinRoomFn: makeJoinRoomFn('host-peer') as any,
+    });
+    const visitorTransport = new TrysteroTransport('pine-777', {
+      isHost: false,
+      joinRoomFn: makeJoinRoomFn('visitor-peer') as any,
+    });
+
+    try {
+      await hostTransport.connect();
+      await visitorEngine.setupSession({
+        spectator: false,
+        biome: 'forest',
+        hideNames: false,
+        overlay: false,
+        focusMin: 50,
+        breakMin: 10,
+      });
+      await visitorEngine.setTransport(visitorTransport);
+      await visitorEngine.loadMap('cabin');
+
+      // Host sends initial cabin_state (look mode) to visitor
+      hostTransport.sendCabinState(
+        {
+          mode: 'look',
+          layout: { items: [{ assetId: 'rug', gx: 4, gy: 4 }] },
+          unlocked: ['rug'],
+        },
+        'visitor-peer'
+      );
+
+      expect(visitorEngine.cabinLayout.items).toEqual([
+        { assetId: 'rug', gx: 4, gy: 4 },
+      ]);
+      expect(visitorEngine.setDecoratingMode(true)).toBe(false);
+      // Visitor storage was never touched
+      expect(visitorStorageMap.get(CABIN_STORAGE_KEY)).toBe(visitorOwnRaw);
+
+      // Mode change reaches connected visitor immediately
+      hostTransport.sendCabinMode({ mode: 'decorate' });
+      expect(visitorEngine.getCabinVisitState().mode).toBe('decorate');
+      expect(visitorEngine.setDecoratingMode(true)).toBe(true);
+
+      // Host switches back to look -> visitor decorating mode exits immediately
+      hostTransport.sendCabinMode({ mode: 'look' });
+      expect(visitorEngine.getCabinVisitState().mode).toBe('look');
+      expect(visitorEngine.isDecorating).toBe(false);
+
+      // Visitor storage key still holds only the visitor's own cabin layout
+      expect(visitorStorageMap.get(CABIN_STORAGE_KEY)).toBe(visitorOwnRaw);
+    } finally {
+      visitorEngine.destroy();
+      hostTransport.disconnect();
       assetLoader.setCatalog(prevCatalog);
       progressStore.reset();
       vi.unstubAllGlobals();

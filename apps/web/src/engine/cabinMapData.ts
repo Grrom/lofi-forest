@@ -1,15 +1,22 @@
-import { TILE_SIZE } from '@lofi/shared';
+import {
+  CABIN_GRID_HEIGHT,
+  CABIN_GRID_OFFSET_X,
+  CABIN_GRID_OFFSET_Y,
+  CABIN_GRID_WIDTH,
+  TILE_SIZE,
+} from '@lofi/shared';
 import { GID } from './starterMapData';
 import type { TiledMapJson, TiledObject } from './tiled';
 
-export const CABIN_MAP_WIDTH_TILES = 16;
-export const CABIN_MAP_HEIGHT_TILES = 12;
+export const CABIN_MAP_WIDTH_TILES = CABIN_GRID_WIDTH + CABIN_GRID_OFFSET_X * 2;
+export const CABIN_MAP_HEIGHT_TILES = CABIN_GRID_HEIGHT + CABIN_GRID_OFFSET_Y * 2;
 
-/** Interior decoratable grid inside cabin.tmj: tiles x=2..13, y=2..9 (12x8 cells). */
-export const CABIN_GRID_OFFSET_X = 2;
-export const CABIN_GRID_OFFSET_Y = 2;
-export const CABIN_GRID_WIDTH = 12;
-export const CABIN_GRID_HEIGHT = 8;
+export {
+  CABIN_GRID_HEIGHT,
+  CABIN_GRID_OFFSET_X,
+  CABIN_GRID_OFFSET_Y,
+  CABIN_GRID_WIDTH,
+};
 
 export function generateCabinMap(): TiledMapJson {
   const width = CABIN_MAP_WIDTH_TILES;

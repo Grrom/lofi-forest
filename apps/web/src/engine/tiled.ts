@@ -498,7 +498,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
     biomeTriggers,
     campfires,
     emitters,
-    ...(props.length > 0 ? { props } : {}),
+    props,
     doors,
     cameraFoci,
   };
@@ -611,6 +611,7 @@ export interface TiledMapRenderer {
   /** Which frame of the water loop is showing. */
   readonly currentWaterFrame: number;
   trees: TreeInstance[];
+  propSprites: Sprite[];
   update(nowMs?: number): void;
 }
 
@@ -796,6 +797,41 @@ export function renderTiledMap(
   // 4. canopy -> canopyLayer
   renderLayer(map.canopy, layers.canopyLayer, 'canopy', false, true);
 
+  // 5. props -> entityLayer (positioned freely and Y-sorted by baseY)
+  const propSprites: Sprite[] = [];
+  for (const prop of map.props ?? []) {
+    const def = loader.getAssetDef(prop.assetId);
+    const propW = prop.width > 0 ? prop.width : map.tileWidth;
+    const propH = prop.height > 0 ? prop.height : map.tileHeight;
+    const w = def?.size.w ?? propW;
+    const h = def?.size.h ?? propH;
+    const baseY = def?.baseY ?? h;
+
+    const texture = loader.getAssetTextureSync(prop.assetId);
+    const sprite = new Sprite(texture);
+    sprite.label = `prop_${prop.assetId}_${prop.id}`;
+    sprite.x = prop.x;
+    sprite.y = prop.y + propH - h;
+    sprite.width = w;
+    sprite.height = h;
+
+    const footY = sprite.y + baseY;
+    (sprite as any).footY = footY;
+    sprite.zIndex = Math.round(footY);
+
+    if (def?.visual.kind === 'png') {
+      void loader.getTexture(def.id).then((loadedTex) => {
+        if (!sprite.destroyed) {
+          sprite.texture = loadedTex;
+        }
+      });
+    }
+
+    layers.entityLayer.addChild(sprite);
+    propSprites.push(sprite);
+  }
+  layers.entityLayer.sortChildren();
+
   // Added last so shadows lie over path fringes and tufts, under everything that stands
   const shadows = new Graphics();
   shadows.label = 'contactShadows';
@@ -807,6 +843,19 @@ export function renderTiledMap(
     const y = Math.floor(i / map.width) * map.tileHeight + spec.y;
     drawContactShadow(shadows, x, y, spec.rx, spec.ry);
   });
+  for (const prop of map.props ?? []) {
+    const spec = SHADOWS_BY_ASSET_ID[prop.assetId];
+    if (!spec) continue;
+    const def = loader.getAssetDef(prop.assetId);
+    const propW = prop.width > 0 ? prop.width : map.tileWidth;
+    const propH = prop.height > 0 ? prop.height : map.tileHeight;
+    const w = def?.size.w ?? propW;
+    const h = def?.size.h ?? propH;
+    const spriteY = prop.y + propH - h;
+    const shadowX = prop.x + w / 2;
+    const shadowY = spriteY + h - (map.tileHeight - spec.y);
+    drawContactShadow(shadows, shadowX, shadowY, spec.rx, spec.ry);
+  }
   layers.groundDecorLayer.addChild(shadows);
 
   return {
@@ -815,6 +864,7 @@ export function renderTiledMap(
       return worldArt.currentWaterFrame;
     },
     trees,
+    propSprites,
     update(nowMs = Date.now()) {
       // Trees sway on wall-clock time: each is offset in the cycle, and gusts pass through west to east
       for (const tree of trees) {

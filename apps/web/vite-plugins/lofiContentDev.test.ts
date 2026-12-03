@@ -308,6 +308,38 @@ describe('lofiContentDev Vite plugin', () => {
       });
       expect(badPathRes.response.statusCode).toBe(400);
     });
+
+    it('lists saved .tmj maps via GET /__studio/maps and guards loopback', async () => {
+      const middleware = createStudioMiddleware(assetsDir);
+
+      const denied = await invokeMiddleware(middleware, {
+        url: '/__studio/maps',
+        method: 'GET',
+        remoteAddress: '192.168.1.10',
+      });
+      expect(denied.response.statusCode).toBe(403);
+
+      const emptyRes = await invokeMiddleware(middleware, {
+        url: '/__studio/maps',
+        method: 'GET',
+        remoteAddress: '127.0.0.1',
+      });
+      expect(emptyRes.response.statusCode).toBe(200);
+      expect(emptyRes.response.json()).toEqual({ ok: true, maps: [] });
+
+      mkdirSync(join(assetsDir, 'maps'), { recursive: true });
+      writeFileSync(join(assetsDir, 'maps/starter.tmj'), '{}', 'utf8');
+      writeFileSync(join(assetsDir, 'maps/cabin.tmj'), '{}', 'utf8');
+      writeFileSync(join(assetsDir, 'maps/notes.txt'), 'ignore', 'utf8');
+
+      const listRes = await invokeMiddleware(middleware, {
+        url: '/__studio/maps',
+        method: 'GET',
+        remoteAddress: '::1',
+      });
+      expect(listRes.response.statusCode).toBe(200);
+      expect(listRes.response.json()).toEqual({ ok: true, maps: ['cabin', 'starter'] });
+    });
   });
 
   describe('content watcher and debounced lofi:content websocket event', () => {
