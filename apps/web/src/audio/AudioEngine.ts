@@ -108,9 +108,9 @@ export class AudioEngine {
       this.unsubStorage();
       this.unsubStorage = null;
     }
-    if (this.unsubZone) {
-      this.unsubZone();
-      this.unsubZone = null;
+    if (this.unsubBiome) {
+      this.unsubBiome();
+      this.unsubBiome = null;
     }
     if (this.unsubTeleport) {
       this.unsubTeleport();

@@ -238,6 +238,10 @@ function makeCatalog(assets: AssetDef[]): CatalogIndex {
   };
 }
 
+function asLoadedAsset(texture: Texture): Record<string, unknown> {
+  return texture as unknown as Record<string, unknown>;
+}
+
 describe('AssetLoader Catalog Support', () => {
   const manifestPath = resolve(__dirname, '../../../public/assets/manifest.json');
   let loader: AssetLoader;
@@ -281,7 +285,7 @@ describe('AssetLoader Catalog Support', () => {
       return { ok: false, status: 404 } as Response;
     });
     vi.stubGlobal('fetch', fetchMock);
-    const assetsSpy = vi.spyOn(Assets, 'load').mockResolvedValue(loadedTex);
+    const assetsSpy = vi.spyOn(Assets, 'load').mockResolvedValue(asLoadedAsset(loadedTex));
 
     const loadedCatalog = await loader.loadCatalog();
     expect(loadedCatalog).toEqual(catalog);
@@ -398,7 +402,7 @@ describe('AssetLoader Catalog Support', () => {
       return { ok: false, status: 404 } as Response;
     });
     vi.stubGlobal('fetch', fetchMock);
-    vi.spyOn(Assets, 'load').mockResolvedValue(manifestTex);
+    vi.spyOn(Assets, 'load').mockResolvedValue(asLoadedAsset(manifestTex));
 
     const catalog = await loader.loadCatalog();
     expect(catalog).toBeNull();
@@ -452,8 +456,8 @@ describe('AssetLoader Catalog Support', () => {
     );
     const assetsSpy = vi
       .spyOn(Assets, 'load')
-      .mockResolvedValueOnce(catalogTilesetTex)
-      .mockResolvedValueOnce(manifestHatTex);
+      .mockResolvedValueOnce(asLoadedAsset(catalogTilesetTex))
+      .mockResolvedValueOnce(asLoadedAsset(manifestHatTex));
 
     // Catalog overrides manifest for 'tileset_forest'
     const tilesetTex = await loader.getTexture('tileset_forest');
@@ -487,9 +491,9 @@ describe('AssetLoader Catalog Support', () => {
     vi.stubGlobal('fetch', fetchMock);
     const assetsSpy = vi
       .spyOn(Assets, 'load')
-      .mockResolvedValueOnce(tex1)
-      .mockResolvedValueOnce(tex1)
-      .mockResolvedValueOnce(tex2);
+      .mockResolvedValueOnce(asLoadedAsset(tex1))
+      .mockResolvedValueOnce(asLoadedAsset(tex1))
+      .mockResolvedValueOnce(asLoadedAsset(tex2));
 
     expect(await loader.getTexture('x')).toBe(tex1);
     expect(await loader.getTexture('y')).toBe(tex1);
