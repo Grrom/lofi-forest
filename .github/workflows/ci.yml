@@ -29,6 +29,12 @@ jobs:
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build
+      - name: Verify production bundle excludes dev studio and hot-reload hooks
+        run: |
+          if grep -rnE '__studio|lofi:content' apps/web/dist; then
+            echo "ERROR: Found dev-only __studio or lofi:content strings in apps/web/dist"
+            exit 1
+          fi
 
   docker:
     runs-on: ubuntu-latest

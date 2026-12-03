@@ -1,9 +1,10 @@
 import { resolve } from 'node:path';
 import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
+import { lofiContentDev } from './vite-plugins/lofiContentDev';
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), lofiContentDev()],
   server: {
     host: true,
   },
