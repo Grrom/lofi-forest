@@ -12,9 +12,10 @@ const CHANNEL_LABELS: Record<MixerChannel, string> = {
   rain: 'Rain',
   campfire: 'Campfire',
   ambience: 'Ambience',
+  chatter: 'Chatter / Crowd',
 };
 
-const CHANNELS: MixerChannel[] = ['master', 'music', 'rain', 'campfire', 'ambience'];
+const CHANNELS: MixerChannel[] = ['master', 'music', 'rain', 'campfire', 'ambience', 'chatter'];
 
 export const MixerPanel: React.FC<MixerPanelProps> = ({ engine = audioEngine }) => {
   const prefs = usePrefs();
@@ -32,7 +33,8 @@ export const MixerPanel: React.FC<MixerPanelProps> = ({ engine = audioEngine }) 
   }, [engine]);
 
   const handleSliderChange = (channel: MixerChannel, value: number) => {
-    // Persist in StorageManager; AudioEngine's subscription applies 50 ms ramp only to changed channel
+    engine.setVolume?.(channel, value);
+    // Persist in StorageManager; AudioEngine's subscription skips re-ramping since lastVolumes is updated
     StorageManager.update((prev) => ({
       volumes: {
         ...prev.volumes,
@@ -52,7 +54,7 @@ export const MixerPanel: React.FC<MixerPanelProps> = ({ engine = audioEngine }) 
         color: '#e0eee0',
         fontFamily: 'monospace',
         fontSize: '12px',
-        maxWidth: '240px',
+        maxWidth: '280px',
       }}
     >
       <div style={{ fontWeight: 'bold', marginBottom: '8px', borderBottom: '1px solid #334433', paddingBottom: '4px' }}>
@@ -71,7 +73,7 @@ export const MixerPanel: React.FC<MixerPanelProps> = ({ engine = audioEngine }) 
           const label = CHANNEL_LABELS[ch];
           return (
             <div key={ch} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-              <label htmlFor={`slider-${ch}`} style={{ width: '65px', fontSize: '11px' }}>
+              <label htmlFor={`slider-${ch}`} style={{ width: '100px', fontSize: '11px' }}>
                 {label}
               </label>
               <input

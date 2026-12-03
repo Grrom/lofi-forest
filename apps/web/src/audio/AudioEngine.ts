@@ -10,7 +10,7 @@ import {
   type SynthHandle,
 } from './synths';
 
-export type MixerChannel = 'master' | 'music' | 'rain' | 'campfire' | 'ambience';
+export type MixerChannel = 'master' | 'music' | 'rain' | 'campfire' | 'ambience' | 'chatter';
 
 export interface BgmTrack {
   id: string;
@@ -35,7 +35,7 @@ export class AudioEngine {
   private unlockListeners = new Set<() => void>();
   private lastVolumes: VolumePrefs = { ...StorageManager.get().volumes };
 
-  // 5 mixer channels: master, music, rain, campfire, ambience
+  // 6 mixer channels: master, music, rain, campfire, ambience, chatter
   public channels!: Record<MixerChannel, GainNode>;
   // 4 zone mix ambient channels: forest, campfire, rain, pub
   public zoneGains!: Record<AmbientChannel, GainNode>;
@@ -104,6 +104,18 @@ export class AudioEngine {
 
   public resetForTest(mockCtx?: AudioContext): void {
     this.removeGestureListeners();
+    if (this.unsubStorage) {
+      this.unsubStorage();
+      this.unsubStorage = null;
+    }
+    if (this.unsubZone) {
+      this.unsubZone();
+      this.unsubZone = null;
+    }
+    if (this.unsubTeleport) {
+      this.unsubTeleport();
+      this.unsubTeleport = null;
+    }
     this._unlocked = false;
     this._started = false;
     this.chimeBuffer = null;
@@ -113,6 +125,7 @@ export class AudioEngine {
       this.initGraph(mockCtx);
     }
     this.attachGestureListeners();
+    this.subscribeEvents();
   }
 
   private initGraph(ctx: AudioContext): void {
@@ -122,7 +135,7 @@ export class AudioEngine {
     const masterGain = ctx.createGain();
     masterGain.connect(ctx.destination);
 
-    // 2. 4 mixer sub-channels -> master
+    // 2. 5 mixer sub-channels -> master
     const musicGain = ctx.createGain();
     musicGain.connect(masterGain);
 
@@ -135,12 +148,16 @@ export class AudioEngine {
     const ambienceMixerGain = ctx.createGain();
     ambienceMixerGain.connect(masterGain);
 
+    const chatterMixerGain = ctx.createGain();
+    chatterMixerGain.connect(masterGain);
+
     this.channels = {
       master: masterGain,
       music: musicGain,
       rain: rainMixerGain,
       campfire: campfireMixerGain,
       ambience: ambienceMixerGain,
+      chatter: chatterMixerGain,
     };
 
     // Initialize mixer gains from StorageManager
@@ -150,6 +167,7 @@ export class AudioEngine {
     rainMixerGain.gain.value = initialVols.rain;
     campfireMixerGain.gain.value = initialVols.campfire;
     ambienceMixerGain.gain.value = initialVols.ambience;
+    chatterMixerGain.gain.value = initialVols.chatter;
     this.lastVolumes = { ...initialVols };
 
     // 3. Zone ambient gain nodes
@@ -326,7 +344,7 @@ export class AudioEngine {
   }
 
   private applyVolumePrefs(volumes: VolumePrefs): void {
-    const keys: MixerChannel[] = ['master', 'music', 'rain', 'campfire', 'ambience'];
+    const keys: MixerChannel[] = ['master', 'music', 'rain', 'campfire', 'ambience', 'chatter'];
     for (const key of keys) {
       if (volumes[key] !== this.lastVolumes[key]) {
         this.setVolume(key, volumes[key]);

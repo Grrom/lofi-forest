@@ -3,6 +3,7 @@ import { AudioEngine } from './AudioEngine';
 import { gameEvents } from '../engine/events';
 import { AssetLoader } from '../engine/assets/AssetLoader';
 import { createMockAudioContext } from './mockAudioContext';
+import { StorageManager } from '../systems/StorageManager';
 
 describe('AudioEngine', () => {
   let engine: AudioEngine;
@@ -10,6 +11,8 @@ describe('AudioEngine', () => {
   let mockLoader: AssetLoader;
 
   beforeEach(() => {
+    localStorage.clear();
+    StorageManager.reset();
     mockCtx = createMockAudioContext(10);
     mockLoader = new AssetLoader();
     engine = new AudioEngine(mockCtx, mockLoader);
@@ -169,6 +172,30 @@ describe('AudioEngine', () => {
 
     expect(engine.channels.master.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
       0.45,
+      20.0 + 0.05
+    );
+  });
+
+  // Acceptance criterion:
+  // AudioEngine creates the channel and applies pref changes (test with mock context).
+  it('AudioEngine creates the chatter channel and applies pref changes (test with mock context)', () => {
+    expect(engine.channels.chatter).toBeDefined();
+    expect(engine.channels.chatter.gain.value).toBe(0.5);
+    expect(engine.channels.chatter.connect).toHaveBeenCalledWith(engine.channels.master);
+
+    mockCtx.currentTime = 15.0;
+    StorageManager.update({ volumes: { chatter: 0.25 } });
+
+    expect(engine.channels.chatter.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+      0.25,
+      15.0 + 0.05
+    );
+    expect(engine.channels.master.gain.linearRampToValueAtTime).not.toHaveBeenCalled();
+
+    mockCtx.currentTime = 20.0;
+    engine.setVolume('chatter', 0.8);
+    expect(engine.channels.chatter.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+      0.8,
       20.0 + 0.05
     );
   });
