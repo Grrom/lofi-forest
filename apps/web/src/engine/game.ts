@@ -7,6 +7,7 @@ import {
   parseTiledMap,
   renderTiledMap,
   type ParsedTiledMap,
+  type TiledMapJson,
   type TiledMapRenderer,
 } from './tiled';
 import { Atmosphere } from './atmosphere';
@@ -25,6 +26,8 @@ import { NetSync } from '../net/NetSync';
 import { generateStarterMap } from './starterMapData';
 import { SpectatorCycleController } from '../systems/spectator';
 import { audioEngine } from '../audio/AudioEngine';
+
+export const EMITTER_UPDATE_INTERVAL_MS = 100;
 
 export interface PomoEffectTargets {
   player?: {
@@ -285,6 +288,83 @@ export class GameEngine {
         entityLayer: this.layers?.entityLayer,
       });
     }
+
+    this.syncAudioEmitters();
+  }
+
+  public getListenerPosition(): { x: number; y: number } | null {
+    if (this.player) {
+      return { x: this.player.x, y: this.player.y };
+    }
+    if (this.isSpectator && this.camera?.target) {
+      return { x: this.camera.target.x, y: this.camera.target.y };
+    }
+    if (this.camera) {
+      const zoom = this.camera.zoom || 1;
+      return {
+        x: this.camera.x + this.camera.viewportW / (2 * zoom),
+        y: this.camera.y + this.camera.viewportH / (2 * zoom),
+      };
+    }
+    return null;
+  }
+
+  private syncAudioEmitters(): void {
+    void audioEngine.syncMapEmitters(this.parsedMap);
+    const pos = this.getListenerPosition();
+    if (pos) {
+      audioEngine.emitters.updateListener(pos.x, pos.y);
+    }
+    audioEngine.emitters.startTracking(
+      () => this.getListenerPosition(),
+      EMITTER_UPDATE_INTERVAL_MS
+    );
+  }
+
+  /**
+   * Loads or reloads a Tiled map, unregistering previous map emitters
+   * and registering the new map's campfires and emitter objects.
+   */
+  public loadMap(mapJson: TiledMapJson): ParsedTiledMap {
+    const parsed = parseTiledMap(mapJson);
+    this.parsedMap = parsed;
+
+    if (this.layers) {
+      this.layers.groundLayer.removeChildren();
+      this.layers.groundDecorLayer.removeChildren();
+      this.layers.entityLayer.removeChildren();
+      this.layers.canopyLayer.removeChildren();
+      this.layers.atmosphereLayer.removeChildren();
+
+      this.mapRenderer = renderTiledMap(parsed, this.layers, assetLoader);
+      this.atmosphere = new Atmosphere(this.layers.atmosphereLayer, parsed.campfires);
+      this.atmosphere.setBiome(this.currentBiome);
+
+      if (this.player?.container) {
+        this.layers.entityLayer.addChild(this.player.container);
+      }
+    }
+
+    this.fastTravelSystem?.setMap(parsed);
+
+    if (this.player) {
+      this.player.map = parsed;
+      this.player.collisionMap = {
+        width: parsed.width,
+        height: parsed.height,
+        tileWidth: parsed.tileWidth || TILE_SIZE,
+        tileHeight: parsed.tileHeight || TILE_SIZE,
+        collision: parsed.collision,
+      };
+    }
+
+    void audioEngine.syncMapEmitters(parsed);
+    const pos = this.getListenerPosition();
+    if (pos) {
+      audioEngine.emitters.updateListener(pos.x, pos.y);
+    }
+
+    return parsed;
   }
 
   public async init(canvasContainer?: HTMLElement): Promise<Application> {
@@ -583,6 +663,8 @@ export class GameEngine {
       clearInterval(this.updateIntervalId);
       this.updateIntervalId = null;
     }
+    audioEngine.emitters.stopTracking();
+    void audioEngine.syncMapEmitters(null);
     if (this.pendingTransport) {
       this.pendingTransport.disconnect();
       this.pendingTransport = undefined;

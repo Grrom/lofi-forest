@@ -2,7 +2,18 @@ import type { BiomeId } from '@lofi/shared';
 import { StorageManager, type VolumePrefs } from '../systems/StorageManager';
 import { gameEvents } from '../engine/events';
 import { assetLoader, type AssetLoader } from '../engine/assets/AssetLoader';
-import { zoneMix, type AmbientChannel } from './zoneMix';
+import { zoneMix } from './zoneMix';
+import {
+  DEFAULT_EMITTER_FALLOFF,
+  DEFAULT_EMITTER_MAX_PAN,
+  emitterGain,
+  emitterPan,
+  mapEmittersFromParsedMap,
+  variation,
+  type EmitterChannel,
+  type EmitterSpec,
+  type MapEmittersSource,
+} from './emitters';
 import {
   createBrownNoiseBuffer,
   synthesizeWindChime,
@@ -11,6 +22,282 @@ import {
 } from './synths';
 
 export type MixerChannel = 'master' | 'music' | 'rain' | 'campfire' | 'ambience' | 'chatter';
+export type BiomeAmbienceChannel = 'forest' | 'rain' | 'pub';
+export type { EmitterChannel, EmitterSpec, MapEmittersSource } from './emitters';
+
+export interface EmitterHandle {
+  id: string;
+  spec: EmitterSpec;
+  gainNode: GainNode | null;
+  pannerNode: StereoPannerNode | null;
+  source: AudioBufferSourceNode | null;
+}
+
+interface RegisteredEmitter extends EmitterHandle {
+  falloff: number;
+  volume: number;
+  maxPan: number;
+  seed: string | number;
+  disposed: boolean;
+}
+
+function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0;
+  return Math.max(0, Math.min(1, v));
+}
+
+function rampAudioParam(
+  param: AudioParam | undefined,
+  target: number,
+  now: number,
+  rampEnd: number
+): void {
+  if (!param) return;
+  if (param.cancelScheduledValues) {
+    param.cancelScheduledValues(now);
+  }
+  if (param.setValueAtTime) {
+    param.setValueAtTime(param.value, now);
+  }
+  if (param.linearRampToValueAtTime) {
+    param.linearRampToValueAtTime(target, rampEnd);
+  } else {
+    param.value = target;
+  }
+}
+
+/**
+ * Spatial audio emitter registry and distance/pan updater.
+ * Listener updates are driven by a timer (setInterval), not the Pixi ticker.
+ */
+export class EmitterManager {
+  private ctx: AudioContext | null = null;
+  private channels: Record<MixerChannel, GainNode> | null = null;
+  private loader: AssetLoader;
+  private entries = new Map<string, RegisteredEmitter>();
+  private lastListener: { x: number; y: number } | null = null;
+  private intervalId: ReturnType<typeof setInterval> | null = null;
+  private rampSec: number;
+
+  constructor(loader: AssetLoader, rampSec = 0.08) {
+    this.loader = loader;
+    this.rampSec = rampSec;
+  }
+
+  public setContext(
+    ctx: AudioContext | null,
+    channels: Record<MixerChannel, GainNode> | null
+  ): void {
+    this.ctx = ctx;
+    this.channels = channels;
+    if (ctx && channels) {
+      for (const entry of this.entries.values()) {
+        if (!entry.gainNode && !entry.disposed) {
+          void this.startEntry(entry);
+        }
+      }
+    }
+  }
+
+  public register(id: string, spec: EmitterSpec): Promise<void> {
+    if (this.entries.has(id)) {
+      this.unregister(id);
+    }
+
+    const falloff =
+      spec.falloff !== undefined && Number.isFinite(spec.falloff) && spec.falloff >= 0
+        ? spec.falloff
+        : DEFAULT_EMITTER_FALLOFF;
+    const volume = spec.volume !== undefined ? clamp01(spec.volume) : 1;
+    const maxPan =
+      spec.maxPan !== undefined && Number.isFinite(spec.maxPan)
+        ? clamp01(spec.maxPan)
+        : DEFAULT_EMITTER_MAX_PAN;
+    const seed = spec.seed ?? id;
+
+    const entry: RegisteredEmitter = {
+      id,
+      spec: { ...spec },
+      gainNode: null,
+      pannerNode: null,
+      source: null,
+      falloff,
+      volume,
+      maxPan,
+      seed,
+      disposed: false,
+    };
+
+    this.entries.set(id, entry);
+
+    if (this.ctx && this.channels) {
+      return this.startEntry(entry);
+    }
+    return Promise.resolve();
+  }
+
+  private async startEntry(entry: RegisteredEmitter): Promise<void> {
+    const ctx = this.ctx;
+    const channels = this.channels;
+    if (!ctx || !channels || entry.disposed) return;
+
+    const gainNode = ctx.createGain();
+    const pannerNode =
+      typeof ctx.createStereoPanner === 'function' ? ctx.createStereoPanner() : null;
+
+    let initGain = 0;
+    let initPan = 0;
+    if (this.lastListener) {
+      const dx = entry.spec.x - this.lastListener.x;
+      const dy = entry.spec.y - this.lastListener.y;
+      const dist = Math.hypot(dx, dy);
+      initGain = emitterGain(dist, entry.spec.radius, entry.falloff) * entry.volume;
+      initPan = emitterPan(dx, entry.spec.radius, entry.maxPan);
+    }
+
+    gainNode.gain.value = initGain;
+    const destChannel = channels[entry.spec.channel] ?? channels.ambience;
+
+    if (pannerNode) {
+      pannerNode.pan.value = initPan;
+      gainNode.connect(pannerNode);
+      pannerNode.connect(destChannel);
+    } else {
+      gainNode.connect(destChannel);
+    }
+
+    entry.gainNode = gainNode;
+    entry.pannerNode = pannerNode;
+
+    let buffer: AudioBuffer | null = null;
+    if (entry.spec.buffer !== undefined) {
+      buffer = entry.spec.buffer;
+    } else if (entry.spec.soundKey) {
+      try {
+        buffer = await this.loader.loadAudioBuffer(ctx, entry.spec.soundKey);
+      } catch {
+        buffer = null;
+      }
+    }
+
+    if (entry.disposed || this.ctx !== ctx || !buffer) {
+      return;
+    }
+
+    const v = variation(entry.seed, entry.spec.variationBounds);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    if (source.playbackRate) {
+      source.playbackRate.value = v.pitch;
+    }
+    const duration = buffer.duration || 0;
+    const startOffset = duration > 0 ? (v.offset * duration) % duration : 0;
+    source.connect(gainNode);
+    source.start(0, startOffset);
+    entry.source = source;
+  }
+
+  public unregister(id: string): boolean {
+    const entry = this.entries.get(id);
+    if (!entry) return false;
+    entry.disposed = true;
+    if (entry.source) {
+      try {
+        entry.source.stop();
+        entry.source.disconnect();
+      } catch {}
+      entry.source = null;
+    }
+    if (entry.gainNode) {
+      try {
+        entry.gainNode.disconnect();
+      } catch {}
+      entry.gainNode = null;
+    }
+    if (entry.pannerNode) {
+      try {
+        entry.pannerNode.disconnect();
+      } catch {}
+      entry.pannerNode = null;
+    }
+    this.entries.delete(id);
+    return true;
+  }
+
+  public clear(): void {
+    for (const id of Array.from(this.entries.keys())) {
+      this.unregister(id);
+    }
+  }
+
+  public updateListener(x: number, y: number): void {
+    this.lastListener = { x, y };
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    const rampEnd = now + this.rampSec;
+
+    for (const entry of this.entries.values()) {
+      const dx = entry.spec.x - x;
+      const dy = entry.spec.y - y;
+      const dist = Math.hypot(dx, dy);
+      const targetGain = emitterGain(dist, entry.spec.radius, entry.falloff) * entry.volume;
+      const targetPan = emitterPan(dx, entry.spec.radius, entry.maxPan);
+
+      if (entry.gainNode) {
+        rampAudioParam(entry.gainNode.gain, targetGain, now, rampEnd);
+      }
+      if (entry.pannerNode) {
+        rampAudioParam(entry.pannerNode.pan, targetPan, now, rampEnd);
+      }
+    }
+  }
+
+  public startTracking(
+    getListener: () => { x: number; y: number } | null | undefined,
+    intervalMs = 100
+  ): void {
+    this.stopTracking();
+    this.intervalId = setInterval(() => {
+      const pos = getListener();
+      if (pos) {
+        this.updateListener(pos.x, pos.y);
+      }
+    }, intervalMs);
+  }
+
+  public stopTracking(): void {
+    if (this.intervalId !== null) {
+      clearInterval(this.intervalId);
+      this.intervalId = null;
+    }
+  }
+
+  public has(id: string): boolean {
+    return this.entries.has(id);
+  }
+
+  public get(id: string): EmitterHandle | undefined {
+    return this.entries.get(id);
+  }
+
+  public ids(): string[] {
+    return Array.from(this.entries.keys());
+  }
+
+  public size(): number {
+    return this.entries.size;
+  }
+
+  public destroy(): void {
+    this.stopTracking();
+    this.clear();
+    this.lastListener = null;
+    this.ctx = null;
+    this.channels = null;
+  }
+}
 
 export interface BgmTrack {
   id: string;
@@ -37,12 +324,14 @@ export class AudioEngine {
 
   // 6 mixer channels: master, music, rain, campfire, ambience, chatter
   public channels!: Record<MixerChannel, GainNode>;
-  // 4 biome mix ambient channels: forest, campfire, rain, pub
-  public biomeGains!: Record<AmbientChannel, GainNode>;
+  // 3 global biome mix ambient channels: forest, rain, pub (campfire is spatial via EmitterManager)
+  public biomeGains!: Record<BiomeAmbienceChannel, GainNode>;
   public rainFilter!: BiquadFilterNode;
+  public readonly emitters: EmitterManager;
 
   // Active sources
-  private ambientSources = new Map<AmbientChannel, AudioBufferSourceNode>();
+  private ambientSources = new Map<BiomeAmbienceChannel, AudioBufferSourceNode>();
+  private mapEmitterIds = new Set<string>();
   private isRainNoise = false;
   private currentBiomeId: BiomeId = 'forest';
 
@@ -61,11 +350,13 @@ export class AudioEngine {
   private unsubStorage: (() => void) | null = null;
   private unsubBiome: (() => void) | null = null;
   private unsubTeleport: (() => void) | null = null;
+  private unsubMap: (() => void) | null = null;
   private gestureListenersAttached = false;
   private customAssetLoader: AssetLoader;
 
   constructor(providedCtx?: AudioContext, loader: AssetLoader = assetLoader) {
     this.customAssetLoader = loader;
+    this.emitters = new EmitterManager(loader);
 
     if (providedCtx) {
       this.initGraph(providedCtx);
@@ -108,14 +399,20 @@ export class AudioEngine {
       this.unsubStorage();
       this.unsubStorage = null;
     }
-    if (this.unsubZone) {
-      this.unsubZone();
-      this.unsubZone = null;
+    if (this.unsubBiome) {
+      this.unsubBiome();
+      this.unsubBiome = null;
     }
     if (this.unsubTeleport) {
       this.unsubTeleport();
       this.unsubTeleport = null;
     }
+    if (this.unsubMap) {
+      this.unsubMap();
+      this.unsubMap = null;
+    }
+    this.emitters.destroy();
+    this.mapEmitterIds.clear();
     this._unlocked = false;
     this._started = false;
     this.chimeBuffer = null;
@@ -170,15 +467,12 @@ export class AudioEngine {
     chatterMixerGain.gain.value = initialVols.chatter;
     this.lastVolumes = { ...initialVols };
 
-    // 3. Biome ambient gain nodes
+    // 3. Global biome ambient gain nodes (campfire uses spatial EmitterManager)
     const forestGain = ctx.createGain();
     forestGain.connect(ambienceMixerGain);
 
     const pubGain = ctx.createGain();
     pubGain.connect(ambienceMixerGain);
-
-    const campfireBiomeGain = ctx.createGain();
-    campfireBiomeGain.connect(campfireMixerGain);
 
     // Rain low-pass filter (900 Hz in pub, 20000 Hz otherwise)
     const rainFilter = ctx.createBiquadFilter();
@@ -193,7 +487,6 @@ export class AudioEngine {
 
     this.biomeGains = {
       forest: forestGain,
-      campfire: campfireBiomeGain,
       rain: rainBiomeGain,
       pub: pubGain,
     };
@@ -201,10 +494,11 @@ export class AudioEngine {
     // Apply initial biome mix
     const initMix = zoneMix(this.currentBiomeId);
     forestGain.gain.value = initMix.forest;
-    campfireBiomeGain.gain.value = initMix.campfire;
     rainBiomeGain.gain.value = initMix.rain;
     pubGain.gain.value = initMix.pub;
     rainFilter.frequency.value = initMix.rainFilterCutoff;
+
+    this.emitters.setContext(ctx, this.channels);
 
     // If context was passed in already running, start audio once
     if (ctx.state === 'running') {
@@ -320,6 +614,30 @@ export class AudioEngine {
     this.unsubTeleport = gameEvents.on('teleported', () => {
       this.playSfx('teleport');
     });
+
+    this.unsubMap = gameEvents.on('mapLoaded', ({ map }) => {
+      void this.syncMapEmitters(map);
+    });
+  }
+
+  /**
+   * Unregisters previous map emitters and registers campfires and emitter objects
+   * from the newly loaded map.
+   */
+  public syncMapEmitters(map: MapEmittersSource | null | undefined): Promise<void> {
+    for (const id of this.mapEmitterIds) {
+      this.emitters.unregister(id);
+    }
+    this.mapEmitterIds.clear();
+
+    if (!map) return Promise.resolve();
+
+    const pending: Promise<void>[] = [];
+    for (const { id, spec } of mapEmittersFromParsedMap(map)) {
+      this.mapEmitterIds.add(id);
+      pending.push(this.emitters.register(id, spec));
+    }
+    return Promise.all(pending).then(() => undefined);
   }
 
   public setVolume(channel: MixerChannel, value: number): void {
@@ -363,9 +681,8 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     const rampEnd = now + 1.5;
 
-    const targets: [AmbientChannel, number][] = [
+    const targets: [BiomeAmbienceChannel, number][] = [
       ['forest', mix.forest],
-      ['campfire', mix.campfire],
       ['rain', mix.rain],
       ['pub', mix.pub],
     ];
@@ -404,7 +721,8 @@ export class AudioEngine {
   }
 
   /**
-   * Ambience loops: rain, campfire, forest, pub.
+   * Global ambience loops: rain, forest, pub.
+   * Campfire ambience is handled spatially per emitter via EmitterManager.
    * Null buffer fallbacks:
    * - rain: brown noise
    * - others: stay silent
@@ -418,7 +736,7 @@ export class AudioEngine {
       manifest = await this.customAssetLoader.loadManifest().catch(() => null);
     }
 
-    const channels: AmbientChannel[] = ['rain', 'campfire', 'forest', 'pub'];
+    const channels: BiomeAmbienceChannel[] = ['rain', 'forest', 'pub'];
 
     for (const ch of channels) {
       if (this.ambientSources.has(ch)) continue;
@@ -707,7 +1025,10 @@ export class AudioEngine {
     if (this.unsubStorage) this.unsubStorage();
     if (this.unsubBiome) this.unsubBiome();
     if (this.unsubTeleport) this.unsubTeleport();
+    if (this.unsubMap) this.unsubMap();
     if (this.bgmTimer) clearTimeout(this.bgmTimer);
+    this.emitters.destroy();
+    this.mapEmitterIds.clear();
 
     for (const chime of this.activeChimes.values()) {
       chime.stop();

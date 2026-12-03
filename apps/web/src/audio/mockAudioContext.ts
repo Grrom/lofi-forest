@@ -8,17 +8,44 @@ export function createMockAudioContext(initialCurrentTime = 0) {
     disconnect: vi.fn(),
   };
 
-  const createGain = vi.fn(() => ({
-    gain: {
+  const createGain = vi.fn(() => {
+    const gainParam = {
       value: 1,
-      setValueAtTime: vi.fn(),
-      linearRampToValueAtTime: vi.fn(),
-      exponentialRampToValueAtTime: vi.fn(),
+      setValueAtTime: vi.fn((v: number) => {
+        gainParam.value = v;
+      }),
+      linearRampToValueAtTime: vi.fn((v: number) => {
+        gainParam.value = v;
+      }),
+      exponentialRampToValueAtTime: vi.fn((v: number) => {
+        gainParam.value = v;
+      }),
       cancelScheduledValues: vi.fn(),
-    },
-    connect: vi.fn(),
-    disconnect: vi.fn(),
-  }));
+    };
+    return {
+      gain: gainParam,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    };
+  });
+
+  const createStereoPanner = vi.fn(() => {
+    const panParam = {
+      value: 0,
+      setValueAtTime: vi.fn((v: number) => {
+        panParam.value = v;
+      }),
+      linearRampToValueAtTime: vi.fn((v: number) => {
+        panParam.value = v;
+      }),
+      cancelScheduledValues: vi.fn(),
+    };
+    return {
+      pan: panParam,
+      connect: vi.fn(),
+      disconnect: vi.fn(),
+    };
+  });
 
   const createBiquadFilter = vi.fn(() => ({
     type: 'lowpass',
@@ -35,6 +62,10 @@ export function createMockAudioContext(initialCurrentTime = 0) {
   const createBufferSource = vi.fn(() => ({
     buffer: null as any,
     loop: false,
+    playbackRate: {
+      value: 1,
+      setValueAtTime: vi.fn(),
+    },
     connect: vi.fn(),
     disconnect: vi.fn(),
     start: vi.fn(),
@@ -77,6 +108,7 @@ export function createMockAudioContext(initialCurrentTime = 0) {
       this.state = 'running';
     }),
     createGain,
+    createStereoPanner,
     createBiquadFilter,
     createBufferSource,
     createOscillator,

@@ -1,9 +1,11 @@
 import type { BiomeId, EmoteId, PlayerNetState, PomoBadge } from '@lofi/shared';
 import type { TransportStatus } from '../net/TransportAdapter';
+import type { MapEmittersSource } from '../audio/emitters';
 
 export interface GameEventPayloads {
   biomeChanged: { biome: BiomeId };
   teleported: { x: number; y: number };
+  mapLoaded: { map: MapEmittersSource };
   pomoPhaseChanged: { phase: PomoBadge; endsAtMs: number | null };
   localEmote: { emote: EmoteId };
   localInput: Record<string, never>;

@@ -1,6 +1,10 @@
 import { describe, it, expect, vi } from 'vitest';
-import { applyPomoPhaseEffects, GameEngine } from './game';
+import { Container } from 'pixi.js';
+import { applyPomoPhaseEffects, EMITTER_UPDATE_INTERVAL_MS, GameEngine } from './game';
 import { LocalPlayer } from '../entities/LocalPlayer';
+import { audioEngine } from '../audio/AudioEngine';
+import { createMockAudioContext } from '../audio/mockAudioContext';
+import { generateStarterMap } from './starterMapData';
 
 describe('applyPomoPhaseEffects', () => {
   it('focus -> break celebrates, pulses glow, and turns vignette off', () => {
@@ -136,5 +140,67 @@ describe('GameEngine setupSession', () => {
     expect(mockTransport.connect).toHaveBeenCalled();
 
     engine.destroy();
+  });
+
+  // Acceptance criterion:
+  // "Updates run from a timer, not the ticker (test via fake timers)."
+  // "Campfire objects from the parsed map (and emitter objects) register emitters... Emitters unregister when a map reloads."
+  it('updates spatial emitters via setInterval rather than tick(), and unregisters emitters on map reload', async () => {
+    vi.useFakeTimers();
+    const mockCtx = createMockAudioContext(0);
+    audioEngine.resetForTest(mockCtx);
+    const engine = new GameEngine();
+
+    try {
+      await engine.setupSession({
+        spectator: false,
+        biome: 'forest',
+        hideNames: false,
+        overlay: false,
+        focusMin: 50,
+        breakMin: 10,
+      });
+
+      // Starter map campfires are registered
+      expect(audioEngine.emitters.has('campfire_clearing')).toBe(true);
+      expect(audioEngine.emitters.has('campfire_pub_fireplace')).toBe(true);
+
+      const updateSpy = vi.spyOn(audioEngine.emitters, 'updateListener');
+      engine.worldContainer = new Container();
+
+      // Moving player and calling tick() (the Pixi ticker callback) does NOT update emitters
+      engine.player.x += 64;
+      engine.tick();
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      // Advancing the setInterval timer DOES update emitters
+      vi.advanceTimersByTime(EMITTER_UPDATE_INTERVAL_MS);
+      expect(updateSpy).toHaveBeenCalledTimes(1);
+      expect(updateSpy).toHaveBeenLastCalledWith(engine.player.x, engine.player.y);
+
+      // Reloading a map with a different emitter unregisters previous map emitters
+      const reloadedMap = generateStarterMap();
+      const objLayer = reloadedMap.layers.find((l) => l.name === 'objects')!;
+      objLayer.objects = objLayer.objects!.filter((o) => o.type !== 'campfire');
+      objLayer.objects.push({
+        id: 99,
+        name: 'cabin_fireplace',
+        type: 'emitter',
+        x: 320,
+        y: 320,
+        width: 32,
+        height: 32,
+        properties: [{ name: 'kind', type: 'string', value: 'crackle' }],
+      });
+
+      engine.loadMap(reloadedMap);
+      expect(audioEngine.emitters.has('campfire_clearing')).toBe(false);
+      expect(audioEngine.emitters.has('campfire_pub_fireplace')).toBe(false);
+      expect(audioEngine.emitters.has('cabin_fireplace')).toBe(true);
+    } finally {
+      engine.destroy();
+      audioEngine.resetForTest();
+      vi.useRealTimers();
+    }
   });
 });
