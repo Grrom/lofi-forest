@@ -6,12 +6,16 @@ import {
 } from './PomodoroController';
 import { StorageManager } from './StorageManager';
 import { AfkDetector } from './AfkDetector';
+import { ProgressStore, resetProgressStore } from './ProgressStore';
+import { POMODORO_COMPLETION_POINTS } from './progression';
 import { gameEvents } from '../engine/events';
 import type { PlayerAction } from '@lofi/shared';
 
 describe('PomodoroController', () => {
   beforeEach(() => {
+    localStorage.clear();
     StorageManager.reset();
+    resetProgressStore();
     pomodoroController.reset();
   });
 
@@ -331,5 +335,48 @@ describe('PomodoroController', () => {
 
     controller.destroy();
     vi.useRealTimers();
+  });
+
+  // Acceptance criterion:
+  // Completed Pomodoro awards steady points.
+  it('completed Pomodoro awards steady points', () => {
+    let currentTime = 0;
+    const store = new ProgressStore('pomo-progress-test');
+    const controller = new PomodoroController({
+      now: () => currentTime,
+      progressStore: store,
+      autoDriver: false,
+    });
+    controller.setPreset('25/5');
+
+    controller.start();
+    expect(store.get().bonusPoints).toBe(0);
+
+    // Skipping an incomplete focus session should not award points
+    controller.skip();
+    expect(store.get().bonusPoints).toBe(0);
+
+    // Reset and complete a full 25-minute focus phase naturally
+    controller.reset();
+    currentTime = 0;
+    controller.start();
+    currentTime = 25 * 60 * 1000;
+    const res1 = controller.tick();
+    expect(res1.to).toBe('break');
+    expect(store.get().bonusPoints).toBe(POMODORO_COMPLETION_POINTS);
+
+    // Completing a break alone does not award points
+    currentTime = 30 * 60 * 1000;
+    const res2 = controller.tick();
+    expect(res2.to).toBe('focus');
+    expect(store.get().bonusPoints).toBe(POMODORO_COMPLETION_POINTS);
+
+    // Completing a second focus phase awards another steady reward
+    currentTime = 55 * 60 * 1000;
+    const res3 = controller.tick();
+    expect(res3.to).toBe('break');
+    expect(store.get().bonusPoints).toBe(POMODORO_COMPLETION_POINTS * 2);
+
+    controller.destroy();
   });
 });

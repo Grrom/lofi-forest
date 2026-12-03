@@ -1,5 +1,6 @@
 import { AFK_MS, type PlayerAction } from '@lofi/shared';
 import { gameEvents, type GameEvents } from '../engine/events';
+import { ProgressStore, defaultProgressStore } from './ProgressStore';
 
 export type SuppressedFn = () => boolean;
 
@@ -11,6 +12,8 @@ export interface AfkDetectorOptions {
   onWake?: () => void;
   gameEvents?: GameEvents;
   checkIntervalMs?: number;
+  now?: () => number;
+  progressStore?: ProgressStore;
 }
 
 /**
@@ -30,14 +33,17 @@ export class AfkDetector {
   private onSleepCb?: () => void;
   private onWakeCb?: () => void;
   private events: GameEvents = gameEvents;
+  private now: () => number = () => Date.now();
+  private progressStore: ProgressStore = defaultProgressStore;
+  private lastPassiveAwardMs: number;
   private timerId: any = null;
+  private onVisibilityChange?: () => void;
   private unsubInput?: () => void;
 
   constructor(
     targetOrOptions?: { action: PlayerAction } | AfkDetectorOptions,
     isSuppressed?: SuppressedFn
   ) {
-    this.lastInputTime = Date.now();
     let checkInterval = 1000;
 
     if (targetOrOptions && 'action' in targetOrOptions) {
@@ -58,11 +64,24 @@ export class AfkDetector {
       if (opts.onWake !== undefined) this.onWakeCb = opts.onWake;
       if (opts.gameEvents !== undefined) this.events = opts.gameEvents;
       if (opts.checkIntervalMs !== undefined) checkInterval = opts.checkIntervalMs;
+      if (opts.now !== undefined) this.now = opts.now;
+      if (opts.progressStore !== undefined) this.progressStore = opts.progressStore;
     }
+
+    const startNow = this.now();
+    this.lastInputTime = startNow;
+    this.lastPassiveAwardMs = startNow;
 
     this.timerId = setInterval(() => {
       this.check();
     }, checkInterval);
+
+    if (typeof document !== 'undefined') {
+      this.onVisibilityChange = () => {
+        this.check();
+      };
+      document.addEventListener('visibilitychange', this.onVisibilityChange);
+    }
 
     this.unsubInput = this.events.on('localInput', () => {
       this.handleInput();
@@ -77,7 +96,13 @@ export class AfkDetector {
     this.isSuppressedFn = fn;
   }
 
-  public check(now: number = Date.now()): void {
+  public check(now: number = this.now()): void {
+    const deltaMs = now - this.lastPassiveAwardMs;
+    if (deltaMs > 0) {
+      this.lastPassiveAwardMs = now;
+      this.progressStore.awardPassive(deltaMs / 60_000);
+    }
+
     if (this.isSleeping) return;
     if (now - this.lastInputTime >= this.afkMs) {
       if (this.isSuppressed()) {
@@ -91,7 +116,7 @@ export class AfkDetector {
     if (this.isSleeping) {
       this.wakeUp();
     } else {
-      this.lastInputTime = Date.now();
+      this.lastInputTime = this.now();
     }
   }
 
@@ -110,7 +135,7 @@ export class AfkDetector {
     if (this.player) {
       this.player.action = 'idle';
     }
-    this.lastInputTime = Date.now();
+    this.lastInputTime = this.now();
     this.onWakeCb?.();
   }
 
@@ -118,6 +143,10 @@ export class AfkDetector {
     if (this.timerId) {
       clearInterval(this.timerId);
       this.timerId = null;
+    }
+    if (typeof document !== 'undefined' && this.onVisibilityChange) {
+      document.removeEventListener('visibilitychange', this.onVisibilityChange);
+      this.onVisibilityChange = undefined;
     }
     if (this.unsubInput) {
       this.unsubInput();

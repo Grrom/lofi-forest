@@ -1,11 +1,15 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { AfkDetector } from './AfkDetector';
+import { ProgressStore, resetProgressStore } from './ProgressStore';
+import { PASSIVE_POINTS_PER_MINUTE } from './progression';
 import { gameEvents } from '../engine/events';
 import type { PlayerAction } from '@lofi/shared';
 
 describe('AfkDetector', () => {
   beforeEach(() => {
     vi.useFakeTimers();
+    localStorage.clear();
+    resetProgressStore();
     gameEvents.removeAllListeners();
   });
 
@@ -97,5 +101,47 @@ describe('AfkDetector', () => {
     expect(detector.action).toBe('sleep');
 
     detector.destroy();
+  });
+
+  // Acceptance criterion:
+  // Passive minutes accrue from wall-clock deltas (fake timers), including after a simulated hidden-tab gap.
+  it('passive minutes accrue from wall-clock deltas (fake timers), including after a simulated hidden-tab gap', () => {
+    vi.setSystemTime(1_000_000);
+    const store = new ProgressStore('afk-passive-test');
+    const detector = new AfkDetector({
+      player: { action: 'idle' },
+      progressStore: store,
+    });
+
+    // Advance 2 minutes via fake timers
+    vi.advanceTimersByTime(2 * 60_000);
+    expect(store.get().passiveMinutes).toBeCloseTo(2);
+    expect(store.get().bonusPoints).toBe(2 * PASSIVE_POINTS_PER_MINUTE);
+
+    // Simulate a 10-minute hidden-tab gap where setInterval was paused/throttled:
+    // wall-clock time jumps 10 minutes without interval ticks, then visibilitychange fires
+    const origHiddenDesc = Object.getOwnPropertyDescriptor(document, 'hidden');
+    try {
+      Object.defineProperty(document, 'hidden', {
+        value: true,
+        configurable: true,
+      });
+      vi.setSystemTime(Date.now() + 10 * 60_000);
+      Object.defineProperty(document, 'hidden', {
+        value: false,
+        configurable: true,
+      });
+      document.dispatchEvent(new Event('visibilitychange'));
+
+      expect(store.get().passiveMinutes).toBeCloseTo(12);
+      expect(store.get().bonusPoints).toBe(12 * PASSIVE_POINTS_PER_MINUTE);
+    } finally {
+      if (origHiddenDesc) {
+        Object.defineProperty(document, 'hidden', origHiddenDesc);
+      } else {
+        delete (document as unknown as { hidden?: boolean }).hidden;
+      }
+      detector.destroy();
+    }
   });
 });
