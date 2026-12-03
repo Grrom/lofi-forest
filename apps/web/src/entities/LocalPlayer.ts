@@ -23,10 +23,14 @@ import {
   isTileSolid,
   moveWithCollision,
   PLAYER_COLLISION_RADIUS,
+  steerAround,
+  checkCollision,
+  STEER_LOOK_PX,
 } from '../systems/collision';
 import { findPath } from '../systems/pathfinding';
 import { FastTravelSystem, defaultFastTravelSystem } from '../systems/FastTravelSystem';
 import { spawnParticleBurst } from '../engine/particles';
+import { approach } from '../systems/motion';
 import { PlayerAvatar } from './PlayerAvatar';
 import { AfkDetector } from '../systems/AfkDetector';
 import { StorageManager } from '../systems/StorageManager';
@@ -49,6 +53,10 @@ export function getEmoteFromKey(code: string, key?: string): EmoteId | null {
 }
 
 const JUMP_BUFFER_MS = 150;
+export const ACCEL_RATE = 18;
+export const DECEL_RATE = 22;
+/** Slower than this is standing still. */
+const STOP_PX_S = 8;
 export const SEAT_RANGE_PX = TILE_SIZE * 1.25;
 /** A seated player's feet sit just inside the seat tile, in front of it for Y-sorting. */
 export const SEAT_FOOT_OFFSET_PX = TILE_SIZE - 6;
@@ -113,6 +121,8 @@ export class LocalPlayer {
   public teleportTransition: TeleportTransition | null = null;
   private inFlightTeleportPromise: Promise<void> | null = null;
 
+  /** Current velocity in px/s: it eases in and out rather than starting and stopping dead. */
+  public velocity = { x: 0, y: 0 };
   private keysPressed = new Set<string>();
   private activeSeat: ParsedSeat | null = null;
   private strollWaitUntilMs = 0;
@@ -149,6 +159,8 @@ export class LocalPlayer {
       tileWidth: map.tileWidth || TILE_SIZE,
       tileHeight: map.tileHeight || TILE_SIZE,
       collision: map.collision,
+      paintedCollision: map.paintedCollision,
+      boxes: map.boxes,
     };
 
     // Initial position
@@ -219,7 +231,7 @@ export class LocalPlayer {
     });
     this.avatar.worldUiLayer = this.layers.worldUiLayer;
     this.avatar.setStatus(pomodoroController.localBadge());
-    this.avatar.position.set(Math.round(this.x), Math.round(this.y));
+    this.avatar.position.set(this.x, this.y);
     (this.avatar as any).footY = this.y;
     this.avatar.zIndex = Math.round(this.y);
 
@@ -335,8 +347,10 @@ export class LocalPlayer {
     // Space jumps, and keeps jumping for as long as it's held (the browser stops repeating Space's keydown once
     // another key goes down, so the hold is checked every frame in update, not here)
     if (code === 'Space') {
+      // the keyboard's auto-repeat is the same press
+      const fresh = !this.keysPressed.has(code);
       this.keysPressed.add(code);
-      this.tryJump(now);
+      if (fresh) this.tryJump(now);
       gameEvents.emit('localInput', {});
       return;
     }
@@ -474,7 +488,15 @@ export class LocalPlayer {
     const path = findPath(
       { tileX: curTileX, tileY: curTileY },
       { tileX: targetTileX, tileY: targetTileY },
-      this.collisionMap
+      // a box may cover the middle of the tile we're partly standing in; we can still walk out of it
+      {
+        ...this.collisionMap,
+        // and a seat's own tile can be the goal: we stop against it, close enough to sit
+        isSolid: (x, y) =>
+          !(x === curTileX && y === curTileY) &&
+          !(x === targetTileX && y === targetTileY && this.isSeatTile(x, y)) &&
+          isTileSolid(this.collisionMap, x, y),
+      }
     );
 
     if (!path || path.length === 0) {
@@ -515,6 +537,10 @@ export class LocalPlayer {
     return sat;
   }
 
+  private isSeatTile(tileX: number, tileY: number): boolean {
+    return !!this.map.seats?.some((s) => s.tileX === tileX && s.tileY === tileY);
+  }
+
   public sitNearestSeat(targetSeat?: ParsedSeat | null): boolean {
     const seat = targetSeat || this.activeSeat || this.getNearestSeat(SEAT_RANGE_PX);
     if (!seat) return false;
@@ -523,6 +549,7 @@ export class LocalPlayer {
     this.x = seat.x + TILE_SIZE / 2;
     this.y = seat.y + SEAT_FOOT_OFFSET_PX;
     this.action = 'sit';
+    this.velocity = { x: 0, y: 0 };
     this.facing = 'down';
     this.currentPath = [];
     if (this.promptContainer) {
@@ -609,6 +636,7 @@ export class LocalPlayer {
 
     this.x = outX;
     this.y = outY;
+    this.velocity = { x: 0, y: 0 };
     this.currentPath = [];
     this.doorCooldownUntilMs = Date.now() + 1000;
     this.lastDoorId = targetDoor.doorId;
@@ -623,6 +651,7 @@ export class LocalPlayer {
    * or at the map's spawn point.
    */
   public placeAtMapEntry(targetDoorId?: string): void {
+    this.velocity = { x: 0, y: 0 };
     const tw = this.collisionMap.tileWidth || TILE_SIZE;
     const th = this.collisionMap.tileHeight || TILE_SIZE;
 
@@ -867,7 +896,7 @@ export class LocalPlayer {
     if (this.map.seats) {
       for (const s of this.map.seats) {
         const biome = this.getBiomeAt(s.x, s.y);
-        if (biome === this.biome && !isTileSolid(this.collisionMap, s.tileX, s.tileY)) {
+        if (biome === this.biome) {
           candidates.push({ tileX: s.tileX, tileY: s.tileY });
         }
       }
@@ -989,7 +1018,9 @@ export class LocalPlayer {
         if (this.promptContainer) {
           this.promptContainer.visible = false;
         }
+        this.velocity = { x: 0, y: 0 };
         this.syncVisuals(cappedDt);
+        this.camera?.follow(this.x, this.y, 0, 0, cappedDt);
         return;
       }
     }
@@ -1019,36 +1050,31 @@ export class LocalPlayer {
 
       const running = this.keysPressed.has('ShiftLeft') || this.keysPressed.has('ShiftRight');
       const speed = running ? PLAYER_RUN_SPEED_PX_S : PLAYER_SPEED_PX_S;
-      const len = Math.hypot(inputX, inputY);
-      const moveX = (inputX / len) * speed * cappedDt;
-      const moveY = (inputY / len) * speed * cappedDt;
-
-      const nextPos = moveWithCollision(
-        { x: this.x, y: this.y },
-        moveX,
-        moveY,
-        this.collisionMap,
-        PLAYER_COLLISION_RADIUS
-      );
-
-      this.x = nextPos.x;
-      this.y = nextPos.y;
+      const heading = steerAround(this, inputX, inputY, this.collisionMap, PLAYER_COLLISION_RADIUS);
+      this.glide(heading.x * speed, heading.y * speed, ACCEL_RATE, cappedDt);
 
       // Update facing (8 directions)
-      this.facing = facingFromVector(inputX, inputY, this.facing);
+      this.facing = facingFromVector(heading.x, heading.y, this.facing);
       this.action = running ? 'run' : 'walk';
+    } else if (this.currentPath.length === 0 && Math.hypot(this.velocity.x, this.velocity.y) > STOP_PX_S) {
+      // Coasting to a stop
+      this.glide(0, 0, DECEL_RATE, cappedDt);
+      if (this.action === 'run' || this.action === 'jump' || this.action === 'runjump') this.action = 'walk';
     } else if (this.currentPath.length > 0) {
       // Follow pathfinding waypoints
       const nextWp = this.currentPath[0];
       const dx = nextWp.x - this.x;
       const dy = nextWp.y - this.y;
       const dist = Math.hypot(dx, dy);
-      const step = PLAYER_SPEED_PX_S * cappedDt;
+      const pace = approach(Math.hypot(this.velocity.x, this.velocity.y), PLAYER_SPEED_PX_S, ACCEL_RATE, cappedDt);
+      const step = pace.moved;
 
       if (dist <= step || dist < 1.0) {
         this.x = nextWp.x;
         this.y = nextWp.y;
         this.currentPath.shift();
+        this.velocity =
+          this.currentPath.length === 0 ? { x: 0, y: 0 } : { x: (dx / (dist || 1)) * pace.velocity, y: (dy / (dist || 1)) * pace.velocity };
 
         if (this.currentPath.length === 0) {
           this.action = 'idle';
@@ -1061,8 +1087,20 @@ export class LocalPlayer {
       } else {
         const nx = dx / dist;
         const ny = dy / dist;
-        const moveX = nx * step;
-        const moveY = ny * step;
+        // no going round the thing we're walking up to
+        const goal = this.currentPath[this.currentPath.length - 1]!;
+        const heading = checkCollision(goal.x, goal.y, PLAYER_COLLISION_RADIUS, this.collisionMap)
+          ? { x: nx, y: ny }
+          : steerAround(
+              this,
+              nx,
+              ny,
+              this.collisionMap,
+              PLAYER_COLLISION_RADIUS,
+              Math.min(STEER_LOOK_PX, dist)
+            );
+        const moveX = heading.x * step;
+        const moveY = heading.y * step;
 
         const prevX = this.x;
         const prevY = this.y;
@@ -1078,13 +1116,15 @@ export class LocalPlayer {
         const actualMoved = Math.hypot(nextPos.x - prevX, nextPos.y - prevY);
         this.x = nextPos.x;
         this.y = nextPos.y;
+        this.velocity = { x: heading.x * pace.velocity, y: heading.y * pace.velocity };
 
-        this.facing = facingFromVector(nx, ny, this.facing);
+        this.facing = facingFromVector(heading.x, heading.y, this.facing);
         this.action = 'walk';
 
         // Stop when blocked
         if (step > 0.1 && actualMoved < 0.01) {
           this.currentPath = [];
+          this.velocity = { x: 0, y: 0 };
           this.action = 'idle';
           if (this.isAutoStroll) {
             this.strollWaitUntilMs = Date.now() + 2000;
@@ -1093,6 +1133,7 @@ export class LocalPlayer {
       }
     } else {
       // Idle
+      this.velocity = { x: 0, y: 0 };
       if (this.action === 'walk' || this.action === 'run' || this.action === 'jump' || this.action === 'runjump') {
         this.action = 'idle';
       }
@@ -1102,8 +1143,13 @@ export class LocalPlayer {
       }
     }
 
-    // Space still held when a jump lands: jump again, whatever other keys have gone down since
-    if ((this.keysPressed.has('Space') || Date.now() < this.jumpBufferedUntilMs) && !isInputFocused()) {
+    // Space still held when a jump lands: jump again, whatever other keys have gone down since. Only once landed:
+    // asking while airborne would count as a fresh press and keep the buffer alive
+    if (
+      Date.now() >= this.jumpUntilMs &&
+      (this.keysPressed.has('Space') || Date.now() < this.jumpBufferedUntilMs) &&
+      !isInputFocused()
+    ) {
       this.tryJump(Date.now());
     }
 
@@ -1153,12 +1199,26 @@ export class LocalPlayer {
 
     // Sync Pixi visuals and camera
     this.syncVisuals(cappedDt);
-    this.camera?.lookAt(this.x, this.y);
+    this.camera?.follow(this.x, this.y, this.velocity.x, this.velocity.y, cappedDt);
+  }
+
+  /** Move with the velocity easing towards (vx, vy). A wall takes the speed out of whichever axis hit it. */
+  private glide(vx: number, vy: number, rate: number, dt: number): void {
+    const x = approach(this.velocity.x, vx, rate, dt);
+    const y = approach(this.velocity.y, vy, rate, dt);
+    const next = moveWithCollision(this, x.moved, y.moved, this.collisionMap, PLAYER_COLLISION_RADIUS);
+    const hit = (got: number, wanted: number) => Math.abs(got - wanted) > 0.01;
+    this.velocity = {
+      x: hit(next.x - this.x, x.moved) ? 0 : x.velocity,
+      y: hit(next.y - this.y, y.moved) ? 0 : y.velocity,
+    };
+    this.x = next.x;
+    this.y = next.y;
   }
 
   private syncVisuals(dt: number = 0.016): void {
     if (this.avatar) {
-      this.avatar.position.set(Math.round(this.x), Math.round(this.y));
+      this.avatar.position.set(this.x, this.y);
       (this.avatar as any).footY = this.y;
       this.avatar.zIndex = Math.round(this.y);
       this.avatar.setFacing(this.facing);

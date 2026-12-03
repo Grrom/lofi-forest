@@ -1,6 +1,10 @@
-import { TILE_SIZE } from '@lofi/shared';
+import { TILE_SIZE, type CollisionBounds } from '@lofi/shared';
 
 export const PLAYER_COLLISION_RADIUS = 10;
+/** How far ahead a walker notices something in the way. */
+export const STEER_LOOK_PX = 12;
+/** The furthest a walker will sidestep to get past it. Anything wider is a wall, and is simply walked into. */
+export const STEER_REACH_PX = 24;
 
 export interface CollisionMap {
   width: number;
@@ -8,6 +12,10 @@ export interface CollisionMap {
   tileWidth: number;
   tileHeight: number;
   collision: number[] | Uint8Array;
+  /** The tiles that are walls to a moving body, when `collision` also marks tiles that `boxes` only partly cover. */
+  paintedCollision?: number[] | Uint8Array;
+  /** Solid rectangles in map pixels, collided with exactly. */
+  boxes?: CollisionBounds[];
 }
 
 /**
@@ -41,6 +49,27 @@ export function circleAABBOverlap(
   const dx = cx - closestX;
   const dy = cy - closestY;
   return dx * dx + dy * dy < radius * radius;
+}
+
+/**
+ * Checks if a circle overlaps a collision area: its outline when it has one, else the box itself.
+ */
+export function circleAreaOverlap(cx: number, cy: number, radius: number, area: CollisionBounds): boolean {
+  if (!circleAABBOverlap(cx, cy, radius, area.x, area.y, area.x + area.w, area.y + area.h)) return false;
+  const points = area.points;
+  if (!points) return true;
+
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const [ax, ay] = points[i]!;
+    const [bx, by] = points[j]!;
+    if (ay > cy !== by > cy && cx < ((bx - ax) * (cy - ay)) / (by - ay) + ax) inside = !inside;
+    // how close the circle's centre comes to this edge
+    const ex = bx - ax, ey = by - ay;
+    const t = Math.max(0, Math.min(1, ((cx - ax) * ex + (cy - ay) * ey) / (ex * ex + ey * ey || 1)));
+    if (Math.hypot(cx - ax - ex * t, cy - ay - ey * t) < radius) return true;
+  }
+  return inside;
 }
 
 /**
@@ -78,7 +107,7 @@ export function checkCollision(
 
   for (let ty = minTileY; ty <= maxTileY; ty++) {
     for (let tx = minTileX; tx <= maxTileX; tx++) {
-      if (isTileSolid(map, tx, ty)) {
+      if ((map.paintedCollision ?? map.collision)[ty * map.width + tx]! > 0) {
         const minX = tx * map.tileWidth;
         const minY = ty * map.tileHeight;
         const maxX = minX + map.tileWidth;
@@ -90,7 +119,7 @@ export function checkCollision(
     }
   }
 
-  return false;
+  return (map.boxes ?? []).some((b) => circleAreaOverlap(x, y, radius, b));
 }
 
 /**
@@ -108,6 +137,14 @@ export function moveWithCollision(
 ): { x: number; y: number } {
   let currX = pos.x;
   let currY = pos.y;
+
+  // A box edited on top of a body doesn't trap it: boxes it already overlaps are ignored until it has left them
+  if (map.boxes) {
+    const boxes = map.boxes.filter(
+      (b) => !circleAreaOverlap(pos.x, pos.y, radius, b)
+    );
+    map = { ...map, boxes };
+  }
 
   // 1. Move along X axis
   if (dx !== 0) {
@@ -150,4 +187,43 @@ export function moveWithCollision(
   }
 
   return { x: currX, y: currY };
+}
+
+/**
+ * The direction to walk when heading (dx, dy), turned 45 degrees to one side if something small is just ahead and a
+ * short sidestep would clear it. The nearer side wins. Returns a unit vector.
+ */
+export function steerAround(
+  pos: { x: number; y: number },
+  dx: number,
+  dy: number,
+  map: CollisionMap,
+  radius = PLAYER_COLLISION_RADIUS,
+  look = STEER_LOOK_PX
+): { x: number; y: number } {
+  const len = Math.hypot(dx, dy);
+  if (len === 0) return { x: 0, y: 0 };
+  const fx = dx / len, fy = dy / len;
+  const free = (x: number, y: number) => !checkCollision(x, y, radius, map);
+  const clearAhead = (x: number, y: number) => {
+    for (let d = 2; d < look; d += 2) if (!free(x + fx * d, y + fy * d)) return false;
+    return free(x + fx * look, y + fy * look);
+  };
+  if (clearAhead(pos.x, pos.y)) return { x: fx, y: fy };
+
+  const open = [-1, 1];
+  for (let offset = 2; offset <= STEER_REACH_PX; offset += 2) {
+    for (const side of [...open]) {
+      const px = -fy * side, py = fx * side;
+      const x = pos.x + px * offset, y = pos.y + py * offset;
+      // a side that is itself blocked is no way round
+      if (!free(x, y)) open.splice(open.indexOf(side), 1);
+      else if (clearAhead(x, y)) {
+        const turned = { x: (fx + px) * Math.SQRT1_2, y: (fy + py) * Math.SQRT1_2 };
+        // pressed right against it, there may be no room to go forward yet: step sideways first
+        return free(pos.x + turned.x * 2, pos.y + turned.y * 2) ? turned : { x: px, y: py };
+      }
+    }
+  }
+  return { x: fx, y: fy };
 }

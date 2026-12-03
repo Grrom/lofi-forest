@@ -18,6 +18,8 @@ import {
   showEmote,
   type EmoteBubble,
 } from './EmoteBubble';
+import { BodySpring } from './BodySpring';
+import { prefersReducedMotion } from '../systems/motion';
 
 export { showEmote, type EmoteBubble } from './EmoteBubble';
 
@@ -101,6 +103,9 @@ export class PlayerAvatar extends Container {
   public readonly particlesContainer: Container;
 
   private previousAction: PlayerAction = 'idle';
+  private body = new BodySpring();
+  private bodyShape = { scaleX: 1, scaleY: 1, rotation: 0 };
+  private still = prefersReducedMotion();
   private actionStartTime = Date.now();
   private runJumpVariant = -1;
   /** The status icon's animation, when the generated art draws it. */
@@ -361,6 +366,7 @@ export class PlayerAvatar extends Container {
         : assetLoader.getEmoteTextureSync('heart');
       const sprite = new Sprite(tex);
       sprite.anchor.set(0.5, 0.5);
+      sprite.blendMode = 'add';
       // drawn at native size: scaled pixels would not match the rest of the world
       const x = Math.round((Math.random() - 0.5) * 16);
       sprite.position.set(x, this.particleOriginY);
@@ -410,11 +416,13 @@ export class PlayerAvatar extends Container {
       this.action === 'celebrate' ? now - this.celebrateStartTime : isJump(this.action) ? now - this.actionStartTime : now;
     const anim: AnimationSample = ProceduralAnimator.sample(this.action, tMs);
 
+    if (!this.still) this.bodyShape = this.body.update(dt, this.x, this.y, this.action);
+
     const facingSign = mirrorOf(this.facing) ? -1 : 1;
-    const sx = facingSign * anim.scaleX;
-    const sy = anim.scaleY;
+    const sx = facingSign * anim.scaleX * this.bodyShape.scaleX;
+    const sy = anim.scaleY * this.bodyShape.scaleY;
     const oy = anim.offsetY;
-    const rot = anim.rotation;
+    const rot = anim.rotation + this.bodyShape.rotation;
 
     if (this.isRigged) {
       this.updateRiggedLayers(now, facingSign, anim);
@@ -453,8 +461,9 @@ export class PlayerAvatar extends Container {
     const oy = this.action === 'celebrate' || isJump(this.action) ? anim.offsetY : 0;
 
     this.baseSprite.position.set(0, oy);
-    this.baseSprite.scale.set(facingSign, 1);
-    this.baseSprite.rotation = 0;
+    // anchored at the feet, so it squashes into the ground and leans from it
+    this.baseSprite.scale.set(facingSign * this.bodyShape.scaleX, this.bodyShape.scaleY);
+    this.baseSprite.rotation = this.bodyShape.rotation;
 
     this.headAnchor.x = this.rigCrown.x * facingSign;
     this.headAnchor.y = this.rigCrown.y + BUBBLE_ANCHOR_DROP - (this.outfit.hatId && this.outfit.hatId !== 'none' ? HAT_CLEARANCE : 0);
@@ -502,7 +511,7 @@ export class PlayerAvatar extends Container {
       }
       p.x += p.vx * dt;
       p.y += p.vy * dt;
-      p.sprite.position.set(Math.round(p.x), Math.round(p.y));
+      p.sprite.position.set(p.x, p.y);
       p.sprite.alpha = Math.max(0, p.alpha * (1 - p.life / p.maxLife));
     }
   }

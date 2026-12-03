@@ -248,8 +248,8 @@ export class Atmosphere {
 
     const viewW = camera.viewportW / camera.zoom;
     const viewH = camera.viewportH / camera.zoom;
-    const camX = camera.roundedX;
-    const camY = camera.roundedY;
+    const camX = camera.snappedX;
+    const camY = camera.snappedY;
 
     // 2. Update Vignette fade over 800 ms
     this.vignetteAlpha = this.getVignetteAlpha(nowMs);

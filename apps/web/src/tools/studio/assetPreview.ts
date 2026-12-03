@@ -1,4 +1,5 @@
 import { cottage } from '../../engine/art/house';
+import { boulder } from '../../engine/art/boulders';
 import {
   behaviorOf,
   ASSET_CATEGORIES,
@@ -83,6 +84,9 @@ const PROCEDURAL_PIX_FACTORIES: Record<string, () => Pix> = {
   'proc:dirt_path': () => tilesArt.dirt(0),
   'proc:sand_path': () => tilesArt.sand(0),
   'proc:stepping_stone': () => tilesArt.steppingStone(0),
+  'proc:boulder_small': () => boulder('small'),
+  'proc:boulder_medium': () => boulder('medium'),
+  'proc:boulder_large': () => boulder('large'),
   'proc:cottage': () => cottage(),
   'proc:water_0': () => tilesArt.water(0, 0),
   'proc:water_1': () => tilesArt.water(0, 4),

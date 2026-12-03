@@ -1,11 +1,12 @@
 import { cottage } from '../../engine/art/house';
+import { boulder } from '../../engine/art/boulders';
 import type { PixelsVisual } from '@lofi/shared';
 import {
   ART_PALETTE,
   ASSET_CATEGORIES,
   validateAssetDef,
   type AssetCategory,
-  type AssetDef,
+  type AssetDef, type CollisionPoint,
   type EmitterKind,
   type ValidationResult,
 } from '@lofi/shared';
@@ -18,7 +19,29 @@ import { applyPixelEdit } from '../spriteStudio/spriteSheetModel';
 export const STUDIO_SAVE_ENDPOINT = '/__studio/save';
 export const STUDIO_DELETE_ENDPOINT = '/__studio/delete';
 
+/** The collision box and sort row, as typed. */
+export type ShapeFields = Pick<
+  AssetFormState,
+  'baseY' | 'hasCollision' | 'collisionX' | 'collisionY' | 'collisionW' | 'collisionH' | 'collisionPoints'
+>;
+
+/** A look with nothing set yet. An empty `baseY` sorts on the bottom of the picture. */
+export const BLANK_SHAPE: ShapeFields = {
+  baseY: '',
+  hasCollision: false,
+  collisionX: '0',
+  collisionY: '0',
+  collisionW: '32',
+  collisionH: '32',
+};
+
+/** The look a picture belongs to, for assets whose looks each have their own collision box. */
+export function lookOfPicture(name: string | undefined): string | null {
+  return /^tree:([a-z]+):\d+:trunk$/.exec(name ?? '')?.[1] ?? null;
+}
+
 export interface AssetFormState {
+  variants?: Record<string, ShapeFields>;
   schemaVersion: number;
   id: string;
   name: string;
@@ -40,6 +63,8 @@ export interface AssetFormState {
   collisionY: string;
   collisionW: string;
   collisionH: string;
+  /** A free-form outline; absent while the area is a box. */
+  collisionPoints?: CollisionPoint[];
   sittable: boolean;
   toggleable: boolean;
   hasEmitter: boolean;
@@ -178,11 +203,30 @@ export function defToForm(def: AssetDef): AssetFormState {
     sizeH: String(def.size.h),
     baseY: String(def.baseY),
     gid: def.gid !== undefined ? String(def.gid) : '',
+    ...(def.variants
+      ? {
+          variants: Object.fromEntries(
+            Object.entries(def.variants).map(([look, v]) => [
+              look,
+              {
+                baseY: v.baseY !== undefined ? String(v.baseY) : '',
+                hasCollision: v.collision !== undefined,
+                collisionX: String(v.collision?.x ?? 0),
+                collisionY: String(v.collision?.y ?? 0),
+                collisionW: String(v.collision?.w ?? 32),
+                collisionH: String(v.collision?.h ?? 32),
+                collisionPoints: v.collision?.points,
+              },
+            ])
+          ),
+        }
+      : {}),
     hasCollision: def.collision !== undefined,
     collisionX: def.collision ? String(def.collision.x) : '0',
     collisionY: def.collision ? String(def.collision.y) : '0',
     collisionW: def.collision ? String(def.collision.w) : String(def.size.w),
     collisionH: def.collision ? String(def.collision.h) : String(def.size.h),
+    collisionPoints: def.collision?.points,
     sittable: Boolean(def.interaction?.sittable),
     toggleable: Boolean(def.interaction?.toggleable),
     hasEmitter: def.emitter !== undefined,
@@ -237,6 +281,28 @@ export function formToDef(form: AssetFormState): AssetDef {
           frameH: parseRequiredNum(form.pngFrameH) as number,
         };
 
+  const variants = form.variants
+    ? Object.fromEntries(
+        Object.entries(form.variants).map(([look, v]) => [
+          look,
+          {
+            ...(v.baseY.trim() !== '' ? { baseY: Number(v.baseY) } : {}),
+            ...(v.hasCollision
+              ? {
+                  collision: {
+                    x: parseRequiredNum(v.collisionX) as number,
+                    y: parseRequiredNum(v.collisionY) as number,
+                    w: parseRequiredNum(v.collisionW) as number,
+                    h: parseRequiredNum(v.collisionH) as number,
+                    ...(v.collisionPoints ? { points: v.collisionPoints } : {}),
+                  },
+                }
+              : {}),
+          },
+        ])
+      )
+    : undefined;
+
   const hasInteraction = form.sittable || form.toggleable;
   const interaction = hasInteraction
     ? {
@@ -251,6 +317,7 @@ export function formToDef(form: AssetFormState): AssetDef {
         y: parseRequiredNum(form.collisionY) as number,
         w: parseRequiredNum(form.collisionW) as number,
         h: parseRequiredNum(form.collisionH) as number,
+        ...(form.collisionPoints ? { points: form.collisionPoints } : {}),
       }
     : undefined;
 
@@ -282,6 +349,7 @@ export function formToDef(form: AssetFormState): AssetDef {
     },
     ...(gid !== undefined ? { gid } : {}),
     ...(collision !== undefined ? { collision } : {}),
+    ...(variants !== undefined ? { variants } : {}),
     ...(interaction !== undefined ? { interaction } : {}),
     ...(emitter !== undefined ? { emitter } : {}),
     ...(biomeUnlockId !== '' ? { biomeUnlockId } : {}),
@@ -580,6 +648,9 @@ const PROCEDURAL_PIX_MAP: Readonly<Record<string, () => Pix>> = {
   'proc:dirt_path': () => tilesArt.dirt(0),
   'proc:sand_path': () => tilesArt.sand(0),
   'proc:stepping_stone': () => tilesArt.steppingStone(0),
+  'proc:boulder_small': () => boulder('small'),
+  'proc:boulder_medium': () => boulder('medium'),
+  'proc:boulder_large': () => boulder('large'),
   'proc:cottage': () => cottage(),
   'proc:water_0': () => tilesArt.water(0, 0),
   'proc:water_1': () => tilesArt.water(0, 4),

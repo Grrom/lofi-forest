@@ -72,7 +72,7 @@ export class RemotePlayer extends PlayerAvatar {
     if (pos) {
       this.x = pos.x;
       this.y = pos.y;
-      this.position.set(Math.round(pos.x), Math.round(pos.y));
+      this.position.set(pos.x, pos.y);
       (this as any).footY = pos.y;
       this.zIndex = Math.round(pos.y);
     }

@@ -1,3 +1,4 @@
+import type { CollisionBounds } from '@lofi/shared';
 import { stepPixelSprites, type PixelSprite } from './art/pixelTextures';
 import { behaviorOf, type AssetDef, type PixelsVisual } from '@lofi/shared';
 import { hash3 } from './art/pix';
@@ -26,6 +27,7 @@ import {
 import { getTreeTextures, type TreeTextureSet } from './trees/treeTextures';
 import { WorldArt, type TileLayerName } from './worldArt';
 import { drawContactShadow } from './shadow';
+import { applyAssetCollision, trunkSize } from '../systems/assetCollision';
 
 // -------------------------------------------------------------
 // Pure parse types and step (No Pixi dependencies)
@@ -205,6 +207,9 @@ export interface ParsedTiledMap {
   entities: number[];
   canopy: number[];
   collision: number[]; // 0 = non-solid, >0 = solid
+  paintedCollision?: number[];
+  /** Solid rectangles from assets, in map pixels. */
+  boxes?: CollisionBounds[];
   // Objects
   spawn: ParsedSpawn;
   seats: ParsedSeat[];
@@ -709,25 +714,33 @@ export interface TiledMapRenderer {
   update(nowMs?: number): void;
 }
 
-/** Contact shadows by tile: radii, and the centre's height within the tile. */
-const SHADOWS: Partial<Record<number, { rx: number; ry: number; y: number }>> = {
+type ShadowSpec = { rx: number; ry: number; y: number; dx?: number };
+
+/** Contact shadows by tile: radii, the centre's height within the tile, and how far right of the tile's middle. */
+const SHADOWS: Partial<Record<number, ShadowSpec>> = {
   [GID.TREE_TRUNK]: { rx: 18, ry: 6, y: 25 },
   [GID.LOG_SEAT]: { rx: 14, ry: 5, y: 26 },
   [GID.STOOL]: { rx: 12, ry: 4, y: 28 },
   [GID.BENCH]: { rx: 15, ry: 4, y: 28 },
   [GID.CAMPFIRE]: { rx: 17, ry: 8, y: 24 },
+  [GID.BOULDER_SMALL]: { rx: 12, ry: 4, y: 29 },
+  [GID.BOULDER_MEDIUM]: { rx: 17, ry: 5, y: 29 },
+  [GID.BOULDER_LARGE]: { rx: 33, ry: 8, y: 28, dx: 16 },
 };
 
-const SHADOWS_BY_ASSET_ID: Partial<Record<string, { rx: number; ry: number; y: number }>> = {
+const SHADOWS_BY_ASSET_ID: Partial<Record<string, ShadowSpec>> = {
   tree_trunk: { rx: 18, ry: 6, y: 25 },
   log_seat: { rx: 14, ry: 5, y: 26 },
   stool: { rx: 12, ry: 4, y: 28 },
   bench: { rx: 15, ry: 4, y: 28 },
   campfire: { rx: 17, ry: 8, y: 24 },
+  boulder_small: { rx: 12, ry: 4, y: 29 },
+  boulder_medium: { rx: 17, ry: 5, y: 29 },
+  boulder_large: { rx: 33, ry: 8, y: 28, dx: 16 },
 };
 
 /** Each kind of tree shades as wide a patch of ground as its crown suggests. */
-const TREE_SHADOWS: Record<TreeVariant, { rx: number; ry: number; y: number }> = {
+const TREE_SHADOWS: Record<TreeVariant, ShadowSpec> = {
   oak: { rx: 38, ry: 11, y: 24 },
   pine: { rx: 25, ry: 8, y: 24 },
   willow: { rx: 36, ry: 11, y: 24 },
@@ -751,6 +764,7 @@ export function renderTiledMap(
   const reducedMotion = prefersReducedMotion();
   // detail that sits on the ground (shorelines, path fringes, tufts) goes in the decor layer, above the ground tiles
   const worldArt = new WorldArt(map, layers.groundDecorLayer, reducedMotion);
+  applyAssetCollision(map, (gid) => loader.getAssetDefByGid(gid));
   const trees: TreeInstance[] = [];
   const treeAt = new Map<string, TreeInstance>();
 
@@ -763,8 +777,12 @@ export function renderTiledMap(
     const textures = getTreeTextures(look.variant, look.shape);
     const trunk = new Sprite(textures.trunk);
     trunk.anchor.set(0.5, 1);
-    const footY = (y + 1) * map.tileHeight;
-    trunk.position.set(x * map.tileWidth + map.tileWidth / 2, footY);
+    const ground = (y + 1) * map.tileHeight;
+    trunk.position.set(x * map.tileWidth + map.tileWidth / 2, ground);
+    const def = loader.getAssetDefByGid(map.entities[y * map.width + x]!);
+    const baseY = def?.variants?.[look.variant]?.baseY;
+    const height = def && trunkSize(def, look)?.h;
+    const footY = baseY !== undefined && height ? ground - height + baseY : ground;
     (trunk as any).footY = footY;
     trunk.zIndex = Math.round(footY);
     targetContainer.addChild(trunk);
@@ -950,7 +968,7 @@ export function renderTiledMap(
     const tree = treeAt.get(`${i % map.width},${Math.floor(i / map.width)}`);
     const spec = tree ? TREE_SHADOWS[tree.look.variant] : def ? SHADOWS_BY_ASSET_ID[def.id] : SHADOWS[gid];
     if (!spec) return;
-    const x = (i % map.width) * map.tileWidth + map.tileWidth / 2;
+    const x = (i % map.width) * map.tileWidth + map.tileWidth / 2 + (spec.dx ?? 0);
     const y = Math.floor(i / map.width) * map.tileHeight + spec.y;
     drawContactShadow(shadows, x, y, spec.rx, spec.ry);
   });

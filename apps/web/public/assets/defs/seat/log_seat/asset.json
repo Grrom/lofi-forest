@@ -59,5 +59,11 @@
     "sittable": true
   },
   "biomeUnlockId": "forest",
-  "cabinPlaceable": true
+  "cabinPlaceable": true,
+  "collision": {
+    "x": 3,
+    "y": 17,
+    "w": 26,
+    "h": 13
+  }
 }

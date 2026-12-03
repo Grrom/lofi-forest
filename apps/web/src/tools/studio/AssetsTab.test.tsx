@@ -518,4 +518,38 @@ describe('AssetsTab', () => {
     expect(status.textContent).toMatch(/Cleanup warning/i);
     expect(status.textContent).toMatch(/EACCES/);
   });
+
+  it('edits a separate collision box for each tree type', async () => {
+    const trunk: AssetDef = {
+      schemaVersion: 1,
+      id: 'tree_trunk',
+      name: 'Tree Trunk',
+      category: 'tree',
+      visual: {
+        kind: 'pixels',
+        behavior: 'proc:tree_trunk',
+        colors: {},
+        sets: { 'tree:oak:0:trunk': ['....'], 'tree:pine:0:trunk': ['....'] },
+      },
+      size: { w: 32, h: 32 },
+      baseY: 32,
+      variants: { oak: { collision: { x: 1, y: 0, w: 2, h: 1 } } },
+    };
+    const catalog = { ...makeCatalog(), assets: [trunk] };
+    const fetchFn = vi.fn(async () => new Response(JSON.stringify(catalog))) as unknown as typeof fetch;
+    render(<AssetsTabHarness fetchFn={fetchFn} />);
+
+    const picture = await screen.findByLabelText('Preview picture');
+    expect((screen.getByLabelText('Col X') as HTMLInputElement).value).toBe('1');
+
+    fireEvent.change(picture, { target: { value: '1' } });
+    expect(screen.queryByLabelText('Col X')).toBeNull();
+    fireEvent.click(screen.getByLabelText('Enable collision box'));
+    fireEvent.change(screen.getByLabelText('Col X'), { target: { value: '3' } });
+
+    fireEvent.change(picture, { target: { value: '0' } });
+    expect((screen.getByLabelText('Col X') as HTMLInputElement).value).toBe('1');
+    fireEvent.change(picture, { target: { value: '1' } });
+    expect((screen.getByLabelText('Col X') as HTMLInputElement).value).toBe('3');
+  });
 });

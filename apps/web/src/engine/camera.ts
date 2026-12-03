@@ -4,6 +4,7 @@ import {
   WORLD_WIDTH_PX,
   WORLD_HEIGHT_PX,
 } from '@lofi/shared';
+import { dampedSpring, prefersReducedMotion, type Spring } from '../systems/motion';
 import { StorageManager, type ZoomSetting } from '../systems/StorageManager';
 
 /**
@@ -27,7 +28,19 @@ export function devicePixelRatioNow(): number {
   return typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
 }
 
+/** Spring stiffness of the follow, and how far the view leans towards where the target is heading. */
+const FOLLOW_OMEGA = 9;
+export const LOOK_AHEAD_PX = 28;
+const LOOK_AHEAD_FULL_PX_S = 200;
+const LOOK_AHEAD_RATE = 3;
+/** Further than this and the camera cuts there instead of flying across the map. */
+const SNAP_DISTANCE_PX = 160;
+
 export class Camera {
+  private focus: { x: Spring; y: Spring } | null = null;
+  private lead = { x: 0, y: 0 };
+  private still = prefersReducedMotion();
+
   public x = 0;
   public y = 0;
   public zoom = 2;
@@ -78,7 +91,42 @@ export class Camera {
     }
   }
 
+  /**
+   * Trail a moving target on a damped spring, looking a little ahead of its velocity (px/s). Reduced motion keeps it
+   * centred.
+   */
+  public follow(targetX: number, targetY: number, vx: number, vy: number, dt: number): void {
+    const f = this.focus;
+    if (this.still || !f || Math.hypot(targetX - f.x.value, targetY - f.y.value) > SNAP_DISTANCE_PX) {
+      this.lookAt(targetX, targetY);
+      return;
+    }
+    const ahead = LOOK_AHEAD_PX / Math.max(LOOK_AHEAD_FULL_PX_S, Math.hypot(vx, vy));
+    const k = 1 - Math.exp(-LOOK_AHEAD_RATE * dt);
+    this.lead.x += (vx * ahead - this.lead.x) * k;
+    this.lead.y += (vy * ahead - this.lead.y) * k;
+    dampedSpring(f.x, targetX + this.lead.x, FOLLOW_OMEGA, dt);
+    dampedSpring(f.y, targetY + this.lead.y, FOLLOW_OMEGA, dt);
+    this.target = { x: targetX, y: targetY };
+    this.x = f.x.value - this.viewportW / this.zoom / 2;
+    this.y = f.y.value - this.viewportH / this.zoom / 2;
+    this.clamp();
+  }
+
+  /** The position snapped to whole screen pixels: finer than art pixels, so scrolling is smooth and still crisp. */
+  public get snappedX(): number {
+    const scale = this.zoom * devicePixelRatioNow();
+    return Math.round(this.x * scale) / scale;
+  }
+
+  public get snappedY(): number {
+    const scale = this.zoom * devicePixelRatioNow();
+    return Math.round(this.y * scale) / scale;
+  }
+
   public lookAt(targetX: number, targetY: number): void {
+    this.focus = { x: { value: targetX, velocity: 0 }, y: { value: targetY, velocity: 0 } };
+    this.lead = { x: 0, y: 0 };
     if (!this.target || this.target.x !== targetX || this.target.y !== targetY) {
       this.target = { x: targetX, y: targetY };
     }

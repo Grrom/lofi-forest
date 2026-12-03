@@ -27,6 +27,9 @@ export const GID = {
   SAND_PATH: 18,
   STEPPING_STONE: 19,
   COTTAGE: 20,
+  BOULDER_SMALL: 21,
+  BOULDER_MEDIUM: 22,
+  BOULDER_LARGE: 23,
 } as const;
 
 export function generateStarterMap(): TiledMapJson {

@@ -62,5 +62,11 @@
     "sittable": true
   },
   "biomeUnlockId": "pub",
-  "cabinPlaceable": true
+  "cabinPlaceable": true,
+  "collision": {
+    "x": 6,
+    "y": 19,
+    "w": 20,
+    "h": 12
+  }
 }

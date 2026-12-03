@@ -1,0 +1,173 @@
+{
+  "schemaVersion": 1,
+  "id": "boulder_medium",
+  "name": "Medium Boulder",
+  "category": "prop",
+  "visual": {
+    "kind": "pixels",
+    "behavior": "proc:boulder_medium",
+    "colors": {
+      "a": "stone.deep",
+      "b": "grass.highlight",
+      "c": "stone.highlight",
+      "d": "grass.mid",
+      "e": "stone.mid",
+      "f": "grass.shadow",
+      "g": "stone.shadow"
+    },
+    "sets": {
+      "boulder_medium:0": [
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        ".....................a..........",
+        "................aaaaaba.........",
+        "............aaaabbbbbdba........",
+        "........aaaaccccbbbdddda........",
+        ".......accccccccdddddddba.......",
+        "......acccccccccddddfffbba......",
+        ".....accccccccccddddggggbba.....",
+        "....acccccccccccddddgeeefba.....",
+        "...accccccccccccffffgegegga.....",
+        "..acccccccccccccgggggegegga.....",
+        "..accccccccccccceeeegeggggga....",
+        "..acccccccccccceeeeeegcgggga....",
+        "..accccccccccceeeeegggagggga....",
+        "..acccccccccceeeecceeggggggga...",
+        "..accccccccceeeeeeeeeggggggga...",
+        "..acccccccceeeeeeeeegggggggga...",
+        "..accccccceeeeeeeeeggggggggga...",
+        "..acccccceeeeeeeeeggggggggggga..",
+        "..acccceceeeeeeeggggggggggggga..",
+        "...accceeeeggggggggggggggggga...",
+        "...accceeeegeegggggggggggggga...",
+        "...accceeegcgggggggggggggggga...",
+        "...acceegggagggggggggggggggga...",
+        "...acceeeeeggggggggggggggggga...",
+        "....aceeeeggggggggggggggggga....",
+        "....acegggggggggggggggggggga....",
+        ".....agggggggggggggggggggaa.....",
+        ".....acggggbgggggggggggga..d....",
+        ".....bagadabagadagggggaa.d.d....",
+        ".....baggdabaggdagggga...d.d....",
+        ".....bfagdfbfggdfggaa....dfdf...",
+        "........aaaaaaaaaaa............."
+      ],
+      "boulder_medium:1": [
+        "................................",
+        "..................aaaaaaa.......",
+        "................aabbbbbbbaa.....",
+        "..............aabbbddddddbba....",
+        ".............accbbdddddddddba...",
+        "............acccddddddddddddba..",
+        "...........accccdddfffffddddba..",
+        "..........acccccdddgggggddddga..",
+        "..........acccccfffgceeeddddga..",
+        ".........accccccggggeeeeffffga..",
+        ".........acccccccccceeeegggggga.",
+        "........acccccccccceeeeegggggga.",
+        "........accccccccceeeeeeeggggga.",
+        "........acccccccceeeeeeegggggga.",
+        "........acccccccceeegggggggggga.",
+        "........accccccceeegceeggggggga.",
+        "........acccccceeeeceegggggggga.",
+        "........acccccceeeeeeggggggggga.",
+        "........accccceeeegeeggggggggga.",
+        ".....aaaacccceeeeegegggggggggga.",
+        "....abbbbbbbceeeeeeggggggggggga.",
+        "...abbbdddddbbgeeeeggggggggggga.",
+        "..acbdddddddddbeeegggggggggggga.",
+        "..acffffdfffffbgegggggggggggga..",
+        "..acggggfgggggagggggagggggggga..",
+        "..acceceggggggacggggggggagggga..",
+        "..acceeecegggggagggggggggggga...",
+        "..acceeeeggggggagggggggggggga...",
+        "..acceeegcgggggagggggggggggga...",
+        "..accegggagggggaggggggggggga....",
+        "..acceeggggggggaggggggggagga....",
+        "..accggcaggggaagbgggggggbga.....",
+        "...agggagadaaggabaagggaabaa.....",
+        "...aggggggdabaggbadaggbaba......",
+        "....agggggdfbfaabfdfggbfbf......",
+        ".....aaaaaaa......aaaaaaa......."
+      ],
+      "boulder_medium:2": [
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        "................................",
+        ".............a..................",
+        "...........aabaaa...............",
+        ".........aabbbbbbaaa............",
+        "........abbbdfbbbbbbaa..........",
+        ".......abbbdfgggggggbba.........",
+        "......abbdddggcccccebba.........",
+        ".....abbddddgcccccccddba........",
+        "....abbfddddgcccccceffba........",
+        "....agggddddgccccceeggga........",
+        "...accccddddgccccceeeegga.......",
+        "...accccffffgecceeeeeggga.......",
+        "...accccgggggeeeeeeegggggaa.....",
+        "...acccccceeegggeeggbbbbbbba....",
+        "..accccccceecggggeggbbbdbbbba...",
+        "..acccccceeeegggggcbddddggggba..",
+        "..acccceeeeeegggggagffffgggggga.",
+        "..accccceeeeegggggacgggggggggga.",
+        "..accccccegeggggggaccggggggggga.",
+        "..accccceeggggcgggaccegggggggga.",
+        "..accceeeeegggagggaccegggagggga.",
+        ".acccceeegggaagaggagceeggggggga.",
+        "..accceeeeegggagcgagceeggggggga.",
+        "..ageeeegggggggaaagceeeggggggga.",
+        "...aceeeegggggggggaggggggggggga.",
+        "....aeegegggggggggaggggggggggga.",
+        "....acgggggadgggggageggggggggga.",
+        ".....agagaggdaggaggabggaagggaa..",
+        ".....aggggggdaggbaaababadaggba..",
+        "......aggaaadfaabf..bfbfdfggbf..",
+        ".......aa............aaaaaaa...."
+      ]
+    }
+  },
+  "baseY": 36,
+  "size": {
+    "w": 32,
+    "h": 36
+  },
+  "gid": 22,
+  "collision": {
+    "x": 2,
+    "y": 19,
+    "w": 28,
+    "h": 16,
+    "points": [
+      [
+        7,
+        19
+      ],
+      [
+        25,
+        19
+      ],
+      [
+        30,
+        26
+      ],
+      [
+        27,
+        35
+      ],
+      [
+        5,
+        35
+      ],
+      [
+        2,
+        27
+      ]
+    ]
+  }
+}

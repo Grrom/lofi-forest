@@ -17,7 +17,7 @@ import {
   type BiomeRoomTone,
   type CatalogDiagnostic,
   type CatalogIndex,
-  type CollisionBounds,
+  type AssetVariant, CollisionBounds,
   type EmitterDefaults,
   type EmitterVariation,
   type ValidationResult,
@@ -389,7 +389,7 @@ function validateVisual(raw: unknown): ValidationResult<AssetVisual> {
 }
 
 const SIZE_KEYS = new Set(['w', 'h']);
-const COLLISION_KEYS = new Set(['x', 'y', 'w', 'h']);
+const COLLISION_KEYS = new Set(['x', 'y', 'w', 'h', 'points']);
 const INTERACTION_KEYS = new Set(['sittable', 'toggleable']);
 const ASSET_KEYS = new Set([
   'schemaVersion',
@@ -401,6 +401,7 @@ const ASSET_KEYS = new Set([
   'size',
   'gid',
   'collision',
+  'variants',
   'interaction',
   'emitter',
   'biomeUnlockId',
@@ -442,7 +443,16 @@ function validateCollision(raw: unknown): ValidationResult<CollisionBounds> {
   const h = requireNumber(raw, 'h', 'collision.h', { gtZero: true });
   if (!h.ok) return fail(h.error, warnings);
 
-  return ok({ x: x.value, y: y.value, w: w.value, h: h.value }, warnings);
+  const bounds: CollisionBounds = { x: x.value, y: y.value, w: w.value, h: h.value };
+  if (raw.points !== undefined) {
+    const points = raw.points;
+    const isPoint = (p: unknown) => Array.isArray(p) && p.length === 2 && p.every((n) => Number.isFinite(n));
+    if (!Array.isArray(points) || points.length < 3 || !points.every(isPoint)) {
+      return fail('"collision.points" must be at least three [x, y] pairs', warnings);
+    }
+    bounds.points = points.map((p) => [p[0], p[1]]);
+  }
+  return ok(bounds, warnings);
 }
 
 function validateInteraction(raw: unknown): ValidationResult<AssetInteraction> {
@@ -521,6 +531,28 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
     collision = colRes.value;
   }
 
+  let variants: Record<string, AssetVariant> | undefined;
+  if (input.variants !== undefined) {
+    if (!isPlainObject(input.variants)) return fail('"variants" must be a JSON object', warnings);
+    variants = {};
+    for (const [look, raw] of Object.entries(input.variants)) {
+      if (!isPlainObject(raw)) return fail(`"variants.${look}" must be a JSON object`, warnings);
+      const entry: AssetVariant = {};
+      if (raw.collision !== undefined) {
+        const colRes = validateCollision(raw.collision);
+        warnings.push(...colRes.warnings);
+        if (!colRes.ok) return fail(`variants.${look}: ${colRes.error}`, warnings);
+        entry.collision = colRes.value;
+      }
+      if (raw.baseY !== undefined) {
+        const y = requireNumber(raw, 'baseY', `variants.${look}.baseY`, { min: 0 });
+        if (!y.ok) return fail(y.error, warnings);
+        entry.baseY = y.value;
+      }
+      variants[look] = entry;
+    }
+  }
+
   let interaction: AssetInteraction | undefined;
   if (input.interaction !== undefined) {
     const intRes = validateInteraction(input.interaction);
@@ -571,6 +603,7 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
       size: size.value,
       ...(gid !== undefined ? { gid } : {}),
       ...(collision !== undefined ? { collision } : {}),
+      ...(variants !== undefined ? { variants } : {}),
       ...(interaction !== undefined ? { interaction } : {}),
       ...(emitter !== undefined ? { emitter } : {}),
       ...(biomeUnlockId !== undefined ? { biomeUnlockId } : {}),

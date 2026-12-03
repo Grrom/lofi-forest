@@ -1,3 +1,4 @@
+import { BOULDER_VARIANTS, type BoulderSize } from './art/boulders';
 import { COTTAGE_EAVE, COTTAGE_H } from './art/house';
 import { behaviorOf } from '@lofi/shared';
 import { Sprite, type Container } from 'pixi.js';
@@ -99,6 +100,13 @@ export class WorldArt {
   private cottage(x: number, y: number, into: Container): Sprite {
     const { tileWidth, tileHeight } = this.map;
     return this.place(art.cottage(), x - COTTAGE_EAVE / tileWidth, y + 1 - COTTAGE_H / tileHeight, into, false);
+  }
+
+  /** A rock standing on its tile and reaching up (and, for the large one, right) from it. */
+  private boulder(size: BoulderSize, x: number, y: number, into: Container): Sprite {
+    const v = Math.floor(hash3(x, y, 14) * BOULDER_VARIANTS);
+    const texture = art.boulder(size, v);
+    return this.place(texture, x, y + 1 - texture.height / this.map.tileHeight, into, false);
   }
 
   private place(texture: Sprite['texture'], x: number, y: number, into: Container, fit = true): Sprite {
@@ -216,6 +224,15 @@ export class WorldArt {
       case 'proc:wall':
         sprite = this.place(art.wall(variant((v) => `wall:${v}`, WALL_VARIANTS, 9)), x, y, into);
         break;
+      case 'proc:boulder_small':
+        sprite = this.boulder('small', x, y, into);
+        break;
+      case 'proc:boulder_medium':
+        sprite = this.boulder('medium', x, y, into);
+        break;
+      case 'proc:boulder_large':
+        sprite = this.boulder('large', x, y, into);
+        break;
       case 'proc:cottage':
         sprite = this.cottage(x, y, into);
         break;
@@ -311,6 +328,15 @@ export class WorldArt {
     switch (gid) {
       case GID.WALL:
         sprite = this.place(art.wall(variant((v) => `wall:${v}`, WALL_VARIANTS, 9)), x, y, into);
+        break;
+      case GID.BOULDER_SMALL:
+        sprite = this.boulder('small', x, y, into);
+        break;
+      case GID.BOULDER_MEDIUM:
+        sprite = this.boulder('medium', x, y, into);
+        break;
+      case GID.BOULDER_LARGE:
+        sprite = this.boulder('large', x, y, into);
         break;
       case GID.COTTAGE:
         sprite = this.cottage(x, y, into);

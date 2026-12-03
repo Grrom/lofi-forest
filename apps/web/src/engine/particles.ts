@@ -23,9 +23,11 @@ export class ParticleBurst {
     this.createdAt = Date.now();
     this.container = new Container();
     this.container.label = 'teleportBurst';
-    this.container.position.set(Math.round(originX), Math.round(originY));
+    this.container.position.set(originX, originY);
 
     this.graphics = new Graphics();
+    // light adds to what's behind it
+    this.graphics.blendMode = 'add';
     this.container.addChild(this.graphics);
     parent.addChild(this.container);
 
@@ -73,9 +75,11 @@ export class ParticleBurst {
       const progress = pElapsed / p.lifeMs;
       const alpha = Math.max(0, 1 - progress);
       const dt = pElapsed / 1000;
-      const curX = Math.round(p.vx * dt);
-      const curY = Math.round(p.vy * dt - 24 * dt); // Subtle float upward
+      const curX = p.vx * dt;
+      const curY = p.vy * dt - 24 * dt; // Subtle float upward
 
+      // a faint halo round a crisp core
+      this.graphics.rect(curX - p.size, curY - p.size, p.size * 3, p.size * 3).fill({ color: p.color, alpha: alpha * 0.22 });
       this.graphics.rect(curX, curY, p.size, p.size).fill({ color: p.color, alpha });
     }
 

@@ -1,3 +1,4 @@
+import { boulder } from '../art/boulders';
 import { COTTAGE_DOOR, cottage } from '../art/house';
 import { BufferImageSource, Texture } from 'pixi.js';
 import type { EmoteId, HatId } from '@lofi/shared';
@@ -85,6 +86,9 @@ const TILE_FACTORIES: Record<string, TextureFactory> = {
   dirt_path: () => art.dirt(0),
   sand_path: () => art.sand(0),
   stepping_stone: () => art.steppingStone(0),
+  boulder_small: () => art.boulder('small', 0),
+  boulder_medium: () => textureOf('placeholder:boulder_medium', () => boulder('medium').crop(0, 4, TILE, TILE)),
+  boulder_large: () => textureOf('placeholder:boulder_large', () => boulder('large').crop(16, 40, TILE, TILE)),
   cottage: () => textureOf('placeholder:cottage', () => cottage().crop(COTTAGE_DOOR.x, COTTAGE_DOOR.y, TILE, TILE)),
   water_0: () => art.water(0, 0),
   water_1: () => art.water(0, 4),
@@ -184,6 +188,9 @@ export function getTilePlaceholder(tileId: string | number): Texture {
       'sand_path',
       'stepping_stone',
       'cottage',
+      'boulder_small',
+      'boulder_medium',
+      'boulder_large',
     ];
     const key = tileKeys[tileId % tileKeys.length];
     return getTilePlaceholder(key);

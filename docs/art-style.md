@@ -13,7 +13,7 @@
 
 ## 1. Pixel Density, Grid & Scale (Zero Mixels)
 
-Every asset in the game must share the exact same 1:1 pixel scale. Never mix 16×16 and 32×32 densities or scale sprites fractionally.
+Every asset in the game must share the exact same 1:1 pixel scale. Never mix 16×16 and 32×32 densities or scale sprites fractionally. The one exception is momentary body motion: spring-driven squash, stretch and lean on characters.
 
 - **Base Tile Size:** `32×32` art pixels.
 - **Virtual Viewport:** `640×360` (16:9), integer-scaled to the display (`2×` 720p, `3×` 1080p, `4×` 1440p, `6×` 4K).
@@ -21,7 +21,7 @@ Every asset in the game must share the exact same 1:1 pixel scale. Never mix 16�
   - **Characters:** `32×48` bounding box (modular hats/outfits aligned to the same `32×48` grid).
   - **Emote Bubbles & World Icons:** `16×16` or `32×32` at 1:1 pixel scale.
   - **Trees, Buildings & Props:** Multiples of `32×32` (e.g., `64×96` or `96×96` trees).
-- **Renderer Rules:** `scaleMode = 'nearest'`, `antialias: false`, `roundPixels: true`, and `Math.round()` on all integer-snapped world/clump coordinates.
+- **Renderer Rules:** `scaleMode = 'nearest'`, `antialias: false`, `roundPixels: true`, and `Math.round()` on all integer-snapped world/clump coordinates. Moving things (characters, camera, particles) may sit between art pixels: they snap to screen pixels, so motion is smooth and texels stay sharp.
 
 ---
 

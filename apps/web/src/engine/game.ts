@@ -12,6 +12,7 @@ import {
   type TiledMapRenderer,
 } from './tiled';
 import { isTileSolid } from '../systems/collision';
+import { applyAssetCollision } from '../systems/assetCollision';
 import { Atmosphere } from './atmosphere';
 import { gameEvents } from './events';
 import { LocalPlayer, isInputFocused } from '../entities/LocalPlayer';
@@ -587,6 +588,8 @@ export class GameEngine {
         tileWidth: tw,
         tileHeight: th,
         collision: parsed.collision,
+        paintedCollision: parsed.paintedCollision,
+        boxes: parsed.boxes,
       };
       if (options?.repositionPlayer) {
         this.player.placeAtMapEntry(options.targetDoorId);
@@ -741,6 +744,7 @@ export class GameEngine {
         tileHeight: parsed.tileHeight || TILE_SIZE,
         collision: parsed.collision,
       };
+      applyAssetCollision(parsed, (gid) => assetLoader.getAssetDefByGid(gid));
       moveToSpawn = isTileSolid(newCollisionMap, playerTileX, playerTileY);
     }
 
@@ -1045,8 +1049,8 @@ export class GameEngine {
       const rect = this.app.canvas.getBoundingClientRect();
       const screenX = e.clientX - rect.left;
       const screenY = e.clientY - rect.top;
-      const worldX = screenX / this.camera.zoom + this.camera.roundedX;
-      const worldY = screenY / this.camera.zoom + this.camera.roundedY;
+      const worldX = screenX / this.camera.zoom + this.camera.snappedX;
+      const worldY = screenY / this.camera.zoom + this.camera.snappedY;
 
       // If near a seat and tapped directly on the seat/prompt, sit on it
       const seat = this.player.getNearestSeat(TILE_SIZE * 1.5);
@@ -1163,12 +1167,12 @@ export class GameEngine {
     }
 
     // Camera transform applied to worldContainer
-    // Scaled by camera.zoom, translated by -camera.roundedX * camera.zoom for crisp pixels with zero seams
+    // Scaled by camera.zoom, translated by -camera.snappedX * camera.zoom for crisp pixels with zero seams
     const zoom = this.camera.zoom;
     this.worldContainer.scale.set(zoom, zoom);
     this.worldContainer.position.set(
-      -this.camera.roundedX * zoom,
-      -this.camera.roundedY * zoom
+      -this.camera.snappedX * zoom,
+      -this.camera.snappedY * zoom
     );
 
     // Update map animations (water frame swap every 500 ms)

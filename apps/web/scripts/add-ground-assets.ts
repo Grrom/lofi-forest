@@ -1,6 +1,7 @@
 // Write the sandy dirt and stepping stone assets, and the patch overlays, from their painters. Existing pictures are
 // never overwritten.
 //   pnpm --filter web exec tsx --conditions=development scripts/add-ground-assets.ts
+import { BOULDER_SIZES, BOULDER_VARIANTS, boulder } from '../src/engine/art/boulders';
 import { COTTAGE_H, COTTAGE_W, cottage } from '../src/engine/art/house';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -65,5 +66,11 @@ add('decor/stepping_stone', blank('stepping_stone', 'Stepping Stones', 'decor', 
   pictures('stone', 0, T.STONE_VARIANTS, T.steppingStone));
 add('prop/cottage', blank('cottage', 'Cottage', 'prop', 20, { size: { w: COTTAGE_W, h: COTTAGE_H }, baseY: COTTAGE_H }),
   { cottage: cottage() });
+(['small', 'medium', 'large'] as const).forEach((size, i) => {
+  const { w, h } = BOULDER_SIZES[size];
+  add(`prop/boulder_${size}`,
+    blank(`boulder_${size}`, `${size[0]!.toUpperCase()}${size.slice(1)} Boulder`, 'prop', 21 + i, { size: { w, h }, baseY: h }),
+    Object.fromEntries(Array.from({ length: BOULDER_VARIANTS }, (_, v) => [`boulder_${size}:${v}`, boulder(size, v)])));
+});
 add('terrain_tile/grass_0', {}, pictures('grassPatch', 1, 15, T.grassPatch));
 add('terrain_tile/dirt_path', {}, pictures('dirtPatch', 1, 15, T.dirtPatch));

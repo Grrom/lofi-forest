@@ -25,6 +25,7 @@ import {
   resizeRgbaBuffer,
   saveAssetToStudio,
   validateAssetForm,
+  lookOfPicture,
 } from './assetFormModel';
 
 const ASSETS_DIR = resolve(__dirname, '../../../public/assets');
@@ -382,5 +383,24 @@ describe('formatAssetInventory', () => {
     expect(list).toContain('next free GID is 5');
     expect(list).toContain('| rock | Rock | prop | 4 | 1×1 | still |');
     expect(list).toContain('proc:wall; sets: wall:0 … wall:1 (2)');
+  });
+});
+
+describe('per-look collision boxes', () => {
+  it('round-trips each tree type and finds the type of a picture', () => {
+    const def = {
+      schemaVersion: 1,
+      id: 'tree_trunk',
+      name: 'Tree Trunk',
+      category: 'tree' as const,
+      visual: { kind: 'procedural' as const, generator: 'proc:tree_trunk' },
+      baseY: 32,
+      size: { w: 32, h: 32 },
+      variants: { oak: { collision: { x: 30, y: 87, w: 68, h: 26 } }, pine: { baseY: 30, collision: { x: 0, y: 0, w: 4, h: 4, points: [[0, 0], [4, 0], [0, 4]] as Array<[number, number]> } } },
+    };
+    const result = validateAssetForm(defToForm(def));
+    expect(result.ok && result.value.variants).toEqual(def.variants);
+    expect(lookOfPicture('tree:cedar:1:trunk')).toBe('cedar');
+    expect(lookOfPicture('tree:cedar:1:canopy:0:0')).toBeNull();
   });
 });

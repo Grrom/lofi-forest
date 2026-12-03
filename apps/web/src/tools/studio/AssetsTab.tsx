@@ -4,7 +4,7 @@ import {
   ASSET_CATEGORIES,
   EMITTER_KINDS,
   type AssetCategory,
-  type AssetDef,
+  type AssetDef, type CollisionPoint,
   type EmitterKind,
 } from '@lofi/shared';
 import { picturesOf, pixelFrameAt, renderRows } from '../../engine/art/pixelArt';
@@ -32,8 +32,13 @@ import {
   resizeRgbaBuffer,
   saveAssetToStudio,
   validateAssetForm,
+  BLANK_SHAPE,
+  lookOfPicture,
+  type ShapeFields,
 } from './assetFormModel';
 import { BulkPanel } from './BulkPanel';
+import { CollisionBox } from './CollisionBox';
+import { CollisionShape, boundsOf } from './CollisionShape';
 import { studioPanelStyles } from './CatalogPlaceholderShell';
 import type { UseCatalogResult } from './useCatalog';
 
@@ -662,26 +667,51 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
     setPngDirty(true);
   };
 
+  // Trees keep a collision box and sort row per type: the picture on show picks which one is edited
+  const look = lookOfPicture(Object.keys(form.pixels?.sets ?? {})[previewSet]);
+  const shape: ShapeFields = look ? (form.variants?.[look] ?? BLANK_SHAPE) : form;
+  const setShape = (patch: Partial<ShapeFields>) => {
+    setValidationError(null);
+    setStatusMessage(null);
+    setForm((prev) =>
+      look
+        ? { ...prev, variants: { ...prev.variants, [look]: { ...BLANK_SHAPE, ...prev.variants?.[look], ...patch } } }
+        : { ...prev, ...patch }
+    );
+  };
+
+  /** A new outline, with the box fields kept as its bounds. */
+  const setPoints = (points: CollisionPoint[]) => {
+    const b = boundsOf(points);
+    setShape({
+      collisionPoints: points,
+      collisionX: String(b.x),
+      collisionY: String(b.y),
+      collisionW: String(b.w),
+      collisionH: String(b.h),
+    });
+  };
+
   const previewW = Math.max(1, activePreviewBuffer?.width ?? (Number(form.sizeW) || 32));
   const previewH = Math.max(1, activePreviewBuffer?.height ?? (Number(form.sizeH) || 32));
   const numericSizeH = Math.max(1, Number(form.sizeH) || previewH);
   const maxBaseY = Math.max(previewH, numericSizeH);
-  const numericBaseY = clampInt(Number(form.baseY) || 0, 0, maxBaseY);
+  const numericBaseY = clampInt(shape.baseY === '' && look ? previewH : Number(shape.baseY) || 0, 0, maxBaseY);
 
   const collisionOverlay = useMemo(() => {
-    if (!form.hasCollision) return null;
-    const x = Number(form.collisionX);
-    const y = Number(form.collisionY);
-    const w = Number(form.collisionW);
-    const h = Number(form.collisionH);
+    if (!shape.hasCollision) return null;
+    const x = Number(shape.collisionX);
+    const y = Number(shape.collisionY);
+    const w = Number(shape.collisionW);
+    const h = Number(shape.collisionH);
     if (![x, y, w, h].every(Number.isFinite) || w <= 0 || h <= 0) return null;
     return { x, y, w, h };
   }, [
-    form.hasCollision,
-    form.collisionX,
-    form.collisionY,
-    form.collisionW,
-    form.collisionH,
+    shape.hasCollision,
+    shape.collisionX,
+    shape.collisionY,
+    shape.collisionW,
+    shape.collisionH,
   ]);
 
   return (
@@ -858,19 +888,26 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                     border: '1px solid rgba(255,255,255,0.18)',
                   }}
                 />
-                {collisionOverlay && (
-                  <div
-                    aria-hidden="true"
-                    style={{
-                      position: 'absolute',
-                      left: collisionOverlay.x * previewZoom,
-                      top: collisionOverlay.y * previewZoom,
-                      width: collisionOverlay.w * previewZoom,
-                      height: collisionOverlay.h * previewZoom,
-                      border: '1px dashed #5ad2f4',
-                      background: 'rgba(90, 210, 244, 0.14)',
-                      pointerEvents: 'none',
-                      boxSizing: 'border-box',
+                {shape.hasCollision && shape.collisionPoints && (
+                  <CollisionShape
+                    points={shape.collisionPoints}
+                    zoom={previewZoom}
+                    width={previewW}
+                    height={previewH}
+                    onChange={setPoints}
+                  />
+                )}
+                {collisionOverlay && !shape.collisionPoints && (
+                  <CollisionBox
+                    box={collisionOverlay}
+                    zoom={previewZoom}
+                    width={previewW}
+                    height={previewH}
+                    onChange={(box) => {
+                      setShape({ collisionX: String(box.x) });
+                      setShape({ collisionY: String(box.y) });
+                      setShape({ collisionW: String(box.w) });
+                      setShape({ collisionH: String(box.h) });
                     }}
                   />
                 )}
@@ -900,7 +937,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                       0,
                       maxBaseY
                     );
-                    updateFormField('baseY', String(nextY));
+                    setShape({ baseY: String(nextY) });
                   }}
                   onPointerUp={() => {
                     baseYDragRef.current = null;
@@ -908,10 +945,10 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                   onKeyDown={(e) => {
                     if (e.key === 'ArrowUp') {
                       e.preventDefault();
-                      updateFormField('baseY', String(clampInt(numericBaseY - 1, 0, maxBaseY)));
+                      setShape({ baseY: String(clampInt(numericBaseY - 1, 0, maxBaseY)) });
                     } else if (e.key === 'ArrowDown') {
                       e.preventDefault();
-                      updateFormField('baseY', String(clampInt(numericBaseY + 1, 0, maxBaseY)));
+                      setShape({ baseY: String(clampInt(numericBaseY + 1, 0, maxBaseY)) });
                     }
                   }}
                   style={{
@@ -1361,8 +1398,8 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                     id="asset-base-y"
                     type="number"
                     min={0}
-                    value={form.baseY}
-                    onChange={(e) => updateFormField('baseY', e.target.value)}
+                    value={shape.baseY}
+                    onChange={(e) => setShape({ baseY: e.target.value })}
                     style={styles.input}
                   />
                 </div>
@@ -1371,16 +1408,44 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
 
             {/* Collision */}
             <fieldset style={styles.fieldset}>
-              <legend style={styles.legend}>Collision Box</legend>
+              <legend style={styles.legend}>Collision Box{look ? ` (${look})` : ''}</legend>
+              {look && (
+                <p style={{ ...studioPanelStyles.muted, margin: '0 0 6px' }}>
+                  Each tree type has its own box and baseY. Choose the type in Picture, under Visual.
+                </p>
+              )}
               <label style={styles.checkLabel}>
                 <input
                   type="checkbox"
-                  checked={form.hasCollision}
-                  onChange={(e) => updateFormField('hasCollision', e.target.checked)}
+                  checked={shape.hasCollision}
+                  onChange={(e) => setShape({ hasCollision: e.target.checked })}
                 />
                 Enable collision box
               </label>
-              {form.hasCollision && (
+              {shape.hasCollision && (
+                <p style={{ ...studioPanelStyles.muted, margin: '6px 0 0' }}>
+                  {shape.collisionPoints
+                    ? 'Drag squares to move corners and round dots to add them. Double-click a corner to remove it.'
+                    : 'Drag the box on the preview to move it, or its handles to resize.'}
+                </p>
+              )}
+              {collisionOverlay && (
+                <button
+                  type="button"
+                  style={{ ...styles.secondaryBtn, marginTop: 8 }}
+                  onClick={() => {
+                    if (shape.collisionPoints) {
+                      setShape({ collisionPoints: undefined });
+                      return;
+                    }
+                    const { x, y, w, h } = collisionOverlay;
+                    setPoints([[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);
+                  }}
+                >
+                  {shape.collisionPoints ? 'Back to box' : 'Make free shape'}
+                </button>
+              )}
+              {shape.hasCollision && (
                 <div style={{ ...styles.fieldRow, marginTop: 8 }}>
                   <div style={styles.field}>
                     <label htmlFor="asset-col-x" style={styles.label}>
@@ -1389,8 +1454,9 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                     <input
                       id="asset-col-x"
                       type="number"
-                      value={form.collisionX}
-                      onChange={(e) => updateFormField('collisionX', e.target.value)}
+                      value={shape.collisionX}
+                      disabled={!!shape.collisionPoints}
+                      onChange={(e) => setShape({ collisionX: e.target.value })}
                       style={styles.input}
                     />
                   </div>
@@ -1401,8 +1467,9 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                     <input
                       id="asset-col-y"
                       type="number"
-                      value={form.collisionY}
-                      onChange={(e) => updateFormField('collisionY', e.target.value)}
+                      value={shape.collisionY}
+                      disabled={!!shape.collisionPoints}
+                      onChange={(e) => setShape({ collisionY: e.target.value })}
                       style={styles.input}
                     />
                   </div>
@@ -1414,8 +1481,9 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                       id="asset-col-w"
                       type="number"
                       min={1}
-                      value={form.collisionW}
-                      onChange={(e) => updateFormField('collisionW', e.target.value)}
+                      value={shape.collisionW}
+                      disabled={!!shape.collisionPoints}
+                      onChange={(e) => setShape({ collisionW: e.target.value })}
                       style={styles.input}
                     />
                   </div>
@@ -1427,8 +1495,9 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                       id="asset-col-h"
                       type="number"
                       min={1}
-                      value={form.collisionH}
-                      onChange={(e) => updateFormField('collisionH', e.target.value)}
+                      value={shape.collisionH}
+                      disabled={!!shape.collisionPoints}
+                      onChange={(e) => setShape({ collisionH: e.target.value })}
                       style={styles.input}
                     />
                   </div>

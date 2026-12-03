@@ -59,5 +59,11 @@
     "sittable": true
   },
   "biomeUnlockId": "lake",
-  "cabinPlaceable": true
+  "cabinPlaceable": true,
+  "collision": {
+    "x": 2,
+    "y": 17,
+    "w": 28,
+    "h": 13
+  }
 }

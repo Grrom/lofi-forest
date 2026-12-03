@@ -61,11 +61,16 @@ export interface AssetSize {
   h: number;
 }
 
+/** A corner of a free-form collision shape: [x, y] in the same pixels as the box. */
+export type CollisionPoint = [number, number];
+
 export interface CollisionBounds {
   x: number;
   y: number;
   w: number;
   h: number;
+  /** A free-form outline. When present it is what collides, and x, y, w, h are its bounds. */
+  points?: CollisionPoint[];
 }
 
 export interface AssetInteraction {
@@ -98,6 +103,13 @@ export const FOOTSTEP_SURFACES = ['grass', 'dirt', 'wood', 'rug'] as const;
 
 export type FootstepSurface = (typeof FOOTSTEP_SURFACES)[number];
 
+/** Settings for one look of an asset that has several, in that look's own picture pixels. */
+export interface AssetVariant {
+  collision?: CollisionBounds;
+  /** Row the sprite sorts on; the bottom of the picture when absent. */
+  baseY?: number;
+}
+
 /** Per-asset JSON definition shared by the game, Studio, and catalog tools. */
 export interface AssetDef {
   schemaVersion: number;
@@ -109,6 +121,8 @@ export interface AssetDef {
   size: AssetSize;
   gid?: number;
   collision?: CollisionBounds;
+  /** Per-look settings, keyed by look name (tree types). */
+  variants?: Record<string, AssetVariant>;
   interaction?: AssetInteraction;
   emitter?: EmitterDefaults;
   biomeUnlockId?: string;

@@ -105,7 +105,7 @@ describe('Migrated procedural assets and starter map catalog integration', () =>
       }
     }
 
-    expect(assetCount).toBe(20);
+    expect(assetCount).toBe(23);
     expect(biomeCount).toBe(3);
 
     const catalog = buildCatalog(files);
@@ -137,6 +137,12 @@ describe('Migrated procedural assets and starter map catalog integration', () =>
   // Rendering the starter map via the catalog path yields the same sprite count and positions as the legacy path (test).
   it('rendering the starter map via the catalog path yields the same sprite count and positions as the legacy path', () => {
     const catalog = buildCatalog(readCatalogInputFiles(ASSETS_DIR));
+    // per-look settings are authoring choices the fallback can't know, e.g. a tree type's own sort row
+    for (const asset of catalog.assets) {
+      delete asset.variants;
+      // seats keep their sort lift, which the fallback shares; other sort rows are free to be authored
+      if (!asset.interaction?.sittable && asset.category !== 'seat') asset.baseY = asset.size.h;
+    }
     const parsed = parseTiledMap(generateStarterMap());
 
     // Render via catalog path

@@ -1,4 +1,5 @@
 import { cottage } from './house';
+import { boulder, type BoulderSize } from './boulders';
 import { BufferImageSource, Texture } from 'pixi.js';
 import type { Pix } from './pix';
 import { pictureOverride } from './pixelArt';
@@ -45,6 +46,7 @@ export const art = {
   dirt: (v: number) => textureOf(`dirt:${v}`, () => tiles.dirt(v)),
   dirtFringe: (mask: number, v = 0) => textureOf(`dirtFringe:${mask}:${v}`, () => tiles.dirtFringe(mask, v)),
   sand: (v: number) => textureOf(`sand:${v}`, () => tiles.sand(v)),
+  boulder: (size: BoulderSize, v: number) => textureOf(`boulder_${size}:${v}`, () => boulder(size, v)),
   cottage: () => textureOf('cottage', () => cottage()),
   steppingStone: (v: number) => textureOf(`stone:${v}`, () => tiles.steppingStone(v)),
   grassPatch: (mask: number) => textureOf(`grassPatch:${mask}`, () => tiles.grassPatch(mask)),
