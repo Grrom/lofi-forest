@@ -37,7 +37,7 @@ import { mapFileForSlot } from './mapSlots';
 import { stepPixelSprites } from './art/pixelTextures';
 import { SpectatorCycleController } from '../systems/spectator';
 import { audioEngine } from '../audio/AudioEngine';
-import { FootstepTracker, RustleTracker, surfaceAt } from '../audio/footsteps';
+import { FootstepTracker, RustleTracker, surfaceAt, isAirborne } from '../audio/footsteps';
 import { setBiomeDefs } from '../audio/zoneMix';
 import { defaultProgressStore, progressStore } from '../systems/ProgressStore';
 import { handleBiomeDiscovery } from '../systems/biomeDiscovery';
@@ -477,6 +477,8 @@ export class GameEngine {
         audioEngine.playRustle();
         this.mapRenderer?.rustle(tx, ty);
       }
+      // grass stays down under whoever is standing in it
+      this.mapRenderer?.stand(isAirborne(action) ? null : { x: tx, y: ty });
       if (!footfall) return;
       const surface = surfaceAt(map, x, y, assetLoader.getCatalog()?.assets);
       if (surface) audioEngine.playFootstep(surface, footfall === 'land', pace < 1);
@@ -1188,7 +1190,8 @@ export class GameEngine {
     );
 
     // Update map animations (water frame swap every 500 ms)
-    this.mapRenderer?.update(now);
+    this.mapRenderer?.setViewer(this.player ? { x: this.player.x, y: this.player.y } : null);
+      this.mapRenderer?.update(now);
     this.stepCabinPixels(now);
 
     // Update atmosphere (glow flicker, pulse, rain, vignette)

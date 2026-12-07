@@ -3,6 +3,7 @@
   "id": "grass_1",
   "name": "Meadow Grass",
   "category": "terrain_tile",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:grass_1",

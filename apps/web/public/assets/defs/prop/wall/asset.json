@@ -3,6 +3,7 @@
   "id": "wall",
   "name": "Wall",
   "category": "prop",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:wall",

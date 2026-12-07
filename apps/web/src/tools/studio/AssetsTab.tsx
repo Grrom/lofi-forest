@@ -37,6 +37,8 @@ import {
   type ShapeFields,
 } from './assetFormModel';
 import { BulkPanel } from './BulkPanel';
+import { PixelEditor } from './PixelEditor';
+import { pictureNames } from './pixelEditorModel';
 import { CollisionBox } from './CollisionBox';
 import { CollisionShape, boundsOf } from './CollisionShape';
 import { studioPanelStyles } from './CatalogPlaceholderShell';
@@ -1022,11 +1024,11 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
             </h3>
 
             {form.visualKind === 'pixels' ? (
-              <div style={styles.fieldGrid}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
                 <p style={{ ...studioPanelStyles.muted, margin: 0 }}>
-                  Pixel art from JSON. Use Edit JSON to change it.
+                  Pixel art. Draw below, then Save Asset to write it.
                 </p>
-                {form.pixels?.sets && (
+                {form.pixels && pictureNames(form.pixels).length > 1 && (
                   <label style={styles.label}>
                     Picture
                     <select
@@ -1035,13 +1037,23 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                       onChange={(e) => setPreviewSet(Number(e.target.value))}
                       style={styles.input}
                     >
-                      {Object.keys(form.pixels.sets).map((name, i) => (
+                      {pictureNames(form.pixels).map((name, i) => (
                         <option key={name} value={i}>
                           {name}
                         </option>
                       ))}
                     </select>
                   </label>
+                )}
+                {form.pixels && (
+                  // a fresh editor (and undo history) for each asset and picture
+                  <PixelEditor
+                    key={`${selectedId}:${previewSet}`}
+                    visual={form.pixels}
+                    picture={previewSet}
+                    background={BG_COLORS[bgMode]}
+                    onChange={(pixels) => updateFormField('pixels', pixels)}
+                  />
                 )}
               </div>
             ) : form.visualKind === 'procedural' ? (
@@ -1705,6 +1717,14 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                     onChange={(e) => updateFormField('cabinPlaceable', e.target.checked)}
                   />
                   Cabin placeable
+                </label>
+                <label style={styles.checkLabel}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.translucent)}
+                    onChange={(e) => updateFormField('translucent', e.target.checked)}
+                  />
+                  Translucent when you are behind it
                 </label>
               </div>
             </fieldset>

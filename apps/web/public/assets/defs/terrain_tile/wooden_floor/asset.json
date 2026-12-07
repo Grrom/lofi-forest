@@ -3,6 +3,7 @@
   "id": "wooden_floor",
   "name": "Wooden Floor",
   "category": "terrain_tile",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:wooden_floor",

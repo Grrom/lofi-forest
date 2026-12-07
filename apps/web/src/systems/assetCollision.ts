@@ -12,6 +12,8 @@ import { treeLook, type TreeLook } from '../engine/trees/treeArt';
 
 /** The share of normal walking speed a bush leaves. */
 export const BUSH_WALK_SPEED = 0.5;
+/** And the share tall grass leaves: easier going than a bush. */
+export const TALL_GRASS_WALK_SPEED = 0.75;
 
 const BUSHES: number[] = [GID.BUSH, GID.BUSH_MEDIUM, GID.BUSH_LARGE];
 
@@ -132,7 +134,7 @@ export function applyAssetCollision(map: CollidableMap, defByGid: (gid: number) 
       if (gid <= 0) return;
       const def = defByGid(gid);
       // without a catalog a bush still drags at the feet
-      const speed = def?.walkSpeed ?? (!def && BUSHES.includes(gid) ? BUSH_WALK_SPEED : 1);
+      const speed = def?.walkSpeed ?? (!def && BUSHES.includes(gid) ? BUSH_WALK_SPEED : !def && gid === GID.TALL_GRASS ? TALL_GRASS_WALK_SPEED : 1);
       // a wide asset slows every tile it stands over
       const span = def ? Math.max(1, Math.floor(def.size.w / map.tileWidth)) : gid === GID.BUSH_LARGE ? 2 : 1;
       if (speed !== 1) {

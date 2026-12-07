@@ -123,6 +123,8 @@ export interface AssetDef {
   collision?: CollisionBounds;
   /** Walking speed, as a share of normal, while standing on this asset's tile. */
   walkSpeed?: number;
+  /** Turns see-through while your character is behind it. */
+  translucent?: boolean;
   /** Per-look settings, keyed by look name (tree types). */
   variants?: Record<string, AssetVariant>;
   interaction?: AssetInteraction;

@@ -3,6 +3,7 @@
   "id": "stepping_stone",
   "name": "Stepping Stones",
   "category": "decor",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:stepping_stone",

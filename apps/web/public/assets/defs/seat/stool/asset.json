@@ -3,6 +3,7 @@
   "id": "stool",
   "name": "Bar Stool",
   "category": "seat",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:stool",

@@ -3,6 +3,7 @@
   "id": "pier_planks",
   "name": "Pier Planks",
   "category": "terrain_tile",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:pier_planks",

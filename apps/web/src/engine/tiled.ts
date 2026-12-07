@@ -24,6 +24,7 @@ import {
   type TreeVariant,
   type WindLevel,
 } from './trees/treeArt';
+import { COVERED_ALPHA, TRUNK_COVERED_ALPHA, fadeToward, hides, type Cover } from './occlusion';
 import { getTreeTextures, type TreeTextureSet } from './trees/treeTextures';
 import { WorldArt, type TileLayerName } from './worldArt';
 import { drawContactShadow } from './shadow';
@@ -718,6 +719,9 @@ export interface TiledMapRenderer {
   update(nowMs?: number): void;
   /** Shake whatever foliage stands on a tile. */
   rustle(tileX: number, tileY: number, nowMs?: number): void;
+  stand(tile: { x: number; y: number } | null, nowMs?: number): void;
+  /** Where your character's feet are: whatever hides them there turns see-through. */
+  setViewer(at: { x: number; y: number } | null): void;
 }
 
 type ShadowSpec = { rx: number; ry: number; y: number; dx?: number };
@@ -753,11 +757,11 @@ const SHADOWS_BY_ASSET_ID: Partial<Record<string, ShadowSpec>> = {
 
 /** Each kind of tree shades as wide a patch of ground as its crown suggests. */
 const TREE_SHADOWS: Record<TreeVariant, ShadowSpec> = {
-  oak: { rx: 38, ry: 11, y: 24 },
-  pine: { rx: 25, ry: 8, y: 24 },
-  willow: { rx: 36, ry: 11, y: 24 },
-  birch: { rx: 17, ry: 6, y: 24 },
-  cedar: { rx: 33, ry: 10, y: 24 },
+  oak: { rx: 61, ry: 18, y: 19 },
+  pine: { rx: 40, ry: 13, y: 19 },
+  willow: { rx: 58, ry: 18, y: 19 },
+  birch: { rx: 27, ry: 10, y: 19 },
+  cedar: { rx: 53, ry: 16, y: 19 },
 };
 
 function prefersReducedMotion(): boolean {
@@ -766,6 +770,26 @@ function prefersReducedMotion(): boolean {
   } catch {
     return false;
   }
+}
+
+/** A sprite as something that can hide a character, read from the picture it is showing now. */
+function coverOf(s: Sprite): Cover {
+  const w = s.width, h = s.height;
+  const source = s.texture.source;
+  const pixels = source?.resource as unknown;
+  return {
+    left: s.x - s.anchor.x * w,
+    top: s.y - s.anchor.y * h,
+    w,
+    h,
+    // what has no sort row is overhead, like a tree's crown
+    footY: (s as Sprite & { footY?: number }).footY ?? null,
+    solidAt(x, y) {
+      if (!ArrayBuffer.isView(pixels)) return true;
+      const px = Math.floor((x / w) * source.width), py = Math.floor((y / h) * source.height);
+      return (pixels as Uint8Array)[(py * source.width + px) * 4 + 3]! > 0;
+    },
+  };
 }
 
 export function renderTiledMap(
@@ -779,6 +803,11 @@ export function renderTiledMap(
   applyAssetCollision(map, (gid) => loader.getAssetDefByGid(gid));
   const trees: TreeInstance[] = [];
   const treeAt = new Map<string, TreeInstance>();
+  const coveredAlphaOf = new Map<Sprite, number>();
+  // without a catalog, trees (crowns and trunks) are what can be seen through
+  const mark = (sprite: Sprite, def: AssetDef | undefined, fallback = false, coveredAlpha = COVERED_ALPHA) => {
+    if (def ? def.translucent : fallback) coveredAlphaOf.set(sprite, coveredAlpha);
+  };
 
   const placeTreeTrunk = (
     x: number,
@@ -798,6 +827,7 @@ export function renderTiledMap(
     (trunk as any).footY = footY;
     trunk.zIndex = Math.round(footY);
     targetContainer.addChild(trunk);
+    mark(trunk, def, true, TRUNK_COVERED_ALPHA);
     const tree: TreeInstance = { tileX: x, tileY: y, look, trunk, canopy: null, textures, frame: 0, wind: 0 };
     trees.push(tree);
     treeAt.set(`${x},${y}`, tree);
@@ -817,6 +847,7 @@ export function renderTiledMap(
     // (x, y) is the canopy tile, one above the trunk
     sprite.position.set(x * map.tileWidth + map.tileWidth / 2, (y + 2) * map.tileHeight);
     targetContainer.addChild(sprite);
+    mark(sprite, loader.getAssetDefByGid(map.canopy[y * map.width + x]!), true, COVERED_ALPHA);
     tree.canopy = sprite;
     return true;
   };
@@ -858,7 +889,9 @@ export function renderTiledMap(
             if (placeTreeCanopy(x, y, targetContainer)) continue;
           }
 
-          if (layerName !== 'canopy' && worldArt.tileFromDef(layerName, def, x, y, targetContainer)) {
+          const drawn = layerName !== 'canopy' && worldArt.tileFromDef(layerName, def, x, y, targetContainer);
+          if (drawn) {
+            mark(drawn, def);
             continue;
           }
 
@@ -887,6 +920,7 @@ export function renderTiledMap(
           }
 
           targetContainer.addChild(sprite);
+          mark(sprite, def);
           continue;
         }
 
@@ -968,6 +1002,7 @@ export function renderTiledMap(
     }
 
     layers.entityLayer.addChild(sprite);
+    mark(sprite, def);
     propSprites.push(sprite);
   }
   layers.entityLayer.sortChildren();
@@ -999,6 +1034,23 @@ export function renderTiledMap(
   }
   layers.groundDecorLayer.addChild(shadows);
 
+  // The sprites of assets marked translucent
+  const fading = [...layers.entityLayer.children, ...layers.canopyLayer.children].filter(
+    (c): c is Sprite => c instanceof Sprite && coveredAlphaOf.has(c)
+  );
+  let viewer: { x: number; y: number } | null = null;
+  let fadedAt: number | null = null;
+  const stepFades = (nowMs: number) => {
+    const elapsed = fadedAt === null ? 0 : nowMs - fadedAt;
+    fadedAt = nowMs;
+    for (const sprite of fading) {
+      const covered = !!viewer && hides(coverOf(sprite), viewer.x, viewer.y);
+      if (covered || sprite.alpha < 1) {
+        sprite.alpha = fadeToward(sprite.alpha, covered, elapsed, coveredAlphaOf.get(sprite));
+      }
+    }
+  };
+
   return {
     waterSprites: worldArt.waterSprites,
     get currentWaterFrame() {
@@ -1008,6 +1060,12 @@ export function renderTiledMap(
     propSprites,
     rustle(tileX: number, tileY: number, nowMs = Date.now()) {
       worldArt.rustle(tileX, tileY, nowMs);
+    },
+    stand(tile: { x: number; y: number } | null, nowMs = Date.now()) {
+      worldArt.stand(tile, nowMs);
+    },
+    setViewer(at: { x: number; y: number } | null) {
+      viewer = at;
     },
     update(nowMs = Date.now()) {
       // Trees sway on wall-clock time: each is offset in the cycle, and gusts pass through west to east
@@ -1021,6 +1079,8 @@ export function renderTiledMap(
           tree.canopy.texture = tree.textures.canopy[wind][frame];
         }
       }
+
+      stepFades(nowMs);
 
       // Water, foam, fire, flowers and grass: all on wall-clock time
       worldArt.update(nowMs);

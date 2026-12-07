@@ -1,5 +1,6 @@
 import { woodWall, type WallLook, type WoodWallKind } from './woodWalls';
 import { bush, type BushSize } from './bushes';
+import { tallGrass } from './tallGrass';
 import { cottage } from './house';
 import { boulder, type BoulderSize } from './boulders';
 import { BufferImageSource, Texture } from 'pixi.js';
@@ -51,6 +52,7 @@ export const art = {
   sand: (v: number) => textureOf(`sand:${v}`, () => tiles.sand(v)),
   bush: (v: number, f: number, size: BushSize = 'small') =>
     textureOf(`${size === 'small' ? 'bush' : `bush_${size}`}:${v}:${f}`, () => bush(v, f, size)),
+  tallGrass: (v: number, f: number) => textureOf(`tall_grass:${v}:${f}`, () => tallGrass(v, f)),
   woodWall: (kind: WoodWallKind, look: WallLook = 'front') =>
     textureOf(`${kind}:${look}`, () => woodWall(kind, look)),
   boulder: (size: BoulderSize, v: number) => textureOf(`boulder_${size}:${v}`, () => boulder(size, v)),

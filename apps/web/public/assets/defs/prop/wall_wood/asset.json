@@ -3,6 +3,7 @@
   "id": "wall_wood",
   "name": "Wooden Wall",
   "category": "prop",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:wall_wood",

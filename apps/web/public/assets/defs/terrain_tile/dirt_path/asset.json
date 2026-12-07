@@ -3,6 +3,7 @@
   "id": "dirt_path",
   "name": "Dirt Path",
   "category": "terrain_tile",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:dirt_path",

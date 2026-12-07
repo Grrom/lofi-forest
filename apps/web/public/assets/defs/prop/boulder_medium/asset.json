@@ -3,6 +3,7 @@
   "id": "boulder_medium",
   "name": "Medium Boulder",
   "category": "prop",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:boulder_medium",

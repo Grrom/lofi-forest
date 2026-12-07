@@ -3,6 +3,7 @@
   "id": "water_0",
   "name": "Water",
   "category": "terrain_tile",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:water_0",

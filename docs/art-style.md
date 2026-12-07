@@ -30,7 +30,7 @@ Every asset in the game must share the exact same 1:1 pixel scale. Never mix 16�
 - **Camera Angle:** High-angle **3/4 oblique perspective (~50° downward tilt)**.
 - **Object Framing:** Always show the top surfaces of objects—broad rounded tree canopies, visible tabletops/benches, and the crown of characters' heads/hats—with slightly foreshortened vertical faces and trunks.
 - **Depth Sorting:** Dynamic Y-sorting every frame by each entity's ground-contact point (`baseY` / `footY`).
-- **Contact Shadows:** Every character, tree, and prop casts a soft, translucent horizontal elliptical shadow (`rgba(15, 18, 30, 0.35)`) anchored directly at `baseY` so nothing looks like it is floating.
+- **Contact Shadows:** Every character, tree, and prop casts a soft, translucent horizontal elliptical shadow (`rgba(15, 18, 30, 0.35)`) anchored directly at `baseY` so nothing looks like it is floating. It is soft: three stacked ellipses, faint at the rim, reaching that strength in the middle (`engine/shadow.ts`).
 
 ---
 
@@ -40,7 +40,7 @@ Every asset in the game must share the exact same 1:1 pixel scale. Never mix 16�
 - **Strictly Forbidden on Sprites:** No `createRadialGradient` / `createLinearGradient`, no `ctx.filter = 'blur(...)'`, no semi-transparent brush strokes, and no random per-pixel noise (`Math.random()`).
 - **Cel-Shaded Pixel Clusters:** Use clean, deliberate **3-to-4 tone ramps** per material (highlight, mid-tone, shadow, outline) with sharp, solid boundaries between color bands.
 - **Global Light Direction:** Consistent **top-left key light** across all assets (highlights on top-left edges, shadows tucked into bottom-right crescents).
-- **Selective Outlines ("Sel-Out"):** Use crisp, 1-pixel opaque outlines in a deep, hue-shifted dark tone matching the material—never pure `#000000` everywhere:
+- **Selective Outlines ("Sel-Out"):** Use crisp, 1-pixel opaque outlines in a deep, hue-shifted dark tone matching the material—never pure `#000000`. Characters, trees and bushes tone each edge pixel from the fill beside it (`art/selout.ts`: cool indigo in shadow, warmer on top-left edges, snapped to the palette) and soften stair steps on canopies, hats, hair and shoulders with one inner mid-tone pixel. Other props use one ink per material:
   - Characters & outfits: `#14161a` (universal) / `#1e1824`
   - Foliage & trees: `#18221e`
   - Wood & interiors: `#241816` (pub plank seams use `#2e1c16`)

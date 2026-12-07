@@ -552,4 +552,42 @@ describe('AssetsTab', () => {
     fireEvent.change(picture, { target: { value: '1' } });
     expect((screen.getByLabelText('Col X') as HTMLInputElement).value).toBe('3');
   });
+
+  it('draws on a pixels asset, undoes, and saves the edited picture', async () => {
+    const dot: AssetDef = {
+      schemaVersion: 1,
+      id: 'dot',
+      name: 'Dot',
+      category: 'prop',
+      visual: { kind: 'pixels', colors: { a: 'wood.mid' }, rows: ['a.', '..'] },
+      size: { w: 2, h: 2 },
+      baseY: 2,
+    };
+    const posted: AssetDef[] = [];
+    const fetchFn = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+      if (String(url).includes('/__studio/save')) {
+        const body = JSON.parse(String(init?.body));
+        posted.push(JSON.parse(body.text));
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      return new Response(JSON.stringify(makeCatalog([dot])), { status: 200 });
+    }) as unknown as typeof fetch;
+    render(<AssetsTabHarness fetchFn={fetchFn} />);
+
+    fireEvent.click(await screen.findByText('Dot'));
+    const canvas = screen.getByLabelText('Pixel editor canvas');
+    const zoom = Number((screen.getByLabelText('Editor zoom') as HTMLSelectElement).value);
+    const tap = (x: number, y: number) => {
+      fireEvent.pointerDown(canvas, { clientX: x * zoom + 1, clientY: y * zoom + 1 });
+      fireEvent.pointerUp(canvas);
+    };
+    fireEvent.click(screen.getByLabelText('Paint water.mid'));
+    tap(1, 0);
+    tap(1, 1);
+    fireEvent.click(screen.getByText('Undo'));
+    fireEvent.click(screen.getByText('Save Asset'));
+
+    await waitFor(() => expect(posted).toHaveLength(1));
+    expect(posted[0]!.visual).toEqual({ kind: 'pixels', colors: { a: 'wood.mid', b: 'water.mid' }, rows: ['ab', '..'] });
+  });
 });

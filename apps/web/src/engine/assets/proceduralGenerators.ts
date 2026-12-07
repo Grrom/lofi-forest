@@ -19,6 +19,7 @@ export const PROCEDURAL_GENERATORS: Readonly<Record<string, ProceduralTextureGen
   'proc:wall_wood_window': () => getTilePlaceholder('wall_wood_window'),
   'proc:wall_wood_low': () => getTilePlaceholder('wall_wood_low'),
   'proc:bush': () => art.bush(0, 0),
+  'proc:tall_grass': () => art.tallGrass(0, 0),
   'proc:bush_medium': () => getTilePlaceholder('bush_medium'),
   'proc:bush_large': () => getTilePlaceholder('bush_large'),
   'proc:boulder_small': () => getTilePlaceholder('boulder_small'),

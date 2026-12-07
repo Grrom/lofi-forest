@@ -87,6 +87,7 @@ A **ramp** is four tones, lit to dark. Flat shading with 3 to 4 tones per materi
 - **Tones, not gradients.** 3 to 4 flat tones per material. Shade colours lean warm-dark (`rampOf` mixes toward
   `0x1e1028`), never grey.
 - **A dark outline** on things that stand on the ground (props, characters, trees, icons). Ground tiles have none.
+  Characters, trees and bushes use `selOut` / `selOutPixels` (`art/selout.ts`) instead of a single ink.
 - **Tiles are 32 x 32**, the map's `TILE_SIZE`. Things taller than a tile (trees, campfire) are separate sprites.
 - **Palette**: only the shared palette (`art/palette.ts`, which mirrors `ART_PALETTE`; see `art-style.md` Section 4).
   No new hex values and no `mix()` in painters; `artPalette.test.ts` enforces it.
@@ -160,7 +161,8 @@ A canopy is a list of **leaf shapes** (ellipses for clumps and pads, tapered spi
 in a depth buffer, flattened to 4 tones with an outline. Shapes of one group nudge by whole pixels per sway frame: higher
 ones move more, with a phase lag, so it steps like hand-drawn frames. The trunk, limbs and roots are tapered strokes
 (`LIMBS`) in the static trunk sprite; the canopy is drawn over it in the same frame (`canopyMetrics().ground` is the row
-that sits on the ground line). To add a variant: add it to `TREE_VARIANTS`, `SIZE`, `PALETTES`, `layoutFor`, `LIMBS` and
+that sits on the ground line). Shapes are written in design units (`DESIGN`) and drawn `TREE_SCALE` times larger at the
+same pixel density; a picture can be at most 256 rows. To add a variant: add it to `TREE_VARIANTS`, `DESIGN`, `PALETTES`, `layoutFor`, `LIMBS` and
 `TREE_SHADOWS` (`tiled.ts`). Choose canvas sizes so **nothing touches the border in any frame or wind level** (a test
 enforces this). Wind is `windAt(nowMs, tileX)` (gusts roll west to east); timing is `swayFrameAt`. `treeLook(x, y)` picks
 the variant by tile, deterministically. The tree assets hold exported copies of these pictures, which override the

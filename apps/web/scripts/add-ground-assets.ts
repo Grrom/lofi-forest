@@ -3,6 +3,7 @@
 //   pnpm --filter web exec tsx --conditions=development scripts/add-ground-assets.ts
 import { SIDE_W, SIDE_X, WOOD_WALL_SIZES, woodWall } from '../src/engine/art/woodWalls';
 import { BUSH_FRAMES, BUSH_SIZES, BUSH_VARIANTS, bush } from '../src/engine/art/bushes';
+import { TALL_GRASS_FRAMES, TALL_GRASS_VARIANTS, tallGrass } from '../src/engine/art/tallGrass';
 import { BOULDER_SIZES, BOULDER_VARIANTS, boulder } from '../src/engine/art/boulders';
 import { COTTAGE_H, COTTAGE_W, cottage } from '../src/engine/art/house';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -53,6 +54,7 @@ const blank = (id: string, name: string, category: string, gid: number, extra: o
   id,
   name,
   category,
+  translucent: false,
   visual: { kind: 'pixels', behavior: `proc:${id}`, colors: {}, sets: {} },
   baseY: 32,
   size: { w: 32, h: 32 },
@@ -85,6 +87,9 @@ add('prop/bush', blank('bush', 'Bush', 'prop', 24, { walkSpeed: 0.5 }),
     Object.fromEntries(Array.from({ length: BUSH_VARIANTS }, (_, v) =>
       Array.from({ length: BUSH_FRAMES }, (_, f) => [`${id}:${v}:${f}`, bush(v, f, size)] as const)).flat()));
 });
+add('prop/tall_grass', blank('tall_grass', 'Tall Grass', 'prop', 30, { walkSpeed: 0.75 }),
+  Object.fromEntries(Array.from({ length: TALL_GRASS_VARIANTS }, (_, v) =>
+    Array.from({ length: TALL_GRASS_FRAMES + 1 }, (_, f) => [`tall_grass:${v}:${f}`, tallGrass(v, f)] as const)).flat()));
 const WALL_NAMES = { wall_wood: 'Wooden Wall', wall_wood_window: 'Wooden Window Wall', wall_wood_low: 'Low Wooden Wall' };
 (Object.keys(WALL_NAMES) as (keyof typeof WALL_NAMES)[]).forEach((kind, i) => {
   const { w, h } = WOOD_WALL_SIZES[kind];

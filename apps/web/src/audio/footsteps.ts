@@ -47,7 +47,7 @@ interface Walker {
 
 export type Footfall = 'step' | 'land';
 
-const isAirborne = (action: PlayerAction) => action === 'jump' || action === 'runjump';
+export const isAirborne = (action: PlayerAction) => action === 'jump' || action === 'runjump';
 
 /** Decides, from successive wall-clock samples of the player, when a foot hits the ground, and how. */
 export class FootstepTracker {

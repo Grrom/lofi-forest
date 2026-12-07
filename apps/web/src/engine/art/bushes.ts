@@ -1,6 +1,7 @@
 // Bushes to wade through in three sizes and three kinds, each swaying in the breeze. Ground shadows are drawn by the map, not
 // here. Pure: no Pixi.
 
+import { selOut } from './selout';
 import { PAL } from './palette';
 import { Pix, hash3, type Ramp } from './pix';
 
@@ -85,5 +86,5 @@ export function bush(variant: number, frame: number, size: BushSize = 'small'): 
       else p.rect(bx - 1, by, 3, 1, SW.cream).rect(bx, by - 1, 1, 3, SW.cream).set(bx, by, SW.mustard);
     }
   });
-  return p.outline(FO.deep);
+  return selOut(p, true);
 }

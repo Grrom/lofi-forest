@@ -5,6 +5,7 @@
 //
 // Pure module: no Pixi imports, nothing random at draw time (every number comes from the tree's variant and shape).
 
+import { selOutPixels } from '../art/selout';
 import { PAL } from '../art/palette';
 
 export type TreeVariant = 'oak' | 'pine' | 'willow' | 'birch' | 'cedar';
@@ -20,19 +21,31 @@ export type WindLevel = 0 | 1;
 export const WIND_LEVELS = 2;
 const AMPLITUDE: Record<WindLevel, number> = { 0: 1, 1: 2.4 };
 /** The roots meet the ground this many px above the bottom of the trunk sprite. */
-export const ROOT_MARGIN = 8;
+export const ROOT_MARGIN = 13;
+/** Trees are designed in smaller units and drawn this much larger, still one art pixel per pixel. */
+export const TREE_SCALE = 1.6;
 
 /**
  * Canvas sizes. Designs are measured from the foot of the tree: x across from the trunk, `up` above the ground.
  * `canopyUp` is how high above the ground the top row of the canopy canvas is.
  */
-const SIZE: Record<TreeVariant, { cw: number; ch: number; canopyUp: number; tw: number; th: number }> = {
+const DESIGN: Record<TreeVariant, { cw: number; ch: number; canopyUp: number; tw: number; th: number }> = {
   oak: { cw: 160, ch: 136, canopyUp: 156, tw: 128, th: 112 },
   pine: { cw: 96, ch: 160, canopyUp: 174, tw: 48, th: 48 },
   willow: { cw: 144, ch: 144, canopyUp: 148, tw: 96, th: 104 },
   birch: { cw: 96, ch: 152, canopyUp: 176, tw: 64, th: 160 },
   cedar: { cw: 144, ch: 144, canopyUp: 168, tw: 96, th: 160 },
 };
+
+const grow = (n: number) => 2 * Math.ceil((n * TREE_SCALE) / 2);
+/** The canvases as drawn. */
+const SIZE = Object.fromEntries(
+  TREE_VARIANTS.map((v) => {
+    const d = DESIGN[v];
+    // a trunk keeps its root margin below the foot, whatever the scale; asset pictures are at most 256 rows
+    return [v, { cw: grow(d.cw), ch: grow(d.ch), canopyUp: grow(d.canopyUp), tw: grow(d.tw), th: Math.min(256, grow(d.th - 8) + ROOT_MARGIN) }];
+  })
+) as typeof DESIGN;
 
 export interface TreePixels {
   w: number;
@@ -48,7 +61,6 @@ type Ramp = [number, number, number, number]; // lit to dark, 0xRRGGBB
 
 interface Palette {
   leaves: Ramp;
-  leafInk: number;
   bark: Ramp;
   barkInk: number;
 }
@@ -58,18 +70,16 @@ const { foliage: FO, grass: GR, wood: WD, pubWood: PW, stone: ST, swatch: SW } =
 const BROWN: Ramp = [PW.highlight, PW.mid, PW.shadow, WD.deep];
 
 const PALETTES: Record<TreeVariant, Palette> = {
-  oak: { leaves: [FO.highlight, FO.mid, FO.shadow, FO.deep], leafInk: FO.deep, bark: BROWN, barkInk: PW.deep },
-  pine: { leaves: [FO.mid, GR.shadow, FO.shadow, FO.deep], leafInk: FO.deep, bark: BROWN, barkInk: PW.deep },
-  willow: { leaves: [FO.highlight, GR.highlight, GR.mid, GR.shadow], leafInk: FO.shadow, bark: BROWN, barkInk: PW.deep },
+  oak: { leaves: [GR.highlight, FO.mid, FO.shadow, FO.deep], bark: BROWN, barkInk: PW.deep },
+  pine: { leaves: [FO.mid, FO.shadow, GR.deep, FO.deep], bark: BROWN, barkInk: PW.deep },
+  willow: { leaves: [FO.highlight, FO.mid, GR.shadow, FO.shadow], bark: BROWN, barkInk: PW.deep },
   birch: {
     leaves: [FO.highlight, GR.highlight, FO.mid, GR.shadow],
-    leafInk: FO.shadow,
     bark: [SW.cream, ST.highlight, ST.mid, ST.shadow],
     barkInk: ST.deep,
   },
   cedar: {
-    leaves: [GR.highlight, GR.mid, GR.shadow, GR.deep],
-    leafInk: FO.deep,
+    leaves: [GR.mid, GR.shadow, GR.deep, FO.deep],
     bark: [WD.highlight, WD.mid, WD.shadow, WD.deep],
     barkInk: WD.deep,
   },
@@ -141,6 +151,8 @@ interface Leaf {
   ry: number;
   x2?: number;
   y2?: number;
+  /** A conifer's tip: runs to a sharp point, stepped like little skirts of needles. */
+  point?: boolean;
   z: number;
   /** Shapes of one group move together, and a line is drawn where one group passes in front of another. */
   group: number;
@@ -160,7 +172,7 @@ interface Layout {
 function layoutFor(variant: TreeVariant, shape: number): Layout {
   const rng = mulberry32(variantIndex(variant) * 1000 + shape * 7919 + 11);
   const jit = (s: number) => (rng() - 0.5) * 2 * s;
-  const { cw, canopyUp } = SIZE[variant];
+  const { cw, canopyUp } = DESIGN[variant];
   const leaves: Leaf[] = [];
   const moss: Layout['moss'] = [];
   const nuts: Layout['nuts'] = [];
@@ -186,80 +198,109 @@ function layoutFor(variant: TreeVariant, shape: number): Layout {
     leaves.push({ x, y, x2, y2, rx: half, ry: half, z, group, up, phase });
 
   if (variant === 'oak') {
+    // a broad crown of separate round heads, with limbs showing in the gaps between the lower ones
     const crown: [number, number, number, number, number][] = [
       // dx, up, rx, ry, depth
-      [-2, 126, 24, 18, 0], [-32, 114, 21, 16, 2], [30, 116, 22, 16, 1],
-      [-52, 90, 20, 15, 5], [-18, 96, 24, 18, 8], [22, 94, 23, 17, 7], [52, 88, 20, 15, 4],
-      [-48, 64, 17, 13, 10], [2, 72, 20, 14, 12], [46, 62, 18, 13, 11],
+      [-4, 130, 23, 18, 0], [-34, 118, 21, 17, 3], [28, 120, 23, 17, 2],
+      [-52, 94, 21, 17, 6], [-13, 106, 24, 19, 10], [27, 97, 22, 17, 9], [51, 92, 20, 16, 5],
+      [-52, 66, 17, 14, 11], [-26, 80, 20, 15, 13], [8, 76, 19, 14, 14], [47, 66, 19, 14, 12],
     ];
     for (const [dx, up, rx, ry, z] of crown) {
-      clump(dx + jit(3), up + jit(2.5) - shape * (Math.abs(dx) < 20 ? 2 : 0), rx + jit(1.5), ry + jit(1), z, (up - 55) / 75);
+      clump(dx + jit(2), up + jit(2) - shape * (Math.abs(dx) < 20 ? 2 : 0), rx + jit(1), ry + jit(1), z * 2, (up - 55) / 75);
     }
-    for (let i = 0; i < 7; i++) nuts.push([X(jit(52)), Y(54 + rng() * 22)]);
+    for (const [nx, ny] of [[-43, 53], [-34, 60], [-8, 62], [24, 59], [33, 54], [58, 53]] as const) {
+      nuts.push([X(nx + jit(2)), Y(ny + jit(2))]);
+    }
   } else if (variant === 'willow') {
     const dome: [number, number, number, number, number][] = [
-      [-6, 120, 30, 20, 4], [22, 116, 26, 18, 3], [-34, 102, 24, 20, 6], [38, 98, 24, 19, 5], [2, 104, 30, 20, 8],
+      [8, 120, 26, 18, 2], [-20, 108, 24, 19, 8], [36, 100, 22, 18, 6], [-43, 91, 19, 17, 11], [8, 94, 25, 18, 14],
     ];
     for (const [dx, up, rx, ry, z] of dome) {
       const group = clump(dx + jit(2), up + jit(2) - shape * 3, rx, ry, z, 0.5);
-      // curtains of strands falling from the clump
+      // curtains of strands falling from the clump, the middle ones short so the trunk shows
       const phase = rng() * 1.2;
-      for (let sx = -rx + 3; sx <= rx - 3; sx += 6) {
-        const top = up - ry * 0.35 + jit(5);
-        const outer = Math.abs(dx + sx) / 62;
-        const end = Math.max(14, 18 + (1 - outer) * 30 + jit(14) + (Math.abs(dx + sx) < 22 ? 28 : 0));
-        spike(X(dx + sx), Y(top), X(dx + sx * 1.08 + jit(2)), Y(end), 4.6, z + 1 + rng() * 6, group, 1, phase + jit(0.5));
+      for (let sx = -rx + 4; sx <= rx - 4; sx += 7) {
+        const top = up - ry * 0.2 + jit(5);
+        const across = Math.abs(dx + sx);
+        const end = across < 24 ? 54 + jit(12) : Math.max(14, 20 + jit(14) + Math.max(0, across - 50));
+        spike(X(dx + sx), Y(top), X(dx + sx * 1.1 + jit(1.5)), Y(end), 4.2, z + 1 + rng() * 6, group, 1, phase + jit(0.5));
       }
     }
   } else if (variant === 'pine') {
+    // stacked skirts of drooping boughs, each ragged at the hem and casting onto the one below
     const tiers = shape === 0 ? 7 : 8;
     const top = 168, bottom = 27;
     for (let k = tiers - 1; k >= 0; k--) {
       const t = k / (tiers - 1); // 0 the tip, 1 the skirt
       const group = groups++, phase = rng() * 1.2, free = 1 - t * 0.8;
-      const apex = top - 8 - t * (top - bottom - 42);
-      const half = 9 + t * (shape === 0 ? 33 : 29);
-      const drop = 17 + t * 8;
-      const boughs = 3 + Math.round(t * 5);
+      const apex = top - 10 - t * (top - bottom - 42);
+      const half = 11 + t * (shape === 0 ? 32 : 29);
+      const drop = 14 + t * 11;
+      const boughs = 3 + Math.round(t * 4);
       for (let i = 0; i <= boughs; i++) {
         const u = (i / boughs) * 2 - 1; // -1 left tip, 1 right tip
         const ex = u * half + jit(2);
-        const end = apex - drop - (1 - Math.abs(u)) * 7 + jit(2.5);
-        spike(X(0), Y(apex + 8), X(ex), Y(end), 5 + t * 2.5, (tiers - k) * 12 + (1 - Math.abs(u)) * 4 + rng(), group, free, phase);
+        const end = apex - drop - (1 - Math.abs(u)) * 7 + (i % 2) * 4 + jit(2);
+        spike(X(u * 2), Y(apex + (k === 0 ? -5 : 9)), X(ex), Y(end), 2.5 + t * 6, (tiers - k) * 12 + (1 - Math.abs(u)) * 4 + rng(), group, free, phase);
       }
     }
-    spike(X(0), Y(top + 3), X(0), Y(top - 16), 1, tiers * 12 + 8, 0, 1, 0);
-    // the tip is drawn point upwards
-    const tip = leaves[leaves.length - 1]!;
-    [tip.x, tip.y, tip.x2, tip.y2, tip.rx] = [tip.x2!, tip.y2!, tip.x, tip.y, 5];
+    // the tip: a serrated point running down into the top skirt, and moving with it
+    const crest = groups - 1, sway = leaves[leaves.length - 1]!.phase;
+    spike(X(0), Y(top - 19), X(0), Y(top + 5), 6.8, tiers * 12 + 8, crest, 1, sway);
+    leaves[leaves.length - 1]!.point = true;
   } else if (variant === 'birch') {
+    // airy heads of separate little leaves
     const crown: [number, number, number, number][] = [
-      [2, 156, 14, 12], [18, 138, 13, 11], [-12, 134, 15, 12], [6, 118, 14, 11],
-      [-24, 104, 13, 11], [21, 100, 15, 12], [-6, 94, 11, 9], [-18, 74, 12, 10], [20, 66, 11, 9],
+      [2, 156, 15, 13], [18, 138, 14, 12], [-12, 133, 15, 12], [6, 117, 13, 11],
+      [-22, 103, 13, 11], [21, 99, 15, 12], [-5, 93, 10, 9], [-18, 73, 13, 11], [20, 65, 11, 9],
     ];
-    crown.forEach(([dx, up, rx, ry], i) => clump(dx + jit(2.5), up + jit(2.5) + shape * (i % 2 ? 3 : -2), rx, ry, i, (up - 55) / 105));
+    crown.forEach(([dx, up, rx, ry], i) => {
+      const group = groups++, phase = rng() * 1.2, free = (up - 55) / 105;
+      const x = X(dx + jit(2.5)), y = Y(up + jit(2.5) + shape * (i % 2 ? 3 : -2));
+      const sprig = (lx: number, ly: number, r: number, z: number) =>
+        leaves.push({ x: lx, y: ly, rx: r, ry: r * 0.85, z, group, up: free, phase });
+      sprig(x, y, Math.min(rx, ry) - 4, i);
+      for (let n = 0; n < 22; n++) {
+        const a = n * 2.4 + jit(0.4), d = Math.sqrt((n + 0.5) / 22);
+        sprig(x + Math.cos(a) * d * (rx - 2), y + Math.sin(a) * d * (ry - 2), 2.2 + rng() * 1.4, i + rng() * 3);
+      }
+    });
   } else {
-    // cedar: flat pads of needles stepped up a crooked trunk
+    // cedar: flat, ragged pads of needles stepped up a gnarled trunk, hung with moss
     const pads: [number, number, number, number][] = [
-      [4, 148, 28, 10], [-30, 128, 26, 9], [32, 120, 28, 10], [-4, 110, 22, 9],
-      [-42, 96, 24, 9], [36, 88, 24, 9], [-30, 68, 20, 8], [42, 58, 18, 7],
+      [3, 146, 30, 9], [-32, 128, 27, 8], [34, 121, 29, 9], [-6, 108, 20, 7],
+      [-39, 94, 24, 8], [37, 87, 26, 8], [-33, 66, 22, 7], [42, 56, 19, 7],
     ];
     pads.forEach(([dx, up, rx, ry], i) => {
       const x = dx + jit(2), y = up + jit(2) - shape * (i % 3) * 2, free = (up - 50) / 100;
-      const g = clump(x - rx * 0.4, y - 1, rx * 0.62, ry, i * 2, free);
-      for (const [ox, oy, k] of [[rx * 0.4, 0, 0.62], [0, 4, 0.58]] as const) {
-        clump(x + ox, y + oy, rx * k, ry, i * 2 + 1, free);
-        // the three clumps of a pad move as one
-        for (let j = leaves.length - 1; j >= 0 && leaves[j]!.group === groups - 1; j--) {
-          leaves[j]!.group = g;
-          leaves[j]!.phase = leaves[0]!.phase + i;
-        }
-        groups--;
+      const group = groups++, phase = rng() * 1.2;
+      for (const [ox, oy, k] of [[-0.46, -1, 0.56], [0.46, -1, 0.56], [0, 3, 0.58]] as const) {
+        leaves.push({ x: X(x + ox * rx), y: Y(y + oy), rx: rx * k, ry, z: i * 2 + (oy > 0 ? 0 : 1), group, up: free, phase });
       }
-      for (let m = 0; m < 4; m++) moss.push([Math.round(X(x + jit(rx * 0.8))), Math.round(Y(y - ry + 3)), Math.round(5 + rng() * 11), g]);
+      // needle tufts breaking the hem and the ends
+      for (let sx = -rx + 3; sx <= rx - 3; sx += 5) {
+        const from = y - ry * 0.2, lean = (sx / rx) * 5;
+        spike(X(x + sx), Y(from), X(x + sx + lean), Y(from - ry - rng() * 3), 2.8, i * 2 + 1.5, group, free, phase);
+      }
+      for (let m = 0; m < 3; m++) moss.push([Math.round(X(x + jit(rx * 0.75))), Math.round(Y(y - ry + 2)), Math.round(7 + rng() * 11), group]);
     });
   }
-  return { leaves, moss, nuts };
+  // from design units to canvas pixels, growing from the foot of the tree
+  const size = SIZE[variant];
+  const gx = (x: number) => size.cw / 2 + (x - cx) * TREE_SCALE;
+  const gy = (y: number) => size.canopyUp - (canopyUp - y) * TREE_SCALE;
+  return {
+    leaves: leaves.map((l) => ({
+      ...l,
+      x: gx(l.x),
+      y: gy(l.y),
+      rx: l.rx * TREE_SCALE,
+      ry: l.ry * TREE_SCALE,
+      ...(l.x2 === undefined ? {} : { x2: gx(l.x2), y2: gy(l.y2!) }),
+    })),
+    moss: moss.map(([x, y, len, g]): Layout['moss'][number] => [Math.round(gx(x)), Math.round(gy(y)), Math.round(len * TREE_SCALE), g]),
+    nuts: nuts.map(([x, y]): [number, number] => [gx(x), gy(y)]),
+  };
 }
 
 /** The sprite size of a canopy, the lowest row its foliage reaches, and the row that sits on the ground line. */
@@ -288,17 +329,10 @@ function put(buf: Uint8Array, w: number, x: number, y: number, rgb: number, a = 
   buf[o + 3] = a;
 }
 
-/** Ink every empty pixel that touches a solid one. */
-function inkAround(rgba: Uint8Array, solid: Uint8Array, w: number, h: number, ink: number) {
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const i = y * w + x;
-      if (solid[i]) continue;
-      if ((x > 0 && solid[i - 1]) || (x < w - 1 && solid[i + 1]) || (y > 0 && solid[i - w]) || (y < h - 1 && solid[i + w])) {
-        put(rgba, w, x, y, ink);
-      }
-    }
-  }
+/** Outline the solid pixels, each edge in a dark tone of the colour beside it. */
+function inkAround(rgba: Uint8Array, solid: Uint8Array, w: number, soften = false) {
+  const fill = Array.from(solid, (on, i) => (on ? (rgba[i * 4]! << 16) | (rgba[i * 4 + 1]! << 8) | rgba[i * 4 + 2]! : -1));
+  for (const [i, c] of selOutPixels(fill, w, soften ? () => true : undefined)) put(rgba, w, i % w, (i / w) | 0, c);
 }
 
 /** One frame of a tree's canopy. */
@@ -341,7 +375,9 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
           const u = (x - cx) / b.rx, v = (y - cy) / b.ry, d2 = u * u + v * v;
           if (d2 > 1) continue;
           const nz = Math.sqrt(1 - d2);
-          paint(x, y, b.z + nz * Math.min(b.rx, b.ry) * 0.3, b.group, u * LIGHT[0]! + v * LIGHT[1]! + nz * LIGHT[2]!, x - ox + 64, y - oy + 64);
+          // the underside of every head falls into shade
+          const lit = u * LIGHT[0]! + v * LIGHT[1]! + nz * LIGHT[2]! - Math.max(0, v - 0.2) * 0.5;
+          paint(x, y, b.z + nz * Math.min(b.rx, b.ry) * 0.3, b.group, lit, x - ox + 64, y - oy + 64);
         }
       }
       continue;
@@ -355,14 +391,19 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
       const y = Math.round(b.y + dir * s) + dy;
       const taper = variant === 'willow' ? Math.min(1, (1 - t) * 2.2 + 0.15) : Math.min(1, (1 - t) * 1.1 + 0.12);
       // jagged edges: needles and hanging leaves
-      const half = Math.max(0.6, b.rx * taper - ((s % 4) === 3 ? 1.4 : 0));
+      const notch = variant === 'willow' ? (s % 6 >= 4 ? 1.8 : 0) : s % 4 === 3 ? 1.6 : 0;
+      // how far down its little skirt this row of a tip is: 0 the hem, near 1 tucked under the skirt above
+      const tier = (s % 7) / 7;
+      const half = b.point ? b.rx * (1 - t) * (1.25 - tier * 0.7) : Math.max(0.6, b.rx * taper - notch);
       for (let x = Math.round(mx - half); x <= Math.round(mx + half); x++) {
         const u = Math.max(-1, Math.min(1, (x - mx) / (half + 0.5)));
-        // willow strands have a lit spine and a dark right edge; pine boughs go from shadow at the stem to lit tips
-        const value =
-          variant === 'willow'
-            ? 0.7 - u * 0.55 - t * 0.3 - (u > 0.55 ? 0.45 : 0)
-            : 0.12 - u * 0.3 + t * 0.75 - (u > 0.6 ? 0.3 : 0);
+        // willow strands are chains of leaflets with a dark right edge; pine boughs go from shadow at the stem to lit tips
+        const leaflet = (s + Math.round(Math.abs(x - mx))) % 6;
+        const value = b.point
+          ? 0.55 - u * 0.4 - (((s + Math.round(Math.abs(x - mx) * 0.7)) % 7) / 7) * 0.75 + Math.abs(u) * 0.2
+          : variant === 'willow'
+            ? 0.66 - u * 0.5 - t * 0.28 - (u > 0.45 ? 0.55 : 0) - (leaflet === 0 ? 0.4 : leaflet === 2 ? -0.2 : 0)
+            : 0.02 - u * 0.4 + t * 0.85 - (u > 0.55 ? 0.35 : 0);
         paint(x, y, b.z + (1 - Math.abs(u)) * 1.5, b.group, value, x - Math.round(mx) + 64, s);
       }
     }
@@ -394,7 +435,7 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
     put(rgba, w, i % w, (i / w) | 0, pal.leaves[tone[i]!]!);
     solid[i] = 1;
   }
-  inkAround(rgba, solid, w, h, pal.leafInk);
+  inkAround(rgba, solid, w, true);
 
   const moveOf = (group: number) => {
     const b = L.leaves.find((l) => l.group === group)!;
@@ -410,18 +451,25 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
     }
   }
   for (const [nx, ny] of L.nuts) {
+    // an acorn hangs on a short stalk below the leaves
     const x = Math.round(nx), y = Math.round(ny);
-    if (!solid[y * w + x]) continue;
-    for (let j = 0; j < 4; j++) for (let i = 0; i < 3; i++) {
-      put(rgba, w, x + i, y + j, j === 0 ? WD.deep : j === 1 ? PW.shadow : i === 0 ? SW.mustard : PW.highlight);
-    }
+    const dot = (i: number, j: number, c: number) => put(rgba, w, x + i, y + j, c);
+    dot(1, -2, PW.deep);
+    dot(1, -1, PW.shadow);
+    for (let i = -1; i <= 3; i++) dot(i, 0, i === -1 || i === 3 ? WD.deep : WD.mid);
+    for (let i = -1; i <= 3; i++) dot(i, 1, i === -1 || i === 3 ? WD.deep : WD.shadow);
+    for (let j = 2; j <= 4; j++) for (let i = 0; i <= 2; i++) dot(i, j, i === 0 ? SW.mustard : i === 1 ? PW.highlight : PW.mid);
+    dot(-1, 2, WD.deep); dot(3, 2, WD.deep); dot(-1, 3, WD.deep); dot(3, 3, WD.deep); dot(1, 5, WD.deep);
   }
   if (variant === 'birch') {
-    // sunlit yellow on the tops of the clumps
+    // sunlit yellow-green leaves, thickest toward the top of the tree
     for (let i = 0; i < N; i++) {
-      if (tone[i] !== 0) continue;
+      if (tone[i]! < 0 || tone[i]! > 1) continue;
       const x = i % w, y = (i / w) | 0;
-      if (y < h * 0.42 && hash3(x >> 1, y >> 1, 77 + shape) < (y < h * 0.2 ? 0.4 : 0.16)) put(rgba, w, x, y, PAL.light.core);
+      const r = hash3((x + (y >> 1)) >> 1, y >> 1, 77 + shape);
+      const high = y < h * 0.22;
+      if (tone[i] === 0 && r < (high ? 0.5 : 0.28)) put(rgba, w, x, y, r < (high ? 0.2 : 0.05) ? PAL.light.core : SW.mustard);
+      else if (r > 0.82) put(rgba, w, x, y, FO.highlight);
     }
   }
   return { w, h, rgba, baseX: w / 2, baseY: canopyMetrics(variant, shape).ground };
@@ -432,36 +480,58 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
 type Limb = [number, number, number][];
 
 const LIMBS: Record<TreeVariant, Limb[]> = {
+  // each root leaves the trunk well up its side and eases out along the ground
   oak: [
-    [[0, 0, 12], [-1, 14, 9], [1, 30, 9], [0, 46, 8]],
-    [[-6, 8, 5], [-18, 1, 3.5], [-28, -2, 1]], [[6, 8, 5], [17, 2, 3.5], [29, -1, 1]], [[-2, 6, 4], [-6, -3, 1.5]], [[3, 6, 4], [10, -4, 1.5]],
-    [[-2, 30, 6], [-20, 48, 4.5], [-42, 62, 3]], [[2, 32, 6], [20, 50, 4.5], [44, 60, 2.5]],
-    [[0, 42, 6], [-12, 70, 4], [-24, 100, 2.5]], [[1, 44, 6], [12, 72, 4], [28, 98, 2.5]], [[0, 44, 5], [0, 90, 2.5]],
-    [[-20, 48, 2.5], [-48, 80, 1.5]], [[20, 50, 2.5], [48, 82, 1.5]],
+    [[0, 0, 13], [-1, 14, 11], [1, 30, 10.5], [0, 46, 10]],
+    [[-3, 24, 7], [-9, 9, 6], [-19, 1, 3.5], [-33, -2, 1.2]], [[3, 24, 7], [9, 9, 6], [20, 2, 3.5], [35, -1, 1.2]],
+    [[-1, 18, 6], [-5, 6, 5], [-9, -3, 2]], [[1, 18, 6], [5, 5, 5], [12, -3, 1.8]],
+    [[-1, 24, 8], [-8, 42, 6], [-24, 56, 4.5], [-42, 64, 3], [-56, 72, 2]],
+    [[1, 26, 8], [9, 44, 6], [25, 54, 4], [42, 61, 3], [56, 70, 1.8]],
+    [[-2, 38, 7], [-8, 62, 5], [-18, 82, 4], [-27, 99, 2.5]], [[2, 38, 7], [9, 62, 5], [18, 80, 4], [29, 97, 2.5]],
+    [[0, 44, 7], [1, 68, 5], [3, 94, 3]],
   ],
   pine: [
-    [[0, 0, 8], [0, 12, 6.5], [0, 32, 5.5]],
-    [[-4, 5, 3], [-12, -1, 1]], [[4, 5, 3], [12, -1, 1]],
+    [[0, 0, 9], [0, 12, 7.5], [0, 31, 7]],
+    [[-2, 17, 4], [-6, 6, 3.5], [-15, -2, 1.2]], [[2, 17, 4], [6, 6, 3.5], [15, -2, 1.2]], [[0, 12, 4], [-1, 3, 3.5], [-2, -3, 2]],
   ],
   willow: [
-    [[6, 0, 10], [-3, 16, 7], [-7, 34, 7], [2, 56, 6.5], [4, 90, 4]],
-    [[2, 7, 4], [-13, 0, 2.5], [-23, -2, 1]], [[8, 7, 4], [19, 1, 2.5], [27, -3, 1]], [[6, 5, 3], [3, -4, 1.5]],
-    [[-6, 40, 4], [-24, 62, 3], [-34, 90, 2]], [[2, 54, 4], [22, 74, 3], [36, 90, 2]],
+    [[4, 0, 10], [-3, 15, 8], [-6, 32, 7.5], [1, 52, 7], [4, 72, 5.5], [5, 90, 4]],
+    [[-3, 22, 5], [-6, 8, 5], [-15, 1, 3], [-28, -2, 1.2]], [[-3, 22, 5], [8, 7, 4.5], [20, 1, 3], [31, -3, 1.2]],
+    [[-2, 16, 5], [2, 6, 4], [2, -5, 1.8]],
+    [[-6, 34, 6], [-14, 50, 4], [-26, 66, 3], [-36, 90, 2]], [[0, 50, 6], [13, 64, 4], [26, 76, 3], [36, 90, 2]],
   ],
   birch: [
-    [[0, 0, 6], [-1, 10, 4.2], [1, 60, 4], [-1, 110, 3], [2, 148, 1.5]],
-    [[-2, 4, 2.5], [-9, -2, 1]], [[2, 4, 2.5], [9, -2, 1]],
-    [[0, 56, 1.8], [-18, 72, 1]], [[0, 50, 1.8], [20, 64, 1]], [[0, 80, 2], [-22, 102, 1]],
-    [[0, 84, 2], [20, 100, 1]], [[0, 108, 1.8], [-12, 130, 1]], [[0, 120, 1.8], [16, 136, 1]],
+    [[0, 0, 6], [-1, 12, 4.8], [0, 60, 4.5], [-1, 110, 3.2], [2, 148, 1.5]],
+    [[-1, 13, 3], [-4, 4, 2.8], [-10, -2, 1]], [[1, 13, 3], [4, 4, 2.8], [10, -2, 1]],
+    [[0, 52, 2.2], [-7, 62, 1.8], [-18, 72, 1]], [[0, 46, 2.2], [8, 56, 1.8], [20, 64, 1]],
+    [[0, 76, 2.4], [-9, 88, 1.8], [-22, 102, 1]], [[0, 80, 2.4], [9, 90, 1.8], [20, 100, 1]],
+    [[0, 106, 2], [-5, 118, 1.6], [-12, 130, 1]], [[0, 118, 2], [7, 127, 1.6], [16, 136, 1]],
   ],
   cedar: [
-    [[0, 0, 11], [-5, 16, 8], [6, 40, 7.5], [-7, 70, 6.5], [7, 98, 5], [-3, 122, 4], [4, 146, 2.5]],
-    [[-4, 8, 5], [-17, 0, 3], [-27, -2, 1]], [[3, 8, 5], [16, 1, 3], [26, -2, 1]], [[0, 6, 3], [3, -4, 1.5]],
-    [[2, 46, 3.5], [-14, 62, 2.5], [-30, 66, 1.5]], [[3, 36, 3], [20, 52, 2.5], [40, 56, 1.5]],
-    [[-6, 72, 3.5], [-22, 88, 2.5], [-40, 94, 1.5]], [[2, 82, 3], [18, 84, 2], [34, 86, 1.5]],
-    [[5, 100, 3], [18, 114, 2], [32, 118, 1.5]], [[0, 114, 2.5], [-16, 124, 2], [-30, 126, 1.5]],
+    [[0, 0, 11], [-4, 15, 8.5], [5, 40, 7.5], [-6, 69, 6.5], [6, 96, 5.5], [-3, 121, 4.5], [3, 144, 3]],
+    [[-1, 24, 7], [-8, 9, 5.5], [-19, 1, 3.5], [-30, -2, 1.2]], [[0, 24, 7], [6, 9, 5.5], [17, 2, 3.5], [29, -2, 1.2]],
+    [[-1, 16, 5], [1, 6, 4], [3, -4, 2]],
+    [[3, 40, 5], [-8, 56, 3], [-19, 64, 2.5], [-31, 66, 1.5]], [[4, 32, 5], [14, 45, 3], [26, 53, 2.5], [40, 55, 1.5]],
+    [[-5, 66, 5], [-15, 80, 3], [-27, 90, 2.5], [-40, 93, 1.5]], [[1, 78, 4.5], [12, 83, 2.5], [24, 84, 2], [36, 86, 1.5]],
+    [[5, 95, 4], [13, 108, 2.8], [22, 116, 2.2], [32, 119, 1.5]], [[-1, 110, 3.5], [-10, 120, 2.5], [-19, 124, 2], [-30, 126, 1.5]],
   ],
 };
+
+/** A limb's points joined by a curve (Catmull-Rom), so wood bends and never kinks. */
+function smoothLimb(limb: Limb): Limb {
+  const at = (i: number) => limb[Math.max(0, Math.min(limb.length - 1, i))]!;
+  const out: Limb = [limb[0]!];
+  for (let k = 0; k < limb.length - 1; k++) {
+    const [p0, p1, p2, p3] = [at(k - 1), at(k), at(k + 1), at(k + 2)];
+    for (let s = 1; s <= 8; s++) {
+      const t = s / 8;
+      const bend = (j: 0 | 1) =>
+        0.5 * (2 * p1[j] + (p2[j] - p0[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t * t + (3 * p1[j] - p0[j] - 3 * p2[j] + p3[j]) * t * t * t);
+      out.push([bend(0), bend(1), p1[2] + (p2[2] - p1[2]) * t]);
+    }
+  }
+  return out;
+}
 
 /** The trunk with its roots and limbs. The renderer lays its contact shadow. Static. */
 export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
@@ -472,43 +542,83 @@ export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
   const solid = new Uint8Array(w * h);
   const mirror = shape === 1 ? -1 : 1;
 
-  for (const limb of LIMBS[variant]) {
-    for (let k = 0; k < limb.length - 1; k++) {
-      const [ax, aup, ar] = limb[k]!, [bx, bup, br] = limb[k + 1]!;
-      const x0 = cx + ax * mirror, y0 = ground - aup, x1 = cx + bx * mirror, y1 = ground - bup;
-      const len = Math.hypot(x1 - x0, y1 - y0), steps = Math.ceil(len * 2);
+  // every limb goes into one depth buffer: where they meet, the one standing proudest wins, so a fork or a root
+  // runs into the trunk as one piece of wood with no seam across it
+  const depth = new Float32Array(w * h).fill(-1);
+  const sideOf = new Float32Array(w * h), along = new Float32Array(w * h), across = new Float32Array(w * h);
+  LIMBS[variant].forEach((limb, n) => {
+    const pts = smoothLimb(limb).map(([ax, aup, ar]) => [cx + ax * TREE_SCALE * mirror, ground - aup * TREE_SCALE, ar * TREE_SCALE] as const);
+    let run = n * 37;
+    for (let k = 0; k < pts.length - 1; k++) {
+      const [x0, y0, r0] = pts[k]!, [x1, y1, r1] = pts[k + 1]!;
+      const len = Math.hypot(x1 - x0, y1 - y0);
+      if (len < 0.001) continue;
+      const steps = Math.ceil(len * 2);
       // across the limb, pointing toward the light
       let nx = -(y1 - y0) / len, ny = (x1 - x0) / len;
-      if (nx * LIGHT[0]! + ny * LIGHT[1]! < 0) [nx, ny] = [-nx, -ny];
+      const flip = nx * LIGHT[0]! + ny * LIGHT[1]! < 0 ? -1 : 1;
+      nx *= flip;
+      ny *= flip;
       for (let s = 0; s <= steps; s++) {
-        const t = s / steps, px = x0 + (x1 - x0) * t, py = y0 + (y1 - y0) * t, r = ar + (br - ar) * t;
+        const t = s / steps, px = x0 + (x1 - x0) * t, py = y0 + (y1 - y0) * t, r = r0 + (r1 - r0) * t;
         for (let y = Math.floor(py - r); y <= Math.ceil(py + r); y++) {
           for (let x = Math.floor(px - r); x <= Math.ceil(px + r); x++) {
             if (x < 1 || y < 1 || x > w - 2 || y > h - 3) continue;
-            if (Math.hypot(x - px, y - py) > r) continue;
-            const side = ((x - px) * nx + (y - py) * ny) / r; // 1 the lit edge, -1 the far edge
-            let tn = side > 0.45 ? 0 : side > -0.15 ? 1 : side > -0.65 ? 2 : 3;
-            // bark: ridges running up the wood
-            const streak = hash3(x >> 1, y >> 3, 53 + shape);
-            if (variant !== 'birch' && streak < 0.28) tn = Math.min(3, tn + 1);
-            if (y > ground - 2) tn = Math.min(3, tn + 1);
-            let colour = pal.bark[tn]!;
-            // birch: dark marks across the white bark
-            if (variant === 'birch' && hash3(y >> 1, x >> 3, 61 + shape) < 0.2) colour = pal.barkInk;
-            // cedar: moss and ivy climbing the lower trunk
-            if (variant === 'cedar') {
-              const up = ground - y;
-              const ivy = hash3((x + (y >> 2)) >> 2, y >> 2, 71 + shape);
-              if (up < 44 && ivy < 0.42 - up * 0.007) colour = hash3(x >> 1, y >> 1, 73) < 0.4 ? FO.highlight : FO.mid;
-              else if (side > -0.2 && ivy > 0.8) colour = GR.mid;
-            }
-            put(rgba, w, x, y, colour);
-            solid[y * w + x] = 1;
+            const d = Math.hypot(x - px, y - py);
+            if (d > r) continue;
+            const i = y * w + x, z = Math.sqrt(r * r - d * d);
+            if (z <= depth[i]!) continue;
+            depth[i] = z;
+            const off = (x - px) * nx + (y - py) * ny;
+            sideOf[i] = off / r;
+            along[i] = run + len * t;
+            across[i] = off * flip;
           }
         }
       }
+      run += len;
+    }
+  });
+
+  for (let i = 0; i < w * h; i++) {
+    if (depth[i]! < 0) continue;
+    const x = i % w, y = (i / w) | 0, side = sideOf[i]!, up = ground - y;
+    let tn = side > 0.5 ? 0 : side > -0.1 ? 1 : side > -0.65 ? 2 : 3;
+    // bark: furrows that bend with the wood
+    if (variant !== 'birch') {
+      const lane = Math.floor((across[i]! + 64) / 3);
+      const furrow = hash3(lane, Math.floor((along[i]! + hash3(lane, 5, 9) * 14) / 14), 53 + shape);
+      if (furrow < 0.24) tn = Math.min(3, tn + 1);
+      else if (furrow > 0.88 && side > -0.3) tn = Math.max(0, tn - 1);
+    }
+    // only the underside of what rests on the ground falls into shade
+    if (up < -4) tn = Math.min(3, tn + 1);
+    let colour = pal.bark[tn]!;
+    if (variant === 'birch') {
+      // dark marks across the white bark, thickening into a rough grey foot
+      if (hash3(y >> 1, x >> 3, 61 + shape) < 0.2) colour = pal.barkInk;
+      if (up + hash3(x >> 1, y >> 2, 63) * 16 < 16) colour = side > 0.1 ? ST.mid : side > -0.5 ? ST.shadow : ST.deep;
+    }
+    // cedar: moss on the lit side of the limbs
+    if (variant === 'cedar' && side > -0.2 && hash3((x + (y >> 2)) >> 2, y >> 2, 71 + shape) > 0.76) colour = GR.mid;
+    put(rgba, w, x, y, colour);
+    solid[i] = 1;
+  }
+  if (variant === 'cedar') {
+    // ivy: small three-tone leaves winding up the lower trunk
+    const rng = mulberry32(911 + shape);
+    for (let n = 0; n < 280; n++) {
+      const up = Math.round((rng() ** 1.5 * 54 + 3) * TREE_SCALE);
+      const mid = (Math.sin(up / (11 * TREE_SCALE) + shape) * 5 - 1) * TREE_SCALE;
+      const x = Math.round(cx + (mid + (rng() - 0.5) * (18 * TREE_SCALE - up * 0.2)) * mirror), y = ground - up;
+      if (!solid[y * w + x]) continue;
+      const leaf = [[0, 0, FO.highlight], [1, 0, FO.mid], [-1, 1, FO.mid], [0, 1, FO.mid], [1, 1, FO.shadow], [0, 2, FO.shadow]] as const;
+      for (const [i, j, c] of leaf) {
+        put(rgba, w, x + i, y + j, c);
+        solid[(y + j) * w + x + i] = 1;
+      }
     }
   }
-  inkAround(rgba, solid, w, h, pal.barkInk);
+  inkAround(rgba, solid, w);
   return { w, h, rgba, baseX: w / 2, baseY: h };
 }

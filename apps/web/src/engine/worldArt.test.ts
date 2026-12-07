@@ -4,6 +4,7 @@ import { createWorldLayers } from './layers';
 import { parseTiledMap, renderTiledMap } from './tiled';
 import { GID, generateStarterMap } from './starterMapData';
 import { art } from './art/artTextures';
+import { TALL_GRASS_PARTED } from './art/tallGrass';
 import { SIDE, WATER_FRAME_MS, WATER_VARIANTS } from './art/tiles';
 import { CAMPFIRE_FRAME_MS, CAMPFIRE_H, SWAY_FRAME_MS_SMALL } from './art/props';
 import { SEAT_SORT_LIFT_PX, WorldArt } from './worldArt';
@@ -131,6 +132,49 @@ describe('world art on the starter map', () => {
     const frames = new Set(renderer.waterSprites.map((s) => s.texture.source));
     // one picture per place in the block, all on the same frame
     expect(frames.size).toBeLessThanOrEqual(WATER_VARIANTS);
+  });
+});
+
+describe('tall grass', () => {
+  const field = () => {
+    const into = new Container();
+    const map = { ...parseTiledMap(generateStarterMap()) };
+    const world = new WorldArt(map, new Container());
+    const front = world.tile('entities', GID.TALL_GRASS, 3, 4, into)!;
+    const [back] = into.children as Sprite[];
+    return { world, front, back: back! };
+  };
+
+  it('stands a row behind and a row in front of whoever is in the tile', () => {
+    const { front, back } = field();
+    expect(back.zIndex).toBe(4 * 32 + 16);
+    expect(front.zIndex).toBe(5 * 32);
+  });
+
+  it('stays down while someone stands in it, and springs back after they leave', () => {
+    const { world, front, back } = field();
+    const parted = (s: Sprite) => [0, 1, 2].some((v) => s.texture === art.tallGrass(v, TALL_GRASS_PARTED));
+    world.stand({ x: 3, y: 4 }, 1000);
+    world.update(60000);
+    expect([parted(front), parted(back)]).toEqual([true, true]);
+    world.stand({ x: 4, y: 4 }, 61000);
+    world.update(61010);
+    expect(parted(front)).toBe(true);
+    world.update(63000);
+    expect([parted(front), parted(back)]).toEqual([false, false]);
+  });
+
+  it('parts both rows when someone brushes through that tile only', () => {
+    const { world, front, back } = field();
+    const parted = (s: Sprite) => [0, 1, 2].some((v) => s.texture === art.tallGrass(v, TALL_GRASS_PARTED));
+    world.rustle(9, 9, 1000);
+    world.update(1010);
+    expect(parted(front)).toBe(false);
+    world.rustle(3, 4, 2000);
+    world.update(2010);
+    expect([parted(front), parted(back)]).toEqual([true, true]);
+    world.update(5000);
+    expect(parted(front)).toBe(false);
   });
 });
 

@@ -6,7 +6,7 @@ import { createWorldLayers } from '../layers';
 import { parseTiledMap } from '../tiled';
 import { generateStarterMap } from '../starterMapData';
 import { WorldArt } from '../worldArt';
-import { COTTAGE_DOOR, COTTAGE_EAVE, COTTAGE_H, COTTAGE_W, cottage } from './house';
+import { COTTAGE_DOOR, COTTAGE_EAVE, COTTAGE_H, COTTAGE_W, COTTAGE_ROOF, cottage, recede } from './house';
 
 describe('cottage', () => {
   it('is deterministic, opaque palette art with a clear sky corner and a solid door', () => {
@@ -25,6 +25,21 @@ describe('cottage', () => {
     }
     expect(a.alphaAt(0, 0)).toBe(0);
     expect(a.alphaAt(COTTAGE_DOOR.x + 16, COTTAGE_DOOR.y + 20)).toBe(255);
+  });
+
+  it('shares one receding axis, with rakes leaning in to a level ridge and a gable end over the side wall', () => {
+    // about 23 degrees up to the right
+    expect((Math.atan(recede(28) / 28) * 180) / Math.PI).toBeCloseTo(23.2, 1);
+    const art = cottage();
+    const { left, right, leftLean, rightLean, eaveY, ridgeY, back } = COTTAGE_ROOF;
+    expect(leftLean).toBeGreaterThan(rightLean);
+    const y = Math.round((eaveY + ridgeY) / 2);
+    // open sky left of the left rake, roof right of it, and the gable end beyond the right rake
+    expect(art.alphaAt(left + leftLean / 2 - 6, y)).toBe(0);
+    expect(art.alphaAt(left + leftLean / 2 + 4, y)).toBe(255);
+    expect(art.alphaAt(right + Math.round(rightLean / 2) + 8, y)).toBe(255);
+    expect(back[0]).toBeLessThan(COTTAGE_W);
+    expect(art.alphaAt(COTTAGE_W - 3, ridgeY)).toBe(0);
   });
 
   it('stands on its front left tile, spreading its eaves either side and sorting by its foot', () => {

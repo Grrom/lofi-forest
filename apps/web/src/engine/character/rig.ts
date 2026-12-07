@@ -11,6 +11,8 @@
 // Coordinates: x right, y up, z towards the viewer, in rig units (about a pixel at scale 1), the feet at the origin.
 // Poses are in screen terms (y negative is up). The figure faces +x with its right side towards the viewer.
 
+import { selOutPixels } from '../art/selout';
+
 export interface Pose {
   /** Body leans forward (+) or back (-). */
   lean?: number;
@@ -519,14 +521,18 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
     if (lenses.length === 2) put(Math.round((lenses[0][0] + lenses[1][0]) / 2), lenses[0][1]);
   }
 
-  // the outline, and everything into a small list of pixels
-  const ring = new Set<number>();
-  for (const i of touched)
-    for (const d of [-1, 1, -BW, BW]) {
-      const j = i + d;
-      if (Part[j] === 0) ring.add(j);
-    }
-  const n = touched.length + ring.size;
+  // the outline, each edge toned from the fill beside it, with hats, hair and shoulders softened at their stair steps;
+  // then everything into a small list of pixels
+  const fill = new Int32Array(Part.length).fill(-1);
+  for (const i of touched) fill[i] = Col[i];
+  const soft: number[] = [MAT.hair, MAT.shirt, MAT.hat, MAT.accent, MAT.trim];
+  const edges = selOutPixels(fill, BW, (i) => soft.includes(Mat[i]));
+  const ring: [number, number][] = [];
+  for (const [i, c] of edges) {
+    if (fill[i] < 0) ring.push([i, c]);
+    else Col[i] = c;
+  }
+  const n = touched.length + ring.length;
   const out: RenderedPose = {
     n, xs: new Int16Array(n), ys: new Int16Array(n), color: new Uint32Array(n), crown: [0, 0], head: [0, 0],
   };
@@ -538,7 +544,7 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
     k++;
   };
   for (const i of touched) push(i, Col[i]);
-  for (const i of ring) push(i, look.ink);
+  for (const [i, c] of ring) push(i, c);
   const hc = mul(head.t, K), cr = mul(add(head.t, mv(head.R, [-0.4, 8.6, 0])), K);
   out.head = [hc[0], -hc[1]];
   out.crown = [cr[0], -cr[1]];

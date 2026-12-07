@@ -3,6 +3,7 @@
   "id": "flower",
   "name": "Wildflowers",
   "category": "decor",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:flower",

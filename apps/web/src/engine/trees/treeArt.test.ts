@@ -105,7 +105,19 @@ describe('tree art', () => {
       const crown = renderCanopy(v, 0, 0, 0);
       let top = 0;
       while (!crown.rgba.subarray(top * crown.w * 4, (top + 1) * crown.w * 4).some((n) => n)) top++;
-      expect(canopyMetrics(v, 0).ground - ROOT_MARGIN - top, v).toBeGreaterThan(110);
+      expect(canopyMetrics(v, 0).ground - ROOT_MARGIN - top, v).toBeGreaterThan(176);
+    }
+  });
+
+  it('a pine ends in a sharp point that widens downward', () => {
+    for (let shape = 0; shape < SHAPES_PER_VARIANT; shape++) {
+      const p = renderCanopy('pine', shape, 0, 0);
+      const width = (y: number) => Array.from({ length: p.w }, (_, x) => alphaAt(p, x, y)).filter(Boolean).length;
+      let top = 0;
+      while (!width(top)) top++;
+      expect(width(top)).toBeLessThanOrEqual(4);
+      expect(width(top + 6)).toBeLessThanOrEqual(8);
+      expect(width(top + 30)).toBeGreaterThan(width(top + 6) * 2);
     }
   });
 

@@ -3,6 +3,7 @@
   "id": "sand_path",
   "name": "Sandy Dirt",
   "category": "terrain_tile",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:sand_path",

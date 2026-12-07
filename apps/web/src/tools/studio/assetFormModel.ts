@@ -1,5 +1,6 @@
 import { woodWall } from '../../engine/art/woodWalls';
 import { bush } from '../../engine/art/bushes';
+import { tallGrass } from '../../engine/art/tallGrass';
 import { cottage } from '../../engine/art/house';
 import { boulder } from '../../engine/art/boulders';
 import type { PixelsVisual } from '@lofi/shared';
@@ -80,6 +81,7 @@ export interface AssetFormState {
   emitterSrc: string;
   biomeUnlockId: string;
   cabinPlaceable: boolean;
+  translucent?: boolean;
   footstep?: AssetDef['footstep'];
   walkSpeed?: number;
 }
@@ -243,6 +245,7 @@ export function defToForm(def: AssetDef): AssetFormState {
     emitterSrc: def.emitter?.src ?? '',
     biomeUnlockId: def.biomeUnlockId ?? '',
     cabinPlaceable: Boolean(def.cabinPlaceable),
+    translucent: def.translucent,
     footstep: def.footstep,
     walkSpeed: def.walkSpeed,
   };
@@ -358,6 +361,7 @@ export function formToDef(form: AssetFormState): AssetDef {
     ...(emitter !== undefined ? { emitter } : {}),
     ...(biomeUnlockId !== '' ? { biomeUnlockId } : {}),
     ...(form.cabinPlaceable ? { cabinPlaceable: true } : {}),
+    ...(form.translucent !== undefined ? { translucent: form.translucent } : {}),
     ...(form.footstep ? { footstep: form.footstep } : {}),
     ...(form.walkSpeed !== undefined ? { walkSpeed: form.walkSpeed } : {}),
   };
@@ -657,6 +661,7 @@ const PROCEDURAL_PIX_MAP: Readonly<Record<string, () => Pix>> = {
   'proc:wall_wood_window': () => woodWall('wall_wood_window'),
   'proc:wall_wood_low': () => woodWall('wall_wood_low'),
   'proc:bush': () => bush(0, 0),
+  'proc:tall_grass': () => tallGrass(0, 0),
   'proc:bush_medium': () => bush(0, 0, 'medium'),
   'proc:bush_large': () => bush(0, 0, 'large'),
   'proc:boulder_small': () => boulder('small'),

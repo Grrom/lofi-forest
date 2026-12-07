@@ -402,6 +402,7 @@ const ASSET_KEYS = new Set([
   'gid',
   'collision',
   'walkSpeed',
+  'translucent',
   'variants',
   'interaction',
   'emitter',
@@ -539,6 +540,12 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
     walkSpeed = speedRes.value;
   }
 
+  let translucent: boolean | undefined;
+  if (input.translucent !== undefined) {
+    if (typeof input.translucent !== 'boolean') return fail('"translucent" must be a boolean', warnings);
+    translucent = input.translucent;
+  }
+
   let variants: Record<string, AssetVariant> | undefined;
   if (input.variants !== undefined) {
     if (!isPlainObject(input.variants)) return fail('"variants" must be a JSON object', warnings);
@@ -612,6 +619,7 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
       ...(gid !== undefined ? { gid } : {}),
       ...(collision !== undefined ? { collision } : {}),
       ...(walkSpeed !== undefined ? { walkSpeed } : {}),
+      ...(translucent !== undefined ? { translucent } : {}),
       ...(variants !== undefined ? { variants } : {}),
       ...(interaction !== undefined ? { interaction } : {}),
       ...(emitter !== undefined ? { emitter } : {}),

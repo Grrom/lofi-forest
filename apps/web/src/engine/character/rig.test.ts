@@ -1,3 +1,4 @@
+import { getInnerAAColor, getSelOutColor } from '../art/selout';
 import { describe, it, expect } from 'vitest';
 import type { PlayerAction } from '@lofi/shared';
 import { jointsOf, renderPose } from './rig';
@@ -189,6 +190,8 @@ describe('character poses', () => {
       expect(Math.abs(run0.crown[1] - walk0.crown[1]), `${view} crown height`).toBeLessThanOrEqual(2.5);
       // exact same outfit/material palette and universal character ink outline
       const walkPalette = new Set(walk0.color);
+      // edges and soft corners are toned from the fills, so derive those from walk's colours too
+      for (const c of [...walkPalette]) for (const d of [getSelOutColor(c), getSelOutColor(c, true), getInnerAAColor(c)]) walkPalette.add(d);
       for (const c of new Set(run0.color)) expect(walkPalette.has(c) || Object.values(look).flat().includes(c)).toBe(true);
       expect(new Set(run0.color).has(look.ink)).toBe(true);
 

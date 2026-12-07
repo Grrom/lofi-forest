@@ -3,6 +3,7 @@
   "id": "rug",
   "name": "Rug",
   "category": "decor",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:rug",

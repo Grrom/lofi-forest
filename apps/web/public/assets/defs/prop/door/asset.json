@@ -3,6 +3,7 @@
   "id": "door",
   "name": "Door",
   "category": "prop",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:door",

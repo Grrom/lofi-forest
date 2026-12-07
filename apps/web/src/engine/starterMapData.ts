@@ -36,6 +36,7 @@ export const GID = {
   WALL_WOOD: 27,
   WALL_WOOD_WINDOW: 28,
   WALL_WOOD_LOW: 29,
+  TALL_GRASS: 30,
 } as const;
 
 export function generateStarterMap(): TiledMapJson {

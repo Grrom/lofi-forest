@@ -105,7 +105,7 @@ describe('Migrated procedural assets and starter map catalog integration', () =>
       }
     }
 
-    expect(assetCount).toBe(29);
+    expect(assetCount).toBe(30);
     expect(biomeCount).toBe(3);
 
     const catalog = buildCatalog(files);

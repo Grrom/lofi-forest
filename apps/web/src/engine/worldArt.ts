@@ -26,6 +26,7 @@ import {
   type SpillGround,
 } from './art/tiles';
 import { BUSH_FRAMES, BUSH_FRAME_MS, BUSH_SHAKE_FRAME_MS, BUSH_SHAKE_MS, BUSH_VARIANTS, BUSH_SIZES, type BushSize } from './art/bushes';
+import { TALL_GRASS_FRAMES, TALL_GRASS_H, TALL_GRASS_PARTED, TALL_GRASS_VARIANTS, TALL_GRASS_W, tallGrassFrame } from './art/tallGrass';
 import { WOOD_WALL_SIZES, isWoodWall, wallLook, type WoodWallKind } from './art/woodWalls';
 import { bankAt, isWater, neighbourMask } from '../systems/shore';
 import {
@@ -93,6 +94,9 @@ export class WorldArt {
   private swayers: Swayer[] = [];
   private bushes: { sprite: Sprite; variant: number; phase: number; size: BushSize; tiles: number[]; shakeUntil: number }[] = [];
 
+  private grasses: { sprite: Sprite; variant: number; phase: number; tile: number; brushedAt: number }[] = [];
+  private stoodOn: number | null = null;
+
   constructor(
     private readonly map: ParsedTiledMap,
     private readonly overlay: Container,
@@ -134,6 +138,28 @@ export class WorldArt {
     const tiles = Array.from({ length: span }, (_, i) => y * this.map.width + x + i);
     this.bushes.push({ sprite, size, variant, phase, tiles, shakeUntil: 0 });
     return sprite;
+  }
+
+  /**
+   * Tall grass: a row behind the middle of the tile and a row at its bottom edge, so whoever stands in it is waist deep.
+   * Returns the front row, which the caller sorts by the tile's bottom.
+   */
+  private tallGrass(x: number, y: number, into: Container): Sprite {
+    const { tileWidth, tileHeight } = this.map;
+    const row = (seed: number, foot: number): Sprite => {
+      const variant = Math.floor(hash3(x, y, seed) * TALL_GRASS_VARIANTS);
+      const phase = Math.floor(hash3(x, y, seed + 1) * TALL_GRASS_FRAMES);
+      // nudged off the grid; the sort height stays put
+      const dx = Math.round((hash3(x, y, seed + 40) - 0.5) * 10) - (TALL_GRASS_W - tileWidth) / 2, dy = -Math.floor(hash3(x, y, seed + 41) * 6);
+      const sprite = this.place(
+        art.tallGrass(variant, 0), x + dx / tileWidth, y + (foot + dy - TALL_GRASS_H) / tileHeight, into, false);
+      (sprite as any).footY = y * tileHeight + foot;
+      sprite.zIndex = Math.round(y * tileHeight + foot);
+      this.grasses.push({ sprite, variant, phase, tile: y * this.map.width + x, brushedAt: -Infinity });
+      return sprite;
+    };
+    row(17, Math.round(tileWidth / 2));
+    return row(19, tileHeight);
   }
 
   /** A piece of the lake, with its bank where it meets land and foam where it laps a pier. */
@@ -275,6 +301,9 @@ export class WorldArt {
       case 'proc:wall_wood_low':
         sprite = this.woodWall(gen.slice(5) as WoodWallKind, x, y, into);
         break;
+      case 'proc:tall_grass':
+        sprite = this.tallGrass(x, y, into);
+        break;
       case 'proc:bush':
         sprite = this.bush('small', x, y, into);
         break;
@@ -387,6 +416,9 @@ export class WorldArt {
       case GID.WALL_WOOD_LOW:
         sprite = this.woodWall('wall_wood_low', x, y, into);
         break;
+      case GID.TALL_GRASS:
+        sprite = this.tallGrass(x, y, into);
+        break;
       case GID.BUSH:
         sprite = this.bush('small', x, y, into);
         break;
@@ -452,13 +484,28 @@ export class WorldArt {
     }
   }
 
-  /** Someone brushed through the bush on tile (x, y): it shakes for a moment. */
+  /** Someone brushed through the bush or tall grass on tile (x, y): it moves for a moment. */
   rustle(x: number, y: number, nowMs: number): void {
     for (const b of this.bushes) if (b.tiles.includes(y * this.map.width + x)) b.shakeUntil = nowMs + BUSH_SHAKE_MS;
+    for (const g of this.grasses) if (g.tile === y * this.map.width + x) g.brushedAt = nowMs;
+  }
+
+  /**
+   * The tile someone has their feet on, or null. Its grass stays pushed apart for as long as they are there, and
+   * springs back once they leave.
+   */
+  stand(tile: { x: number; y: number } | null, nowMs: number): void {
+    const at = tile ? tile.y * this.map.width + tile.x : null;
+    if (at === this.stoodOn) return;
+    for (const g of this.grasses) if (g.tile === this.stoodOn) g.brushedAt = nowMs;
+    this.stoodOn = at;
   }
 
   update(nowMs: number): void {
-    if (this.still) return;
+    if (this.still) {
+      for (const g of this.grasses) g.sprite.texture = art.tallGrass(g.variant, g.tile === this.stoodOn ? TALL_GRASS_PARTED : 0);
+      return;
+    }
 
     const wf = Math.floor(nowMs / WATER_FRAME_MS) % WATER_FRAMES;
     if (wf !== this.currentWaterFrame) {
@@ -472,6 +519,11 @@ export class WorldArt {
     const shake = Math.floor(nowMs / BUSH_SHAKE_FRAME_MS);
     for (const b of this.bushes) {
       b.sprite.texture = art.bush(b.variant, ((nowMs < b.shakeUntil ? shake : gust) + b.phase) % BUSH_FRAMES, b.size);
+    }
+
+    for (const g of this.grasses) {
+      const frame = g.tile === this.stoodOn ? TALL_GRASS_PARTED : tallGrassFrame(nowMs, g.phase, g.brushedAt);
+      g.sprite.texture = art.tallGrass(g.variant, frame);
     }
 
     for (const f of this.fires) {

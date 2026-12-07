@@ -3,6 +3,7 @@
   "id": "bench",
   "name": "Wooden Bench",
   "category": "seat",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:bench",

@@ -94,6 +94,7 @@ const TILE_FACTORIES: Record<string, TextureFactory> = {
   bush: () => art.bush(0, 0),
   bush_medium: () => textureOf('placeholder:bush_medium', () => bush(0, 0, 'medium').crop(8, 10, TILE, TILE)),
   bush_large: () => textureOf('placeholder:bush_large', () => bush(0, 0, 'large').crop(16, 24, TILE, TILE)),
+  tall_grass: () => art.tallGrass(0, 0),
   boulder_small: () => art.boulder('small', 0),
   boulder_medium: () => textureOf('placeholder:boulder_medium', () => boulder('medium').crop(0, 4, TILE, TILE)),
   boulder_large: () => textureOf('placeholder:boulder_large', () => boulder('large').crop(16, 40, TILE, TILE)),
@@ -205,6 +206,7 @@ export function getTilePlaceholder(tileId: string | number): Texture {
       'wall_wood',
       'wall_wood_window',
       'wall_wood_low',
+      'tall_grass',
     ];
     const key = tileKeys[tileId % tileKeys.length];
     return getTilePlaceholder(key);

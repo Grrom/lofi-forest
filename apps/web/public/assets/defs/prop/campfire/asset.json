@@ -3,6 +3,7 @@
   "id": "campfire",
   "name": "Campfire",
   "category": "prop",
+  "translucent": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:campfire",

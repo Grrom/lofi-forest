@@ -1,5 +1,6 @@
 import { woodWall } from '../../engine/art/woodWalls';
 import { bush } from '../../engine/art/bushes';
+import { tallGrass } from '../../engine/art/tallGrass';
 import { cottage } from '../../engine/art/house';
 import { boulder } from '../../engine/art/boulders';
 import {
@@ -90,6 +91,7 @@ const PROCEDURAL_PIX_FACTORIES: Record<string, () => Pix> = {
   'proc:wall_wood_window': () => woodWall('wall_wood_window'),
   'proc:wall_wood_low': () => woodWall('wall_wood_low'),
   'proc:bush': () => bush(0, 0),
+  'proc:tall_grass': () => tallGrass(0, 0),
   'proc:bush_medium': () => bush(0, 0, 'medium'),
   'proc:bush_large': () => bush(0, 0, 'large'),
   'proc:boulder_small': () => boulder('small'),
