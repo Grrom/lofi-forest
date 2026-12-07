@@ -1,7 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { Container } from 'pixi.js';
+import { Container, Sprite } from 'pixi.js';
 import { Atmosphere } from './atmosphere';
 import { Camera } from './camera';
+import { lightsForSprite } from './tiled';
+import type { AssetDef } from '@lofi/shared';
 
 describe('Atmosphere', () => {
   it('campfire radial glow has sine flicker and pulseGlow boost over ~1.5 s', () => {
@@ -15,19 +17,87 @@ describe('Atmosphere', () => {
     expect(baseGlow.scale).toBeGreaterThan(0.8);
     expect(baseGlow.scale).toBeLessThan(1.2);
 
-    // Trigger pulse glow
     atmosphere.pulseGlow(baseTime);
 
-    // Mid-pulse at 750 ms (peak of ~1.5 s sine pulse)
     const midPulseGlow = atmosphere.getCampfireGlowBoost(baseTime + 750);
     expect(midPulseGlow.scale).toBeGreaterThan(baseGlow.scale);
 
-    // After 1500 ms, pulse ends and returns to base flicker range
     const postPulseGlow = atmosphere.getCampfireGlowBoost(baseTime + 1600);
     expect(postPulseGlow.scale).toBeLessThan(midPulseGlow.scale);
   });
 
-  it('rain is active while camera is in lake and responds to setWeather', () => {
+  it('places warm asset lights above ambient darkness, deduplicates campfires, and supports dynamic lights', () => {
+    const layer = new Container();
+    const atmosphere = new Atmosphere(
+      layer,
+      [{ id: 1, name: 'campfire', x: 100, y: 100, tileX: 3, tileY: 3 }],
+      {
+        lights: [
+          { kind: 'fire', x: 116, y: 116, radius: 105, color: '#ff9d42', intensity: 1, spillX: 116, spillY: 128, flicker: 0.6 },
+          { kind: 'window', x: 240, y: 180, radius: 38, spillX: 240, spillY: 218 },
+        ],
+        timeOfDay: 'day',
+      }
+    );
+
+    const labels = layer.children.map((c) => c.label);
+    const ambientIdx = labels.indexOf('ambientMultiply');
+    const hazeIdx = labels.indexOf('twilightHaze');
+    const staticLightsIdx = labels.indexOf('staticLights');
+    const dynamicLightsIdx = labels.indexOf('dynamicLights');
+
+    expect(ambientIdx).toBe(0);
+    expect(staticLightsIdx).toBeGreaterThan(hazeIdx);
+    expect(dynamicLightsIdx).toBeGreaterThan(hazeIdx);
+
+    const staticContainer = layer.children[staticLightsIdx] as Container;
+    const fireBounces = staticContainer.children.filter((c) => c.label === 'campfireBounce');
+    expect(fireBounces).toHaveLength(1);
+
+    const fireBounce = fireBounces[0] as Sprite;
+    const winHalo = staticContainer.children.find((c) => c.label === 'windowHalo') as Sprite;
+
+    const cam = new Camera();
+    cam.updateViewport(640, 360);
+    cam.lookAt(320, 180);
+
+    atmosphere.setTimeOfDay('day');
+    atmosphere.update(cam, 1000);
+    const dayTint = atmosphere.ambientMultiplySprite.tint;
+    const dayFireAlpha = fireBounce.alpha;
+    const dayWinAlpha = winHalo.alpha;
+
+    atmosphere.setTimeOfDay('night');
+    atmosphere.update(cam, 2000);
+    const nightTint = atmosphere.ambientMultiplySprite.tint;
+    const nightFireAlpha = fireBounce.alpha;
+    const nightWinAlpha = winHalo.alpha;
+
+    expect(nightTint).not.toBe(dayTint);
+    expect(nightFireAlpha).toBeGreaterThan(dayFireAlpha);
+    expect(nightWinAlpha).toBeGreaterThan(dayWinAlpha);
+
+    const lanternDef: AssetDef = {
+      schemaVersion: 1,
+      id: 'lantern',
+      name: 'Lantern',
+      category: 'prop',
+      visual: { kind: 'procedural', generator: 'proc:lantern' },
+      baseY: 32,
+      size: { w: 32, h: 32 },
+      lights: [{ kind: 'point', x: 16, y: 12, radius: 56, color: '#ffc45c', intensity: 1.1 }],
+    };
+    const dynamicContainer = layer.children[dynamicLightsIdx] as Container;
+    atmosphere.setDynamicLights(lightsForSprite({ x: 64, y: 96 }, lanternDef));
+    expect(dynamicContainer.children.map((c) => c.label)).toEqual(['pointGlow']);
+    expect((dynamicContainer.children[0] as Sprite).x).toBe(80);
+    expect((dynamicContainer.children[0] as Sprite).y).toBe(108);
+
+    atmosphere.setDynamicLights([]);
+    expect(dynamicContainer.children).toHaveLength(0);
+  });
+
+  it('rain is active while camera is in lake and responds to setWeather (suppressed indoors)', () => {
     const layer = new Container();
     const atmosphere = new Atmosphere(layer);
 
@@ -43,6 +113,13 @@ describe('Atmosphere', () => {
     atmosphere.setWeather('rain');
     atmosphere.setBiome('forest');
     expect(atmosphere.isRaining()).toBe(true);
+
+    const cabinAtmo = new Atmosphere(new Container(), [], {
+      isInterior: true,
+      interiorCenter: { x: 256, y: 192 },
+    });
+    cabinAtmo.setWeather('rain');
+    expect(cabinAtmo.isRaining()).toBe(false);
   });
 
   it('setVignette fades over 800 ms based on wall-clock time', () => {
@@ -52,19 +129,15 @@ describe('Atmosphere', () => {
     const startTime = 50000;
     expect(atmosphere.getVignetteAlpha(startTime)).toBe(0);
 
-    // Start fade-in
     atmosphere.setVignette(true, startTime);
 
-    // At 400 ms (halfway)
     const midAlpha = atmosphere.getVignetteAlpha(startTime + 400);
     expect(midAlpha).toBeGreaterThan(0.2);
     expect(midAlpha).toBeLessThan(0.8);
 
-    // At 800 ms (completed)
     const fullAlpha = atmosphere.getVignetteAlpha(startTime + 800);
     expect(fullAlpha).toBe(1.0);
 
-    // Fade out
     atmosphere.setVignette(false, startTime + 1000);
     const fadeOutMid = atmosphere.getVignetteAlpha(startTime + 1400);
     expect(fadeOutMid).toBeGreaterThan(0.1);
@@ -83,7 +156,6 @@ describe('Atmosphere', () => {
     cam.updateViewport(800, 600);
     cam.lookAt(400, 300);
 
-    // Pick first particle and place it safely within viewport so it won't wrap
     const p = atmosphere.rainParticles[0];
     p.x = 200;
     p.y = 50;
@@ -91,16 +163,13 @@ describe('Atmosphere', () => {
     const initialY = p.y;
     const speed = p.speed;
 
-    // First call at t=0 initializes lastUpdateMs
     atmosphere.update(cam, 0);
     expect(p.y).toBe(initialY);
 
-    // Call update at t=500 -> elapsed 500 ms -> dt = 0.5 s -> deltaY = speed * 0.5
     atmosphere.update(cam, 500);
     const movedY = p.y - initialY;
     expect(movedY).toBeCloseTo(speed * 0.5, 1);
 
-    // Check that two updates covering the same wall-clock span move a particle the same distance as one update
     const layerA = new Container();
     const atmosphereA = new Atmosphere(layerA);
     atmosphereA.setWeather('rain');
@@ -109,7 +178,6 @@ describe('Atmosphere', () => {
     pA.y = 50;
     pA.speed = 300;
 
-    // One update covering 500 ms (t=0 -> t=500)
     atmosphereA.update(cam, 0);
     atmosphereA.update(cam, 500);
     const distanceOneUpdate = pA.y - 50;
@@ -122,7 +190,6 @@ describe('Atmosphere', () => {
     pB.y = 50;
     pB.speed = 300;
 
-    // Two updates covering the same 500 ms span (t=0 -> t=200 -> t=500)
     atmosphereB.update(cam, 0);
     atmosphereB.update(cam, 200);
     atmosphereB.update(cam, 500);

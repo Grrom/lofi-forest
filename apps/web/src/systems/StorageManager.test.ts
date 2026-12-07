@@ -35,6 +35,7 @@ const DOCUMENTED_DEFAULTS = {
   },
   zoom: 'auto' as const,
   showNames: true,
+  timeOfDay: 'auto' as const,
 };
 
 describe('StorageManager', () => {
@@ -73,6 +74,7 @@ describe('StorageManager', () => {
       },
       zoom: 'auto',
       showNames: true,
+      timeOfDay: 'auto',
     });
     expect(warnSpy).not.toHaveBeenCalled();
   });

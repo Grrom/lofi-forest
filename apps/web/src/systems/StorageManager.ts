@@ -1,5 +1,7 @@
 import { ART_PALETTE, sanitizeName, type Outfit } from '@lofi/shared';
 import { useSyncExternalStore } from 'react';
+import { isTimeOfDaySetting, type TimeOfDaySetting } from '../engine/dayNight';
+export type { TimeOfDaySetting };
 
 export const STORAGE_KEY = 'lofi-forest:v1';
 
@@ -44,6 +46,7 @@ export interface StoragePrefs {
   pomo: PomoPrefs;
   zoom: ZoomSetting;
   showNames: boolean;
+  timeOfDay: TimeOfDaySetting;
 }
 
 export function deepFreeze<T>(obj: T): T {
@@ -87,6 +90,7 @@ export const DEFAULT_PREFERENCES: StoragePrefs = deepFreeze({
   },
   zoom: 'auto',
   showNames: true,
+  timeOfDay: 'auto',
 });
 
 export function clonePrefs(prefs: StoragePrefs): StoragePrefs {
@@ -100,6 +104,7 @@ export function clonePrefs(prefs: StoragePrefs): StoragePrefs {
     pomo: { ...prefs.pomo },
     zoom: prefs.zoom,
     showNames: prefs.showNames,
+    timeOfDay: prefs.timeOfDay,
   };
 }
 
@@ -339,6 +344,16 @@ export class StorageManager {
       }
     }
 
+    // 7. timeOfDay
+    let timeOfDay: TimeOfDaySetting = DEFAULT_PREFERENCES.timeOfDay;
+    if (p.timeOfDay !== undefined) {
+      if (isTimeOfDaySetting(p.timeOfDay)) {
+        timeOfDay = p.timeOfDay;
+      } else {
+        hasWrongType = true;
+      }
+    }
+
     if (hasWrongType) {
       console.warn(
         `[StorageManager] Invalid or wrong types in preferences for key "${this.key}"; falling back to defaults field by field.`
@@ -356,6 +371,7 @@ export class StorageManager {
       pomo,
       zoom,
       showNames,
+      timeOfDay,
     });
   }
 
@@ -442,6 +458,10 @@ export class StorageManager {
         ? patch.showNames
         : current.showNames;
 
+    const timeOfDay: TimeOfDaySetting = isTimeOfDaySetting(patch.timeOfDay)
+      ? patch.timeOfDay
+      : current.timeOfDay;
+
     return deepFreeze({
       profile: {
         name,
@@ -452,6 +472,7 @@ export class StorageManager {
       pomo,
       zoom,
       showNames,
+      timeOfDay,
     });
   }
 

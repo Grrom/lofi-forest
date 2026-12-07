@@ -12,6 +12,7 @@ import {
   type Landmark,
 } from './systems/FastTravelSystem';
 import { gameEngine } from './engine/game';
+import { evaluateDayNight, nextTimeOfDaySetting, TIME_OF_DAY_LABELS, type TimeOfDayPhase } from './engine/dayNight';
 import { AudioUnlockPill } from './components/AudioUnlockPill';
 import { StatusPill } from './components/StatusPill';
 import { MixerPanel } from './components/MixerPanel';
@@ -49,6 +50,7 @@ export default function App({ search }: { search?: string } = {}) {
   );
   const [isVibing, setIsVibing] = useState(false);
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
+  const [autoPhase, setAutoPhase] = useState<TimeOfDayPhase>(() => evaluateDayNight('auto').phase);
   const [connectionStatus, setConnectionStatus] = useState<TransportStatus>('connected');
   const [assignedName, setAssignedName] = useState<string | null>(
     () => (gameEngine?.transport as any)?.assignedName ?? null
@@ -191,6 +193,24 @@ export default function App({ search }: { search?: string } = {}) {
       await gameEngine.transport.connect();
     }
     gameEvents.emit('retryConnection', {});
+  };
+
+  useEffect(() => {
+    if (prefs.timeOfDay !== 'auto') return;
+    setAutoPhase(evaluateDayNight('auto').phase);
+    const id = setInterval(() => {
+      setAutoPhase(evaluateDayNight('auto').phase);
+    }, 2000);
+    return () => clearInterval(id);
+  }, [prefs.timeOfDay]);
+
+  const handleCycleTimeOfDay = () => {
+    const next = nextTimeOfDaySetting(prefs.timeOfDay);
+    if (gameEngine?.setTimeOfDay) {
+      gameEngine.setTimeOfDay(next);
+    } else {
+      StorageManager.update({ timeOfDay: next });
+    }
   };
 
   const handleCycleZoom = () => {
@@ -352,6 +372,24 @@ export default function App({ search }: { search?: string } = {}) {
           }}
         >
           Zoom: {prefs.zoom}
+        </button>
+        <button
+          type="button"
+          className="hud-time-btn"
+          onClick={handleCycleTimeOfDay}
+          aria-label="Cycle Time of Day"
+          style={{
+            padding: '4px 8px',
+            fontFamily: 'monospace',
+            fontSize: '12px',
+            cursor: 'pointer',
+            backgroundColor: 'rgba(20, 25, 20, 0.85)',
+            color: '#e0eee0',
+            border: '1px solid #334433',
+            borderRadius: '4px',
+          }}
+        >
+          Time: {prefs.timeOfDay === 'auto' ? `Auto (${TIME_OF_DAY_LABELS[autoPhase]})` : TIME_OF_DAY_LABELS[prefs.timeOfDay]}
         </button>
         <button
           type="button"

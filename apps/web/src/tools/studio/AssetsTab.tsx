@@ -3,8 +3,11 @@ import {
   validateAssetDef,
   ASSET_CATEGORIES,
   EMITTER_KINDS,
+  LIGHT_KINDS,
   type AssetCategory,
-  type AssetDef, type CollisionPoint,
+  type AssetDef,
+  type AssetLightKind,
+  type CollisionPoint,
   type EmitterKind,
 } from '@lofi/shared';
 import { picturesOf, pixelFrameAt, renderRows } from '../../engine/art/pixelArt';
@@ -15,8 +18,10 @@ import {
   type PixelBuffer,
   assetPngRelPath,
   bytesToBase64,
+  createDefaultLightRow,
   createEmptyAssetForm,
   defaultPngSrc,
+  type AssetLightFormRow,
   defToForm,
   deleteAssetFromStudio,
   duplicateAssetForm,
@@ -41,6 +46,7 @@ import { PixelEditor } from './PixelEditor';
 import { pictureNames } from './pixelEditorModel';
 import { CollisionBox } from './CollisionBox';
 import { CollisionShape, boundsOf } from './CollisionShape';
+import { LightOverlay, type EditableLight } from './LightOverlay';
 import { studioPanelStyles } from './CatalogPlaceholderShell';
 import type { UseCatalogResult } from './useCatalog';
 
@@ -54,7 +60,7 @@ const BG_COLORS: Record<BgMode, string> = {
   checker: '#3b404a',
 };
 
-const ZOOM_LEVELS = [2, 4, 6, 8] as const;
+const ZOOM_LEVELS = [1, 2, 4, 6, 8] as const;
 
 export interface AssetsTabProps {
   catalogState: UseCatalogResult;
@@ -142,6 +148,8 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
   const [importedPngBase64, setImportedPngBase64] = useState<string | null>(null);
 
   const [bgMode, setBgMode] = useState<BgMode>('forest');
+  const [showLights, setShowLights] = useState<boolean>(true);
+  const [selectedLightIdx, setSelectedLightIdx] = useState<number>(0);
   const [previewZoom, setPreviewZoom] = useState<number>(4);
   const [paintZoom, setPaintZoom] = useState<number>(8);
   const [paintTool, setPaintTool] = useState<PaintTool>('pencil');
@@ -867,6 +875,15 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                     {mode}
                   </button>
                 ))}
+                {form.lights.length > 0 && (
+                  <button
+                    type="button"
+                    style={{ ...chipStyle(showLights), marginLeft: 6 }}
+                    onClick={() => setShowLights((v) => !v)}
+                  >
+                    Lights: {showLights ? 'ON' : 'OFF'}
+                  </button>
+                )}
               </div>
             </div>
 
@@ -876,6 +893,10 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                   position: 'relative',
                   width: previewW * previewZoom,
                   height: previewH * previewZoom,
+                  margin:
+                    showLights && form.lights.length > 0
+                      ? Math.min(180, Math.max(32, Math.max(...form.lights.map((l) => Number(l.radius) || 32)) * previewZoom * 0.6))
+                      : 0,
                 }}
               >
                 <canvas
@@ -910,6 +931,40 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                       setShape({ collisionY: String(box.y) });
                       setShape({ collisionW: String(box.w) });
                       setShape({ collisionH: String(box.h) });
+                    }}
+                  />
+                )}
+                {showLights && form.lights.length > 0 && (
+                  <LightOverlay
+                    lights={form.lights.map((row): EditableLight => ({
+                      kind: row.kind,
+                      x: Number.isFinite(Number(row.x)) ? Number(row.x) : 0,
+                      y: Number.isFinite(Number(row.y)) ? Number(row.y) : 0,
+                      radius: Number.isFinite(Number(row.radius)) && Number(row.radius) > 0 ? Number(row.radius) : 32,
+                      color: row.color || '#ff9d42',
+                      intensity: Number.isFinite(Number(row.intensity)) && row.intensity.trim() !== '' ? Number(row.intensity) : 1,
+                      spillDx: row.spillDx.trim() !== '' && Number.isFinite(Number(row.spillDx)) ? Number(row.spillDx) : undefined,
+                      spillDy: row.spillDy.trim() !== '' && Number.isFinite(Number(row.spillDy)) ? Number(row.spillDy) : undefined,
+                    }))}
+                    selectedIndex={Math.min(selectedLightIdx, Math.max(0, form.lights.length - 1))}
+                    zoom={previewZoom}
+                    onSelect={(idx) => setSelectedLightIdx(idx)}
+                    onChange={(idx, updated) => {
+                      updateFormField(
+                        'lights',
+                        form.lights.map((row, i) =>
+                          i === idx
+                            ? {
+                                ...row,
+                                x: String(updated.x),
+                                y: String(updated.y),
+                                radius: String(updated.radius),
+                                spillDx: updated.spillDx !== undefined ? String(updated.spillDx) : row.spillDx,
+                                spillDy: updated.spillDy !== undefined ? String(updated.spillDy) : row.spillDy,
+                              }
+                            : row
+                        )
+                      );
                     }}
                   />
                 )}
@@ -1685,6 +1740,200 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                   </div>
                 </div>
               )}
+            </fieldset>
+
+            {/* Light Emitters */}
+            <fieldset style={styles.fieldset}>
+              <legend style={styles.legend}>Lights ({form.lights.length})</legend>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                {form.lights.map((light, idx) => {
+                  const updateLight = <K extends keyof AssetLightFormRow>(
+                    field: K,
+                    value: AssetLightFormRow[K]
+                  ) => {
+                    const next = form.lights.map((row, i) =>
+                      i === idx ? { ...row, [field]: value } : row
+                    );
+                    updateFormField('lights', next);
+                  };
+                  return (
+                    <div
+                      key={idx}
+                      onClick={() => setSelectedLightIdx(idx)}
+                      style={{
+                        border: idx === selectedLightIdx ? '1px solid #ffc45c' : '1px solid #354035',
+                        borderRadius: 6,
+                        padding: 8,
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: 11, fontWeight: 600, color: '#c8d8c8' }}>
+                          Light #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateFormField(
+                              'lights',
+                              form.lights.filter((_, i) => i !== idx)
+                            )
+                          }
+                          style={styles.smallBtn}
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <div style={styles.fieldRow}>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-kind-${idx}`} style={styles.label}>
+                            Kind
+                          </label>
+                          <select
+                            id={`asset-light-kind-${idx}`}
+                            value={light.kind}
+                            onChange={(e) => updateLight('kind', e.target.value as AssetLightKind)}
+                            style={styles.input}
+                          >
+                            {LIGHT_KINDS.map((k) => (
+                              <option key={k} value={k}>
+                                {k}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-x-${idx}`} style={styles.label}>
+                            X (px)
+                          </label>
+                          <input
+                            id={`asset-light-x-${idx}`}
+                            type="number"
+                            value={light.x}
+                            onChange={(e) => updateLight('x', e.target.value)}
+                            style={styles.input}
+                          />
+                        </div>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-y-${idx}`} style={styles.label}>
+                            Y (px)
+                          </label>
+                          <input
+                            id={`asset-light-y-${idx}`}
+                            type="number"
+                            value={light.y}
+                            onChange={(e) => updateLight('y', e.target.value)}
+                            style={styles.input}
+                          />
+                        </div>
+                      </div>
+                      <div style={styles.fieldRow}>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-radius-${idx}`} style={styles.label}>
+                            Radius
+                          </label>
+                          <input
+                            id={`asset-light-radius-${idx}`}
+                            type="number"
+                            min={1}
+                            value={light.radius}
+                            onChange={(e) => updateLight('radius', e.target.value)}
+                            style={styles.input}
+                          />
+                        </div>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-color-${idx}`} style={styles.label}>
+                            Color
+                          </label>
+                          <input
+                            id={`asset-light-color-${idx}`}
+                            type="text"
+                            placeholder="#ff9d42"
+                            value={light.color}
+                            onChange={(e) => updateLight('color', e.target.value)}
+                            style={styles.input}
+                          />
+                        </div>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-intensity-${idx}`} style={styles.label}>
+                            Intensity
+                          </label>
+                          <input
+                            id={`asset-light-intensity-${idx}`}
+                            type="number"
+                            min={0}
+                            max={2}
+                            step={0.1}
+                            value={light.intensity}
+                            onChange={(e) => updateLight('intensity', e.target.value)}
+                            style={styles.input}
+                          />
+                        </div>
+                      </div>
+                      <div style={styles.fieldRow}>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-spilldx-${idx}`} style={styles.label}>
+                            Spill dX
+                          </label>
+                          <input
+                            id={`asset-light-spilldx-${idx}`}
+                            type="number"
+                            placeholder="opt"
+                            value={light.spillDx}
+                            onChange={(e) => updateLight('spillDx', e.target.value)}
+                            style={styles.input}
+                          />
+                        </div>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-spilldy-${idx}`} style={styles.label}>
+                            Spill dY
+                          </label>
+                          <input
+                            id={`asset-light-spilldy-${idx}`}
+                            type="number"
+                            placeholder="opt"
+                            value={light.spillDy}
+                            onChange={(e) => updateLight('spillDy', e.target.value)}
+                            style={styles.input}
+                          />
+                        </div>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-flicker-${idx}`} style={styles.label}>
+                            Flicker
+                          </label>
+                          <input
+                            id={`asset-light-flicker-${idx}`}
+                            type="number"
+                            min={0}
+                            max={1}
+                            step={0.05}
+                            placeholder="0..1"
+                            value={light.flicker}
+                            onChange={(e) => updateLight('flicker', e.target.value)}
+                            style={styles.input}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const w = Number(form.sizeW) || 32;
+                    const h = Number(form.sizeH) || 32;
+                    const nextIdx = form.lights.length;
+                    updateFormField('lights', [...form.lights, createDefaultLightRow(w, h)]);
+                    setSelectedLightIdx(nextIdx);
+                    setShowLights(true);
+                  }}
+                  style={styles.smallBtn}
+                >
+                  + Add light
+                </button>
+              </div>
             </fieldset>
 
             {/* Biome & Cabin Tags */}

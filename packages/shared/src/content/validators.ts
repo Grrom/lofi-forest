@@ -5,11 +5,14 @@ import {
   DIAGNOSTIC_SEVERITIES,
   EMITTER_KINDS,
   FOOTSTEP_SURFACES,
+  LIGHT_KINDS,
   type FootstepSurface,
   type AchievementDef,
   type AchievementTrigger,
   type AssetDef,
   type AssetInteraction,
+  type AssetLight,
+  type AssetLightKind,
   type AssetSize,
   type AssetVisual,
   type BiomeAmbienceMix,
@@ -391,6 +394,76 @@ function validateVisual(raw: unknown): ValidationResult<AssetVisual> {
 const SIZE_KEYS = new Set(['w', 'h']);
 const COLLISION_KEYS = new Set(['x', 'y', 'w', 'h', 'points']);
 const INTERACTION_KEYS = new Set(['sittable', 'toggleable']);
+const LIGHT_KEYS = new Set(['kind', 'x', 'y', 'radius', 'color', 'intensity', 'spillDx', 'spillDy', 'flicker']);
+const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
+
+function validateLight(raw: unknown, label: string): ValidationResult<AssetLight> {
+  if (!isPlainObject(raw)) return fail(`${label} must be a JSON object`);
+
+  const warnings: string[] = [];
+  warnUnknownFields(raw, LIGHT_KEYS, label, warnings);
+
+  if (typeof raw.kind !== 'string' || !(LIGHT_KINDS as readonly string[]).includes(raw.kind)) {
+    return fail(`${label}.kind must be one of: ${LIGHT_KINDS.join(', ')}`, warnings);
+  }
+  const x = requireNumber(raw, 'x', `${label}.x`);
+  if (!x.ok) return fail(x.error, warnings);
+  const y = requireNumber(raw, 'y', `${label}.y`);
+  if (!y.ok) return fail(y.error, warnings);
+  const radius = requireNumber(raw, 'radius', `${label}.radius`, { min: 1 });
+  if (!radius.ok) return fail(radius.error, warnings);
+
+  let color: string | undefined;
+  if (raw.color !== undefined) {
+    if (typeof raw.color !== 'string' || !HEX_COLOR_RE.test(raw.color)) {
+      return fail(`${label}.color must be a 6-digit hex string like "#ff9d42"`, warnings);
+    }
+    color = raw.color.toLowerCase();
+  }
+
+  let intensity: number | undefined;
+  if (raw.intensity !== undefined) {
+    const res = requireNumber(raw, 'intensity', `${label}.intensity`, { min: 0, max: 2 });
+    if (!res.ok) return fail(res.error, warnings);
+    intensity = res.value;
+  }
+
+  let spillDx: number | undefined;
+  if (raw.spillDx !== undefined) {
+    const res = requireNumber(raw, 'spillDx', `${label}.spillDx`);
+    if (!res.ok) return fail(res.error, warnings);
+    spillDx = res.value;
+  }
+
+  let spillDy: number | undefined;
+  if (raw.spillDy !== undefined) {
+    const res = requireNumber(raw, 'spillDy', `${label}.spillDy`);
+    if (!res.ok) return fail(res.error, warnings);
+    spillDy = res.value;
+  }
+
+  let flicker: number | undefined;
+  if (raw.flicker !== undefined) {
+    const res = requireNumber(raw, 'flicker', `${label}.flicker`, { min: 0, max: 1 });
+    if (!res.ok) return fail(res.error, warnings);
+    flicker = res.value;
+  }
+
+  return ok(
+    {
+      kind: raw.kind as AssetLightKind,
+      x: x.value,
+      y: y.value,
+      radius: radius.value,
+      ...(color !== undefined ? { color } : {}),
+      ...(intensity !== undefined ? { intensity } : {}),
+      ...(spillDx !== undefined ? { spillDx } : {}),
+      ...(spillDy !== undefined ? { spillDy } : {}),
+      ...(flicker !== undefined ? { flicker } : {}),
+    },
+    warnings
+  );
+}
 const ASSET_KEYS = new Set([
   'schemaVersion',
   'id',
@@ -406,6 +479,7 @@ const ASSET_KEYS = new Set([
   'variants',
   'interaction',
   'emitter',
+  'lights',
   'biomeUnlockId',
   'cabinPlaceable',
   'footstep',
@@ -584,6 +658,19 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
     emitter = emRes.value;
   }
 
+  let lights: AssetLight[] | undefined;
+  if (input.lights !== undefined) {
+    if (!Array.isArray(input.lights)) return fail('"lights" must be an array', warnings);
+    const parsed: AssetLight[] = [];
+    for (let i = 0; i < input.lights.length; i++) {
+      const lRes = validateLight(input.lights[i], `lights[${i}]`);
+      warnings.push(...lRes.warnings);
+      if (!lRes.ok) return fail(lRes.error, warnings);
+      parsed.push(lRes.value);
+    }
+    if (parsed.length > 0) lights = parsed;
+  }
+
   let biomeUnlockId: string | undefined;
   if (input.biomeUnlockId !== undefined) {
     const unlockRes = requireSlug(input, 'biomeUnlockId', 'biomeUnlockId');
@@ -623,6 +710,7 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
       ...(variants !== undefined ? { variants } : {}),
       ...(interaction !== undefined ? { interaction } : {}),
       ...(emitter !== undefined ? { emitter } : {}),
+      ...(lights !== undefined ? { lights } : {}),
       ...(biomeUnlockId !== undefined ? { biomeUnlockId } : {}),
       ...(cabinPlaceable !== undefined ? { cabinPlaceable } : {}),
       ...(footstep !== undefined ? { footstep } : {}),

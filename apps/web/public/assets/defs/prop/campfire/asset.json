@@ -461,5 +461,18 @@
         57
       ]
     ]
-  }
+  },
+  "lights": [
+    {
+      "kind": "fire",
+      "x": 16,
+      "y": 44,
+      "radius": 105,
+      "color": "#ff9d42",
+      "intensity": 1,
+      "spillDx": 0,
+      "spillDy": 12,
+      "flicker": 0.6
+    }
+  ]
 }

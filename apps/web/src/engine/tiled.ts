@@ -1,6 +1,6 @@
 import type { CollisionBounds } from '@lofi/shared';
 import { stepPixelSprites, type PixelSprite } from './art/pixelTextures';
-import { behaviorOf, type AssetDef, type PixelsVisual } from '@lofi/shared';
+import { behaviorOf, type AssetDef, type AssetLightKind, type PixelsVisual } from '@lofi/shared';
 import { hash3 } from './art/pix';
 import { Sprite, Graphics } from 'pixi.js';
 import type { BiomeId, EmitterKind } from '@lofi/shared';
@@ -28,6 +28,7 @@ import { COVERED_ALPHA, TRUNK_COVERED_ALPHA, fadeToward, hides, type Cover } fro
 import { getTreeTextures, type TreeTextureSet } from './trees/treeTextures';
 import { WorldArt, type TileLayerName } from './worldArt';
 import { drawContactShadow } from './shadow';
+import { COTTAGE_EAVE, COTTAGE_H, COTTAGE_WINDOWS } from './art/house';
 import { applyAssetCollision, trunkSize } from '../systems/assetCollision';
 
 // -------------------------------------------------------------
@@ -710,12 +711,49 @@ export interface TreeInstance {
   wind: WindLevel;
 }
 
+export interface MapLightSource {
+  kind: AssetLightKind;
+  x: number;
+  y: number;
+  radius: number;
+  color?: string;
+  intensity?: number;
+  spillX?: number;
+  spillY?: number;
+  flicker?: number;
+}
+
+/** Convert an asset definition's local `lights` into world-space MapLightSources for a placed sprite. */
+export function lightsForSprite(
+  sprite: { x: number; y: number },
+  def: AssetDef | undefined
+): MapLightSource[] {
+  if (!def?.lights?.length) return [];
+  return def.lights.map((l) => {
+    const lx = sprite.x + l.x;
+    const ly = sprite.y + l.y;
+    const hasSpill = l.spillDx !== undefined || l.spillDy !== undefined;
+    return {
+      kind: l.kind,
+      x: lx,
+      y: ly,
+      radius: l.radius,
+      color: l.color,
+      intensity: l.intensity,
+      spillX: hasSpill ? lx + (l.spillDx ?? 0) : undefined,
+      spillY: hasSpill ? ly + (l.spillDy ?? 0) : undefined,
+      flicker: l.flicker,
+    };
+  });
+}
+
 export interface TiledMapRenderer {
   waterSprites: Sprite[];
   /** Which frame of the water loop is showing. */
   readonly currentWaterFrame: number;
   trees: TreeInstance[];
   propSprites: Sprite[];
+  lights: MapLightSource[];
   update(nowMs?: number): void;
   /** Shake whatever foliage stands on a tile. */
   rustle(tileX: number, tileY: number, nowMs?: number): void;
@@ -803,6 +841,37 @@ export function renderTiledMap(
   applyAssetCollision(map, (gid) => loader.getAssetDefByGid(gid));
   const trees: TreeInstance[] = [];
   const treeAt = new Map<string, TreeInstance>();
+  const lights: MapLightSource[] = [];
+  const recordAssetLights = (sprite: { x: number; y: number }, def: AssetDef | undefined) => {
+    lights.push(...lightsForSprite(sprite, def));
+  };
+  // Legacy fallbacks used only when no catalog AssetDef is present
+  const recordLegacyCottageLights = (x: number, y: number) => {
+    const originX = x * map.tileWidth - COTTAGE_EAVE;
+    const originY = (y + 1) * map.tileHeight - COTTAGE_H;
+    for (const win of COTTAGE_WINDOWS) {
+      const wx = originX + win.x + win.w / 2;
+      const wy = originY + win.y + win.h / 2 - win.lean / 2;
+      lights.push({
+        kind: 'window',
+        x: wx,
+        y: wy,
+        radius: 38,
+        spillX: wx + win.spillDx,
+        spillY: wy + win.spillDy,
+        flicker: 0.2,
+      });
+    }
+  };
+  const recordLegacyWindowBeam = (x: number, y: number) => {
+    lights.push({
+      kind: 'beam',
+      x: x * map.tileWidth + map.tileWidth / 2,
+      y: (y + 1) * map.tileHeight - 16,
+      radius: 48,
+      intensity: 1,
+    });
+  };
   const coveredAlphaOf = new Map<Sprite, number>();
   // without a catalog, trees (crowns and trunks) are what can be seen through
   const mark = (sprite: Sprite, def: AssetDef | undefined, fallback = false, coveredAlpha = COVERED_ALPHA) => {
@@ -892,6 +961,7 @@ export function renderTiledMap(
           const drawn = layerName !== 'canopy' && worldArt.tileFromDef(layerName, def, x, y, targetContainer);
           if (drawn) {
             mark(drawn, def);
+            recordAssetLights(drawn, def);
             continue;
           }
 
@@ -921,6 +991,7 @@ export function renderTiledMap(
 
           targetContainer.addChild(sprite);
           mark(sprite, def);
+          recordAssetLights(sprite, def);
           continue;
         }
 
@@ -935,7 +1006,11 @@ export function renderTiledMap(
         }
 
         // Everything else the generated art knows how to draw
-        if (layerName !== 'canopy' && worldArt.tile(layerName, gid, x, y, targetContainer)) continue;
+        if (layerName !== 'canopy' && worldArt.tile(layerName, gid, x, y, targetContainer)) {
+          if (isEntityLayer && gid === GID.COTTAGE) recordLegacyCottageLights(x, y);
+          if (isEntityLayer && gid === GID.WALL_WOOD_WINDOW) recordLegacyWindowBeam(x, y);
+          continue;
+        }
 
         // Tile GIDs 1-indexed to placeholders
         const texture = loader.getTileTextureSync(gid - 1);
@@ -1003,6 +1078,7 @@ export function renderTiledMap(
 
     layers.entityLayer.addChild(sprite);
     mark(sprite, def);
+    recordAssetLights(sprite, def);
     propSprites.push(sprite);
   }
   layers.entityLayer.sortChildren();
@@ -1058,6 +1134,7 @@ export function renderTiledMap(
     },
     trees,
     propSprites,
+    lights,
     rustle(tileX: number, tileY: number, nowMs = Date.now()) {
       worldArt.rustle(tileX, tileY, nowMs);
     },

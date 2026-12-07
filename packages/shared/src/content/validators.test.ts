@@ -619,6 +619,39 @@ describe('Issue #42 Acceptance Criteria: Shared content schemas and validators',
       }
     });
 
+    it('validates asset lights arrays and rejects invalid kinds, radius, or colors', () => {
+      const valid = validateAssetDef({
+        ...minimalAssetProcedural,
+        lights: [
+          { kind: 'fire', x: 16, y: 44, radius: 105, color: '#FF9D42', intensity: 1, spillDx: 0, spillDy: 12, flicker: 0.6 },
+          { kind: 'window', x: 49, y: 165, radius: 38, spillDx: 0, spillDy: 38 },
+        ],
+      });
+      expect(valid.ok).toBe(true);
+      if (valid.ok) {
+        expect(valid.value.lights).toHaveLength(2);
+        expect(valid.value.lights![0]!.color).toBe('#ff9d42');
+      }
+
+      const badKind = validateAssetDef({
+        ...minimalAssetProcedural,
+        lights: [{ kind: 'laser', x: 0, y: 0, radius: 30 }],
+      });
+      expect(badKind.ok).toBe(false);
+
+      const badColor = validateAssetDef({
+        ...minimalAssetProcedural,
+        lights: [{ kind: 'point', x: 0, y: 0, radius: 30, color: 'orange' }],
+      });
+      expect(badColor.ok).toBe(false);
+
+      const badRadius = validateAssetDef({
+        ...minimalAssetProcedural,
+        lights: [{ kind: 'point', x: 0, y: 0, radius: 0 }],
+      });
+      expect(badRadius.ok).toBe(false);
+    });
+
     it('accepts CatalogIndex with unknown extra fields and propagates nested warnings', () => {
       const res = validateCatalogIndex({
         ...minimalCatalog,

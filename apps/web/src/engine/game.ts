@@ -4,9 +4,11 @@ import { assetLoader } from './assets/AssetLoader';
 import { createWorldLayers, type WorldLayers } from './layers';
 import { Camera, devicePixelRatioNow } from './camera';
 import {
+  lightsForSprite,
   parseTiledMap,
   renderTiledMap,
   validateTiledMapJson,
+  type MapLightSource,
   type ParsedTiledMap,
   type TiledMapJson,
   type TiledMapRenderer,
@@ -42,7 +44,7 @@ import { setBiomeDefs } from '../audio/zoneMix';
 import { defaultProgressStore, progressStore } from '../systems/ProgressStore';
 import { handleBiomeDiscovery } from '../systems/biomeDiscovery';
 import { processAchievementEvent } from '../systems/achievements';
-import { StorageManager } from '../systems/StorageManager';
+import { StorageManager, type TimeOfDaySetting } from '../systems/StorageManager';
 import {
   createEmptyCabinLayout,
   DEFAULT_CABIN_GRID,
@@ -138,6 +140,7 @@ export class GameEngine {
   private unsubPomoCompleted?: () => void;
   private unsubPomo?: () => void;
   private unsubProgress?: () => void;
+  private unsubPrefs?: () => void;
   private keydownListener?: (e: KeyboardEvent) => void;
 
   constructor() {
@@ -195,6 +198,29 @@ export class GameEngine {
     this.isOverlayVisible = !this.isOverlayVisible;
     gameEvents.emit('toggleOverlay', {});
     return this.isOverlayVisible;
+  }
+
+  private createAtmosphereForMap(parsed: ParsedTiledMap): Atmosphere {
+    const isInterior = this.currentMapId === 'cabin';
+    const interiorCenter = isInterior
+      ? {
+          x: (parsed.width * (parsed.tileWidth || TILE_SIZE)) / 2,
+          y: (parsed.height * (parsed.tileHeight || TILE_SIZE)) / 2,
+        }
+      : undefined;
+    const atmosphere = new Atmosphere(this.layers.atmosphereLayer, parsed.campfires, {
+      lights: this.mapRenderer?.lights ?? [],
+      isInterior,
+      interiorCenter,
+      timeOfDay: StorageManager.get().timeOfDay,
+    });
+    atmosphere.setBiome(this.currentBiome);
+    return atmosphere;
+  }
+
+  public setTimeOfDay(setting: TimeOfDaySetting): void {
+    StorageManager.update({ timeOfDay: setting });
+    this.atmosphere?.setTimeOfDay(setting);
   }
 
   public setSpectatorBiome(biome: BiomeId): void {
@@ -648,8 +674,7 @@ export class GameEngine {
     this.layers.atmosphereLayer.removeChildren();
 
     this.mapRenderer = renderTiledMap(parsed, this.layers, assetLoader);
-    this.atmosphere = new Atmosphere(this.layers.atmosphereLayer, parsed.campfires);
-    this.atmosphere.setBiome(this.currentBiome);
+    this.atmosphere = this.createAtmosphereForMap(parsed);
 
     if (this.player?.container) {
       this.layers.entityLayer.addChild(this.player.container);
@@ -892,10 +917,14 @@ export class GameEngine {
     }
     this.cabinPropSprites = [];
 
-    if (this.currentMapId !== 'cabin') return;
+    if (this.currentMapId !== 'cabin') {
+      this.atmosphere?.setDynamicLights([]);
+      return;
+    }
 
     const tw = this.parsedMap?.tileWidth || TILE_SIZE;
     const th = this.parsedMap?.tileHeight || TILE_SIZE;
+    const cabinLights: MapLightSource[] = [];
 
     for (const item of this.cabinLayout.items) {
       const tileX = DEFAULT_CABIN_GRID.offsetX + item.gx;
@@ -928,7 +957,9 @@ export class GameEngine {
 
       this.layers.entityLayer.addChild(sprite);
       this.cabinPropSprites.push(sprite);
+      cabinLights.push(...lightsForSprite(sprite, def));
     }
+    this.atmosphere?.setDynamicLights(cabinLights);
   }
 
   private renderCabinGridOverlay(): void {
@@ -1047,10 +1078,11 @@ export class GameEngine {
     this.camera.updateViewport(initW, initH);
 
     // 7. Atmosphere setup
-    this.atmosphere = new Atmosphere(
-      this.layers.atmosphereLayer,
-      this.parsedMap.campfires
-    );
+    this.atmosphere = this.createAtmosphereForMap(this.parsedMap);
+    this.unsubPrefs?.();
+    this.unsubPrefs = StorageManager.subscribe((prefs) => {
+      this.atmosphere?.setTimeOfDay(prefs.timeOfDay);
+    });
 
     // 8. LocalPlayer / Spectator session setup
     await this.setupSession();
@@ -1290,6 +1322,10 @@ export class GameEngine {
     if (this.unsubProgress) {
       this.unsubProgress();
       this.unsubProgress = undefined;
+    }
+    if (this.unsubPrefs) {
+      this.unsubPrefs();
+      this.unsubPrefs = undefined;
     }
     if (this.cabinVisit) {
       this.cabinVisit.destroy();

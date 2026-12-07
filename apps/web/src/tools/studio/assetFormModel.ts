@@ -9,7 +9,10 @@ import {
   ASSET_CATEGORIES,
   validateAssetDef,
   type AssetCategory,
-  type AssetDef, type CollisionPoint,
+  type AssetDef,
+  type AssetLight,
+  type AssetLightKind,
+  type CollisionPoint,
   type EmitterKind,
   type ValidationResult,
 } from '@lofi/shared';
@@ -79,11 +82,38 @@ export interface AssetFormState {
   emitterVariationOffset: string;
   emitterVariationPitch: string;
   emitterSrc: string;
+  lights: AssetLightFormRow[];
   biomeUnlockId: string;
   cabinPlaceable: boolean;
   translucent?: boolean;
   footstep?: AssetDef['footstep'];
   walkSpeed?: number;
+}
+
+export interface AssetLightFormRow {
+  kind: AssetLightKind;
+  x: string;
+  y: string;
+  radius: string;
+  color: string;
+  intensity: string;
+  spillDx: string;
+  spillDy: string;
+  flicker: string;
+}
+
+export function createDefaultLightRow(w = 32, h = 32): AssetLightFormRow {
+  return {
+    kind: 'point',
+    x: String(Math.round(w / 2)),
+    y: String(Math.round(h / 2)),
+    radius: '64',
+    color: ART_PALETTE.light.bloom,
+    intensity: '1',
+    spillDx: '',
+    spillDy: '',
+    flicker: '0.15',
+  };
 }
 
 export interface PaletteSwatch {
@@ -183,6 +213,7 @@ export function createEmptyAssetForm(
     emitterVariationOffset: '0',
     emitterVariationPitch: '0',
     emitterSrc: '',
+    lights: [],
     biomeUnlockId: '',
     cabinPlaceable: false,
   };
@@ -243,6 +274,17 @@ export function defToForm(def: AssetDef): AssetFormState {
     emitterVariationOffset: def.emitter ? String(def.emitter.variation.offset) : '0',
     emitterVariationPitch: def.emitter ? String(def.emitter.variation.pitch) : '0',
     emitterSrc: def.emitter?.src ?? '',
+    lights: (def.lights ?? []).map((l) => ({
+      kind: l.kind,
+      x: String(l.x),
+      y: String(l.y),
+      radius: String(l.radius),
+      color: l.color ?? '',
+      intensity: l.intensity !== undefined ? String(l.intensity) : '',
+      spillDx: l.spillDx !== undefined ? String(l.spillDx) : '',
+      spillDy: l.spillDy !== undefined ? String(l.spillDy) : '',
+      flicker: l.flicker !== undefined ? String(l.flicker) : '',
+    })),
     biomeUnlockId: def.biomeUnlockId ?? '',
     cabinPlaceable: Boolean(def.cabinPlaceable),
     translucent: def.translucent,
@@ -343,6 +385,28 @@ export function formToDef(form: AssetFormState): AssetDef {
       }
     : undefined;
 
+  const lights: AssetLight[] | undefined =
+    form.lights.length > 0
+      ? form.lights.map((row) => {
+          const color = row.color.trim();
+          const intensity = parseOptionalNum(row.intensity);
+          const spillDx = parseOptionalNum(row.spillDx);
+          const spillDy = parseOptionalNum(row.spillDy);
+          const flicker = parseOptionalNum(row.flicker);
+          return {
+            kind: row.kind,
+            x: parseRequiredNum(row.x) as number,
+            y: parseRequiredNum(row.y) as number,
+            radius: parseRequiredNum(row.radius) as number,
+            ...(color !== '' ? { color } : {}),
+            ...(intensity !== undefined ? { intensity } : {}),
+            ...(spillDx !== undefined ? { spillDx } : {}),
+            ...(spillDy !== undefined ? { spillDy } : {}),
+            ...(flicker !== undefined ? { flicker } : {}),
+          };
+        })
+      : undefined;
+
   return {
     schemaVersion: form.schemaVersion,
     id,
@@ -359,6 +423,7 @@ export function formToDef(form: AssetFormState): AssetDef {
     ...(variants !== undefined ? { variants } : {}),
     ...(interaction !== undefined ? { interaction } : {}),
     ...(emitter !== undefined ? { emitter } : {}),
+    ...(lights !== undefined ? { lights } : {}),
     ...(biomeUnlockId !== '' ? { biomeUnlockId } : {}),
     ...(form.cabinPlaceable ? { cabinPlaceable: true } : {}),
     ...(form.translucent !== undefined ? { translucent: form.translucent } : {}),

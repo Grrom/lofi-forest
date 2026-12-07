@@ -98,6 +98,27 @@ export interface EmitterDefaults {
   src?: string;
 }
 
+export const LIGHT_KINDS = ['point', 'fire', 'window', 'beam'] as const;
+
+export type AssetLightKind = (typeof LIGHT_KINDS)[number];
+
+/** Light emitter attached to an asset, positioned in asset pixels from top-left. */
+export interface AssetLight {
+  kind: AssetLightKind;
+  x: number;
+  y: number;
+  radius: number;
+  /** Hex color (defaults to ART_PALETTE.light.bloom). */
+  color?: string;
+  /** Relative brightness multiplier (0..2, default 1). */
+  intensity?: number;
+  /** Optional oblique ground light spill offset in px from (x, y). */
+  spillDx?: number;
+  spillDy?: number;
+  /** Optional flicker/shimmer strength (0..1). */
+  flicker?: number;
+}
+
 /** Ground materials that make a sound when walked on. */
 export const FOOTSTEP_SURFACES = ['grass', 'dirt', 'wood', 'rug'] as const;
 
@@ -129,6 +150,8 @@ export interface AssetDef {
   variants?: Record<string, AssetVariant>;
   interaction?: AssetInteraction;
   emitter?: EmitterDefaults;
+  /** Optional light sources emitted by this asset on the atmosphere layer. */
+  lights?: AssetLight[];
   biomeUnlockId?: string;
   cabinPlaceable?: boolean;
   /** Sound made when walking on this tile. */

@@ -296,5 +296,40 @@
         208
       ]
     ]
-  }
+  },
+  "lights": [
+    {
+      "kind": "window",
+      "x": 49,
+      "y": 165,
+      "radius": 38,
+      "color": "#ffc45c",
+      "intensity": 1,
+      "spillDx": 0,
+      "spillDy": 38,
+      "flicker": 0.2
+    },
+    {
+      "kind": "window",
+      "x": 147,
+      "y": 165,
+      "radius": 38,
+      "color": "#ffc45c",
+      "intensity": 1,
+      "spillDx": 0,
+      "spillDy": 38,
+      "flicker": 0.2
+    },
+    {
+      "kind": "window",
+      "x": 195,
+      "y": 160,
+      "radius": 36,
+      "color": "#ffc45c",
+      "intensity": 0.9,
+      "spillDx": 12,
+      "spillDy": 28,
+      "flicker": 0.2
+    }
+  ]
 }

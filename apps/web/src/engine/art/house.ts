@@ -12,6 +12,23 @@ export const COTTAGE_EAVE = 16;
 /** The doorway, in cottage pixels: it covers the third tile of the footprint. */
 export const COTTAGE_DOOR = { x: COTTAGE_EAVE + 64, y: COTTAGE_H - 58, w: 32, h: 46 };
 
+export interface CottageWindow {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+  readonly lean: number;
+  readonly spillDx: number;
+  readonly spillDy: number;
+}
+
+/** Lit windows on the cottage, in cottage pixels, plus offsets to where their light spills on the ground. */
+export const COTTAGE_WINDOWS: readonly CottageWindow[] = [
+  { x: 38, y: 154, w: 22, h: 22, lean: 0, spillDx: 0, spillDy: 38 },
+  { x: 136, y: 154, w: 22, h: 22, lean: 0, spillDx: 0, spillDy: 38 },
+  { x: 188, y: 152, w: 13, h: 20, lean: 5, spillDx: 12, spillDy: 28 },
+];
+
 const { wood: WD, pubWood: PW, stone: ST, water: WA, grass: GR, foliage: FO, light: LI, swatch: SW } = PAL;
 
 /** The front wall, and where the side wall ends. */
@@ -183,9 +200,9 @@ export function cottage(): Pix {
   }
   p.vline(FRONT_R, WALL_TOP, bottom - WALL_TOP - FOOT_H, WD.deep);
 
-  windowAt(p, 38, 154, 22, 22);
-  windowAt(p, 136, 154, 22, 22);
-  windowAt(p, 188, 152, 13, 20, 5);
+  for (const win of COTTAGE_WINDOWS) {
+    windowAt(p, win.x, win.y, win.w, win.h, win.lean);
+  }
 
   // the main roof: the front slope between its two rakes, with a level ridge
   const { eaveY, ridgeY, left, right, leftLean, rightLean, back } = COTTAGE_ROOF;
