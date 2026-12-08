@@ -4,6 +4,7 @@
   "name": "Door",
   "category": "prop",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:door",

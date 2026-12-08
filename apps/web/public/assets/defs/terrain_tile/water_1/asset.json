@@ -4,6 +4,7 @@
   "name": "Water Alt",
   "category": "terrain_tile",
   "translucent": false,
+  "castsShadow": false,
   "gid": 5,
   "visual": {
     "kind": "pixels",

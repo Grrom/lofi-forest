@@ -4,6 +4,7 @@
   "name": "Meadow Grass",
   "category": "terrain_tile",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:grass_1",

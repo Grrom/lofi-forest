@@ -117,6 +117,8 @@ export interface AssetLight {
   spillDy?: number;
   /** Optional flicker/shimmer strength (0..1). */
   flicker?: number;
+  /** Weight for winning cast-shadow dominance over sun and other lights (0..5, default 1). */
+  shadowWeight?: number;
 }
 
 /** Ground materials that make a sound when walked on. */
@@ -146,6 +148,8 @@ export interface AssetDef {
   walkSpeed?: number;
   /** Turns see-through while your character is behind it. */
   translucent?: boolean;
+  /** Casts a directional / point-light silhouette shadow on the ground. */
+  castsShadow?: boolean;
   /** Per-look settings, keyed by look name (tree types). */
   variants?: Record<string, AssetVariant>;
   interaction?: AssetInteraction;

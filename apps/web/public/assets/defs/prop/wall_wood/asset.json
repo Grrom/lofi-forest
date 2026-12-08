@@ -4,6 +4,7 @@
   "name": "Wooden Wall",
   "category": "prop",
   "translucent": false,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:wall_wood",

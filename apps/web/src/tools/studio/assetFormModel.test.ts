@@ -413,13 +413,15 @@ describe('per-look collision boxes', () => {
       visual: { kind: 'procedural', generator: 'proc:lantern' },
       baseY: 32,
       size: { w: 32, h: 32 },
+      castsShadow: true,
       lights: [
-        { kind: 'point', x: 16, y: 12, radius: 64, color: '#ffc45c', intensity: 1.2, spillDx: 0, spillDy: 18, flicker: 0.2 },
+        { kind: 'point', x: 16, y: 12, radius: 64, color: '#ffc45c', intensity: 1.2, spillDx: 0, spillDy: 18, flicker: 0.2, shadowWeight: 2.2 },
       ],
     };
     const form = defToForm(def);
     expect(form.lights).toHaveLength(1);
     const out = formToDef(form);
+    expect(out.castsShadow).toBe(true);
     expect(out.lights).toEqual(def.lights);
     expect(validateAssetForm(form).ok).toBe(true);
   });

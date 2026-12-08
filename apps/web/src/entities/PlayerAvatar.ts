@@ -4,6 +4,7 @@ import { assetLoader } from '../engine/assets/AssetLoader';
 import { StorageManager } from '../systems/StorageManager';
 import { animFrameAt, art, type IconAnim } from '../engine/art/artTextures';
 import { drawContactShadow } from '../engine/shadow';
+import type { ShadowStyle } from '../engine/ambientFx';
 import { ProceduralAnimator, type AnimationSample } from './ProceduralAnimator';
 import {
   FEET_X,
@@ -337,6 +338,11 @@ export class PlayerAvatar extends Container {
 
   public getName(): string | null {
     return this.playerName;
+  }
+
+  public setShadowStyle(style: ShadowStyle): void {
+    this.shadow.position.set(style.offsetX, style.offsetY);
+    this.shadow.alpha = style.alpha;
   }
 
   public setShowNames(show: boolean): void {

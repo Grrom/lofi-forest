@@ -4,6 +4,7 @@
   "name": "Wooden Window Wall",
   "category": "prop",
   "translucent": false,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:wall_wood_window",
@@ -246,7 +247,7 @@
     {
       "kind": "beam",
       "x": 16,
-      "y": 48,
+      "y": 44,
       "radius": 48,
       "intensity": 1
     }

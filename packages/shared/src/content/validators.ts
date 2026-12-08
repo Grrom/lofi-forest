@@ -394,7 +394,7 @@ function validateVisual(raw: unknown): ValidationResult<AssetVisual> {
 const SIZE_KEYS = new Set(['w', 'h']);
 const COLLISION_KEYS = new Set(['x', 'y', 'w', 'h', 'points']);
 const INTERACTION_KEYS = new Set(['sittable', 'toggleable']);
-const LIGHT_KEYS = new Set(['kind', 'x', 'y', 'radius', 'color', 'intensity', 'spillDx', 'spillDy', 'flicker']);
+const LIGHT_KEYS = new Set(['kind', 'x', 'y', 'radius', 'color', 'intensity', 'spillDx', 'spillDy', 'flicker', 'shadowWeight']);
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/;
 
 function validateLight(raw: unknown, label: string): ValidationResult<AssetLight> {
@@ -449,6 +449,13 @@ function validateLight(raw: unknown, label: string): ValidationResult<AssetLight
     flicker = res.value;
   }
 
+  let shadowWeight: number | undefined;
+  if (raw.shadowWeight !== undefined) {
+    const res = requireNumber(raw, 'shadowWeight', `${label}.shadowWeight`, { min: 0, max: 5 });
+    if (!res.ok) return fail(res.error, warnings);
+    shadowWeight = res.value;
+  }
+
   return ok(
     {
       kind: raw.kind as AssetLightKind,
@@ -460,6 +467,7 @@ function validateLight(raw: unknown, label: string): ValidationResult<AssetLight
       ...(spillDx !== undefined ? { spillDx } : {}),
       ...(spillDy !== undefined ? { spillDy } : {}),
       ...(flicker !== undefined ? { flicker } : {}),
+      ...(shadowWeight !== undefined ? { shadowWeight } : {}),
     },
     warnings
   );
@@ -476,6 +484,7 @@ const ASSET_KEYS = new Set([
   'collision',
   'walkSpeed',
   'translucent',
+  'castsShadow',
   'variants',
   'interaction',
   'emitter',
@@ -620,6 +629,12 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
     translucent = input.translucent;
   }
 
+  let castsShadow: boolean | undefined;
+  if (input.castsShadow !== undefined) {
+    if (typeof input.castsShadow !== 'boolean') return fail('"castsShadow" must be a boolean', warnings);
+    castsShadow = input.castsShadow;
+  }
+
   let variants: Record<string, AssetVariant> | undefined;
   if (input.variants !== undefined) {
     if (!isPlainObject(input.variants)) return fail('"variants" must be a JSON object', warnings);
@@ -707,6 +722,7 @@ export function validateAssetDef(input: unknown): ValidationResult<AssetDef> {
       ...(collision !== undefined ? { collision } : {}),
       ...(walkSpeed !== undefined ? { walkSpeed } : {}),
       ...(translucent !== undefined ? { translucent } : {}),
+      ...(castsShadow !== undefined ? { castsShadow } : {}),
       ...(variants !== undefined ? { variants } : {}),
       ...(interaction !== undefined ? { interaction } : {}),
       ...(emitter !== undefined ? { emitter } : {}),

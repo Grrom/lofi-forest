@@ -76,6 +76,7 @@ export const art = {
   campfire: (f: number) => textureOf(`campfire:${f}`, () => props.campfire(f)),
   /** The campfire's base alone, 32 x 32, for places that need a plain tile. */
   campfireTile: () => textureOf('campfire:tile', () => props.campfire(0).crop(0, props.CAMPFIRE_H - tiles.TILE, tiles.TILE, tiles.TILE)),
+  lanternPost: () => textureOf('lantern_post', () => props.lanternPost()),
   flower: (kind: number, f: number) => textureOf(`flower:${kind}:${f}`, () => props.flower(kind, f)),
   tuft: (v: number, f: number) => textureOf(`tuft:${v}:${f}`, () => props.tuft(v, f)),
 };

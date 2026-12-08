@@ -4,6 +4,7 @@
   "name": "Wildflowers",
   "category": "decor",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:flower",

@@ -204,3 +204,95 @@ export function campfire(frame: number): Pix {
   }
   return p;
 }
+
+// ---- street lantern post
+export const LANTERN_POST_W = 32;
+export const LANTERN_POST_H = 64;
+
+/**
+ * A cozy woodland street light (32 x 64): mossy cobblestone plinth, banded timber post,
+ * wrought-iron scroll brackets, peaked iron hood, and a warm glowing glass lantern.
+ * Base rests near the bottom of the 32x64 frame (baseY = 62) so it stands cleanly two tiles tall.
+ */
+export function lanternPost(): Pix {
+  const p = new Pix(LANTERN_POST_W, LANTERN_POST_H);
+
+  // ---- Stone plinth base (y = 54..61)
+  p.rect(10, 56, 12, 6, S.mid)
+    .hline(10, 56, 12, S.pale)
+    .vline(10, 56, 6, S.pale)
+    .vline(11, 57, 4, S.light)
+    .vline(20, 57, 5, S.dark)
+    .vline(21, 56, 6, S.dark)
+    .hline(10, 61, 12, S.dark);
+  // subtle stone block seams
+  p.vline(15, 57, 4, S.mid).set(16, 59, S.dark).set(13, 58, S.light);
+  // upper stone collar (y = 53..55)
+  p.rect(12, 53, 8, 3, S.light)
+    .hline(12, 53, 8, S.pale)
+    .vline(12, 53, 3, S.pale)
+    .vline(18, 54, 2, S.mid)
+    .vline(19, 53, 3, S.dark)
+    .hline(12, 55, 8, S.mid);
+  // tiny moss tuft at the left foot of the plinth
+  p.set(10, 60, G.mid).set(11, 61, G.dark).set(9, 61, G.mid);
+
+  // ---- Timber lamp post (y = 26..52, x = 14..17)
+  p.rect(14, 26, 4, 27, B.mid)
+    .vline(14, 26, 27, B.pale)
+    .vline(16, 26, 27, B.base)
+    .vline(17, 26, 27, B.dark);
+  // Warm golden down-light bounce on upper timber post beneath the lantern
+  p.vline(14, 26, 8, PW.highlight).vline(15, 26, 7, PW.mid).vline(16, 26, 5, PW.shadow);
+  // Subtle bark grain ticks
+  p.set(15, 38, B.base).set(14, 42, B.mid).set(16, 49, B.dark);
+  // Wrought-iron post bands at y = 33..34 and y = 46..47
+  for (const by of [33, 46]) {
+    p.rect(13, by, 6, 2, S.mid)
+      .set(13, by, S.light)
+      .set(14, by, S.pale)
+      .vline(18, by, 2, S.dark)
+      .hline(13, by + 1, 6, S.dark);
+  }
+
+  // ---- Iron scroll brackets & tapered lantern collar (y = 22..28)
+  p.rect(12, 22, 8, 2, S.mid)
+    .hline(12, 22, 8, S.light)
+    .set(12, 22, S.pale)
+    .vline(19, 22, 2, S.dark);
+  p.rect(13, 24, 6, 2, S.mid).set(13, 24, S.light).vline(18, 24, 2, S.dark);
+  // Left decorative scroll arm
+  p.set(11, 24, S.light).set(10, 25, S.light).set(10, 26, S.mid).set(11, 27, S.mid).set(12, 27, S.mid).set(13, 26, S.mid);
+  // Right decorative scroll arm
+  p.set(20, 24, S.mid).set(21, 25, S.mid).set(21, 26, S.dark).set(20, 27, S.dark).set(19, 27, S.dark).set(18, 26, S.dark);
+
+  // ---- Glowing glass lantern chamber (y = 11..21, x = 11..20)
+  // Outer glass glow
+  p.rect(12, 12, 8, 10, LT.outer);
+  // Mid warm golden pane
+  p.rect(12, 13, 8, 8, LT.inner);
+  p.rect(13, 12, 6, 10, LT.inner);
+  // Bright luminous candle/filament core
+  p.rect(14, 14, 4, 6, LT.core);
+  p.rect(15, 13, 2, 8, LT.core);
+  // Subtle glass reflection glint top-left
+  p.set(13, 13, LT.core);
+  // Wrought-iron corner stiles & top/bottom sills framing the panes
+  p.vline(11, 11, 11, S.light).set(11, 11, S.pale).set(11, 21, S.mid);
+  p.vline(20, 11, 11, S.dark).set(20, 11, S.mid);
+  p.hline(11, 11, 10, S.mid).hline(11, 11, 4, S.light);
+  p.hline(11, 21, 10, S.dark).hline(11, 21, 3, S.mid);
+  // Thin delicate central muntin ticks at top & bottom of glass
+  p.set(15, 12, S.mid).set(16, 12, S.dark).set(15, 20, S.mid).set(16, 20, S.dark);
+
+  // ---- Peaked wrought-iron lantern hood & finial (y = 4..10)
+  p.hline(9, 10, 14, S.dark).hline(9, 10, 6, S.mid).set(9, 10, S.light);
+  p.hline(10, 9, 12, S.mid).hline(10, 9, 5, S.light).set(10, 9, S.pale).hline(19, 9, 3, S.dark);
+  p.hline(11, 8, 10, S.mid).hline(11, 8, 4, S.light).hline(18, 8, 3, S.dark);
+  p.hline(12, 7, 8, S.mid).hline(12, 7, 3, S.pale).hline(18, 7, 2, S.dark);
+  p.hline(14, 6, 4, S.light).set(14, 6, S.pale).set(17, 6, S.dark);
+  // Finial spike
+  p.set(15, 5, S.pale).set(16, 5, S.mid).set(15, 4, S.light).set(16, 4, S.dark);
+
+  return p.outline(S.dark);
+}

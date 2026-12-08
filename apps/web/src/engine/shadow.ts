@@ -15,7 +15,7 @@ export function ellipseRows(rx: number, ry: number): Array<{ y: number; halfWidt
 export const SHADOW_LAYERS = [{ grow: 1 }, { grow: -1 }, { grow: -3 }] as const;
 
 const [, RGB, ALPHA] = /rgba\(([^)]*),\s*([\d.]+)\)/.exec(ATMOSPHERE_COLORS.contactShadow)!;
-const COLOR = RGB!.split(',').reduce((c, part) => (c << 8) | Number(part), 0);
+export const SHADOW_TINT = RGB!.split(',').reduce((c, part) => (c << 8) | Number(part), 0);
 /** Alpha of one layer, so that all of them stacked reach the shadow's full strength. */
 export const SHADOW_LAYER_ALPHA = 1 - (1 - Number(ALPHA)) ** (1 / SHADOW_LAYERS.length);
 
@@ -25,7 +25,7 @@ export function drawContactShadow(graphics: Graphics, x: number, baseY: number, 
     for (const row of ellipseRows(Math.max(1, rx + grow), Math.max(1, ry + Math.sign(grow)))) {
       graphics.rect(Math.round(x) - row.halfWidth, Math.round(baseY) + row.y, row.halfWidth * 2, 1);
     }
-    graphics.fill({ color: COLOR, alpha: SHADOW_LAYER_ALPHA });
+    graphics.fill({ color: SHADOW_TINT, alpha: SHADOW_LAYER_ALPHA });
   }
   return graphics;
 }

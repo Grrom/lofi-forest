@@ -4,6 +4,7 @@
   "name": "Small Boulder",
   "category": "prop",
   "translucent": false,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:boulder_small",

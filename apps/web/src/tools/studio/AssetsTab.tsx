@@ -1915,6 +1915,22 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                             style={styles.input}
                           />
                         </div>
+                        <div style={styles.field}>
+                          <label htmlFor={`asset-light-sw-${idx}`} style={styles.label}>
+                            Shadow Wt
+                          </label>
+                          <input
+                            id={`asset-light-sw-${idx}`}
+                            type="number"
+                            min={0}
+                            max={5}
+                            step={0.1}
+                            placeholder="1"
+                            value={light.shadowWeight}
+                            onChange={(e) => updateLight('shadowWeight', e.target.value)}
+                            style={styles.input}
+                          />
+                        </div>
                       </div>
                     </div>
                   );
@@ -1974,6 +1990,14 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                     onChange={(e) => updateFormField('translucent', e.target.checked)}
                   />
                   Translucent when you are behind it
+                </label>
+                <label style={styles.checkLabel}>
+                  <input
+                    type="checkbox"
+                    checked={Boolean(form.castsShadow)}
+                    onChange={(e) => updateFormField('castsShadow', e.target.checked)}
+                  />
+                  Casts shadow
                 </label>
               </div>
             </fieldset>

@@ -29,6 +29,20 @@ export const DAY_CYCLE_DURATION_MS = 20 * 60 * 1000;
 
 export type RgbTuple = readonly [number, number, number];
 
+export interface SunState {
+  /** True while the sun is above the horizon (Dawn -> Day -> Golden Hour). */
+  aboveHorizon: boolean;
+  /** Unit 2D vector pointing AWAY from the sun (the direction cast shadows & beams travel). */
+  shadowDirX: number;
+  shadowDirY: number;
+  /** Shadow length multiplier (longer at low Dawn/Golden elevation, shorter near Noon). */
+  shadowLength: number;
+  /** Directional sun shadow opacity multiplier (0 at night/horizon, peaks in Day & Golden). */
+  shadowStrength: number;
+  /** Pixi sprite rotation (rad) aligning a downward shaft strictly with (shadowDirX, shadowDirY). */
+  beamRotation: number;
+}
+
 export interface DayNightState {
   /** Normalized cycle progress in [0, 1). */
   progress: number;
@@ -46,12 +60,14 @@ export interface DayNightState {
   windowBeamAlpha: number;
   /** Packed 0xRRGGBB color for interior window shafts. */
   windowBeamTint: number;
-  /** Alpha multiplier for outdoor forest sunbeams (Phase 2 ready). */
+  /** Alpha multiplier for outdoor forest sunbeams. */
   sunbeamAlpha: number;
-  /** Density/alpha multiplier for dusk/night fireflies (Phase 2 ready). */
+  /** Density/alpha multiplier for dusk/night fireflies. */
   fireflyAlpha: number;
-  /** Contact shadow strength multiplier (Phase 2 ready). */
+  /** Contact shadow strength multiplier. */
   shadowAlpha: number;
+  /** Real directional sun arc state for projected shadows and canopy sunbeams. */
+  sun: SunState;
 }
 
 interface Keyframe {
@@ -182,6 +198,58 @@ function smoothstep(t: number): number {
   return c * c * (3 - 2 * c);
 }
 
+const SUNRISE_PROGRESS = 0.02;
+const SUNSET_PROGRESS = 0.65;
+
+/**
+ * Computes the physical sun arc across [SUNRISE_PROGRESS, SUNSET_PROGRESS]:
+ * - Dawn (~0.08): low sun on the left/east -> long shadows stretching right-down
+ * - Midday (~0.33): high sun slightly upper-left -> compact shadows pointing down-right
+ * - Golden Hour (~0.56): low sun on the right/west -> long shadows stretching left-down
+ * - Twilight/Night: sun below horizon -> no directional sun shadow
+ */
+export function evaluateSunArc(progress: number): SunState {
+  const p = ((progress % 1) + 1) % 1;
+  if (p <= SUNRISE_PROGRESS || p >= SUNSET_PROGRESS) {
+    return {
+      aboveHorizon: false,
+      shadowDirX: 0,
+      shadowDirY: 1,
+      shadowLength: 0,
+      shadowStrength: 0,
+      beamRotation: 0,
+    };
+  }
+
+  // u in (0, 1) from sunrise (0) -> noon (0.5) -> sunset (1)
+  const u = (p - SUNRISE_PROGRESS) / (SUNSET_PROGRESS - SUNRISE_PROGRESS);
+  // Elevation peaks at noon (sin curve: 0 at horizon, 1 at zenith)
+  const elevation = Math.sin(u * Math.PI);
+  // Sun sweeps from left (-x) at dawn to right (+x) at sunset -> shadows sweep from right (+x) to left (-x)
+  const rawX = Math.cos(u * Math.PI) * 0.96;
+  const rawY = 0.36 + elevation * 0.58;
+  const len = Math.hypot(rawX, rawY) || 1;
+  const shadowDirX = rawX / len;
+  const shadowDirY = rawY / len;
+
+  // Low sun casts longer shadows (up to ~1.55x); high noon casts shorter (~0.62x)
+  const shadowLength = 0.62 + (1 - elevation) * 0.95;
+  // Fade smoothly near sunrise and sunset horizons
+  const horizonFade = smoothstep(Math.min(u / 0.14, (1 - u) / 0.14));
+  const shadowStrength = horizonFade * (0.55 + 0.4 * elevation);
+  // Pixi rotation of downward (0, +1) vector to align with (shadowDirX, shadowDirY)
+  const beamRotation = Math.atan2(-shadowDirX, shadowDirY);
+
+  return {
+    aboveHorizon: true,
+    shadowDirX,
+    shadowDirY,
+    shadowLength,
+    shadowStrength,
+    beamRotation,
+  };
+}
+
 /** Normalized [0, 1) cycle progress for a setting and wall-clock timestamp. */
 export function getDayProgress(setting: TimeOfDaySetting, nowMs: number): number {
   if (setting !== 'auto') return PHASE_PROGRESS[setting];
@@ -246,6 +314,7 @@ export function evaluateDayNight(
     sunbeamAlpha: lerp(prev.sunbeamAlpha, next.sunbeamAlpha, u),
     fireflyAlpha: lerp(prev.fireflyAlpha, next.fireflyAlpha, u),
     shadowAlpha: lerp(prev.shadowAlpha, next.shadowAlpha, u),
+    sun: evaluateSunArc(progress),
   };
 }
 

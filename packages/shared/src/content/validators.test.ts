@@ -623,7 +623,7 @@ describe('Issue #42 Acceptance Criteria: Shared content schemas and validators',
       const valid = validateAssetDef({
         ...minimalAssetProcedural,
         lights: [
-          { kind: 'fire', x: 16, y: 44, radius: 105, color: '#FF9D42', intensity: 1, spillDx: 0, spillDy: 12, flicker: 0.6 },
+          { kind: 'fire', x: 16, y: 44, radius: 105, color: '#FF9D42', intensity: 1, spillDx: 0, spillDy: 12, flicker: 0.6, shadowWeight: 2.2 },
           { kind: 'window', x: 49, y: 165, radius: 38, spillDx: 0, spillDy: 38 },
         ],
       });
@@ -650,6 +650,13 @@ describe('Issue #42 Acceptance Criteria: Shared content schemas and validators',
         lights: [{ kind: 'point', x: 0, y: 0, radius: 0 }],
       });
       expect(badRadius.ok).toBe(false);
+
+      const withShadow = validateAssetDef({ ...minimalAssetProcedural, castsShadow: true });
+      expect(withShadow.ok).toBe(true);
+      if (withShadow.ok) expect(withShadow.value.castsShadow).toBe(true);
+
+      const badShadow = validateAssetDef({ ...minimalAssetProcedural, castsShadow: 'yes' });
+      expect(badShadow.ok).toBe(false);
     });
 
     it('accepts CatalogIndex with unknown extra fields and propagates nested warnings', () => {

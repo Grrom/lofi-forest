@@ -4,6 +4,7 @@
   "name": "Large Bush",
   "category": "prop",
   "translucent": false,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:bush_large",

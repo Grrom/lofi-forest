@@ -4,6 +4,7 @@
   "name": "Wooden Bench",
   "category": "seat",
   "translucent": false,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:bench",

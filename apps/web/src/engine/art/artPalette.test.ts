@@ -39,6 +39,7 @@ describe('generated art is fully opaque and follows the shared palette', () => {
       props.logSeat(),
       props.stool(),
       props.bench(),
+      props.lanternPost(),
       ...range(props.CAMPFIRE_FRAMES).map(props.campfire),
       ...range(props.SWAY_FRAMES_SMALL).flatMap((f) => [
         ...range(props.FLOWER_KINDS).map((k) => props.flower(k, f)),

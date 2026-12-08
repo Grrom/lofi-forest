@@ -4,6 +4,7 @@
   "name": "Wall",
   "category": "prop",
   "translucent": false,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:wall",

@@ -214,4 +214,57 @@ describe('Atmosphere', () => {
 
     expect(atmosphere.rainParticles.every((p) => p.length === 3)).toBe(true);
   });
+
+  it('includes sunbeams and embers layers and updates time-responsive shadow style', () => {
+    const layer = new Container();
+    const atmosphere = new Atmosphere(
+      layer,
+      [{ id: 1, name: 'campfire', x: 100, y: 100, tileX: 3, tileY: 3 }],
+      { timeOfDay: 'golden' }
+    );
+
+    const labels = layer.children.map((c) => c.label);
+    const hazeIdx = labels.indexOf('twilightHaze');
+    expect(labels.indexOf('forestSunbeams')).toBeGreaterThan(hazeIdx);
+    expect(labels.indexOf('fireEmbers')).toBeGreaterThan(hazeIdx);
+
+    const cam = new Camera();
+    cam.updateViewport(640, 360);
+    cam.lookAt(320, 180);
+
+    atmosphere.setTimeOfDay('golden');
+    atmosphere.update(cam, 1000);
+    const goldenShadow = { ...atmosphere.currentShadowStyle };
+
+    atmosphere.setTimeOfDay('night');
+    atmosphere.update(cam, 2000);
+    const nightShadow = { ...atmosphere.currentShadowStyle };
+
+    expect(nightShadow.alpha).toBeLessThan(goldenShadow.alpha);
+    expect(atmosphere.currentPointLightSources).toHaveLength(1);
+
+    // Transient NPC lights reuse pooled sprites and hide when cleared
+    const npcIdx = labels.indexOf('npcLights');
+    expect(npcIdx).toBeGreaterThan(hazeIdx);
+    const npcContainer = layer.children[npcIdx] as Container;
+    atmosphere.setTransientLights([
+      { x: 120, y: 140, radius: 16, color: '#fff3a8', alpha: 0.45 },
+      { x: 200, y: 180, radius: 13, color: '#ffc45c', alpha: 0.32 },
+    ]);
+    expect(npcContainer.children).toHaveLength(2);
+    expect(npcContainer.children.every((c) => c.visible)).toBe(true);
+
+    atmosphere.setTransientLights([{ x: 130, y: 145, radius: 16, color: '#fff3a8', alpha: 0.4 }]);
+    expect(npcContainer.children).toHaveLength(2); // pooled, no churn
+    expect(npcContainer.children[0]!.visible).toBe(true);
+    expect(npcContainer.children[1]!.visible).toBe(false);
+
+    // Lightmap populates real illumination cutouts for campfires + transient NPC lights when renderer is supplied
+    let rendered = false;
+    const mockRenderer = { render: () => { rendered = true; } } as any;
+    atmosphere.update(cam, 2500, mockRenderer);
+    expect(rendered).toBe(true);
+    expect(atmosphere.lastLightmapCount).toBeGreaterThanOrEqual(3);
+    atmosphere.destroy();
+  });
 });

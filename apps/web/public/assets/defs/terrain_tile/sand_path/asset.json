@@ -4,6 +4,7 @@
   "name": "Sandy Dirt",
   "category": "terrain_tile",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:sand_path",

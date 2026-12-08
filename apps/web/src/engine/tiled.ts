@@ -2,7 +2,7 @@ import type { CollisionBounds } from '@lofi/shared';
 import { stepPixelSprites, type PixelSprite } from './art/pixelTextures';
 import { behaviorOf, type AssetDef, type AssetLightKind, type PixelsVisual } from '@lofi/shared';
 import { hash3 } from './art/pix';
-import { Sprite, Graphics } from 'pixi.js';
+import { Container, Sprite, Graphics } from 'pixi.js';
 import type { BiomeId, EmitterKind } from '@lofi/shared';
 import { EMITTER_KINDS, TILE_SIZE, MAP_WIDTH_TILES, MAP_HEIGHT_TILES } from '@lofi/shared';
 import {
@@ -27,7 +27,9 @@ import {
 import { COVERED_ALPHA, TRUNK_COVERED_ALPHA, fadeToward, hides, type Cover } from './occlusion';
 import { getTreeTextures, type TreeTextureSet } from './trees/treeTextures';
 import { WorldArt, type TileLayerName } from './worldArt';
-import { drawContactShadow } from './shadow';
+import { drawContactShadow, SHADOW_TINT } from './shadow';
+import type { CanopyAnchor, ShadowStyle } from './ambientFx';
+import type { ProjectedSilhouette, SilhouetteCaster } from './castShadows';
 import { COTTAGE_EAVE, COTTAGE_H, COTTAGE_WINDOWS } from './art/house';
 import { applyAssetCollision, trunkSize } from '../systems/assetCollision';
 
@@ -721,6 +723,7 @@ export interface MapLightSource {
   spillX?: number;
   spillY?: number;
   flicker?: number;
+  shadowWeight?: number;
 }
 
 /** Convert an asset definition's local `lights` into world-space MapLightSources for a placed sprite. */
@@ -743,8 +746,44 @@ export function lightsForSprite(
       spillX: hasSpill ? lx + (l.spillDx ?? 0) : undefined,
       spillY: hasSpill ? ly + (l.spillDy ?? 0) : undefined,
       flicker: l.flicker,
+      shadowWeight: l.shadowWeight,
     };
   });
+}
+
+/** Build a SilhouetteCaster for a placed sprite if its AssetDef has `castsShadow: true`. */
+export function casterForSprite(
+  sprite: Sprite,
+  def: AssetDef | undefined,
+  fallbackCasts = false,
+  tileSize = TILE_SIZE
+): SilhouetteCaster<Sprite> | null {
+  const shouldCast = def ? Boolean(def.castsShadow) : fallbackCasts;
+  if (!shouldCast) return null;
+  const w = sprite.width || sprite.texture?.width || tileSize;
+  const h = sprite.height || sprite.texture?.height || tileSize;
+  // Seats store baseY at the seat cushion for Y-sorting while their legs touch the ground near the bottom of the sprite
+  const rawFootY = typeof (sprite as any).footY === 'number' ? (sprite as any).footY : sprite.y + h;
+  const footY = def?.category === 'seat' ? Math.max(rawFootY, sprite.y + h - 3) : rawFootY;
+  const anchorY = Math.max(0.5, Math.min(1, (footY - sprite.y) / Math.max(1, h)));
+  const rawW = sprite.texture?.width || w;
+  const rawH = sprite.texture?.height || h;
+  const kind: SilhouetteCaster<Sprite>['kind'] =
+    def && behaviorOf(def) === 'proc:cottage'
+      ? 'building'
+      : def?.category === 'tree'
+        ? 'tree'
+        : 'prop';
+  return {
+    source: sprite,
+    footX: sprite.x + w * 0.5,
+    footY,
+    anchorX: 0.5,
+    anchorY,
+    baseScaleX: w / Math.max(1, rawW),
+    baseScaleY: h / Math.max(1, rawH),
+    kind,
+  };
 }
 
 export interface TiledMapRenderer {
@@ -754,12 +793,18 @@ export interface TiledMapRenderer {
   trees: TreeInstance[];
   propSprites: Sprite[];
   lights: MapLightSource[];
+  shadowCasters: SilhouetteCaster<Sprite>[];
+  canopyAnchors: CanopyAnchor[];
   update(nowMs?: number): void;
   /** Shake whatever foliage stands on a tile. */
   rustle(tileX: number, tileY: number, nowMs?: number): void;
   stand(tile: { x: number; y: number } | null, nowMs?: number): void;
   /** Where your character's feet are: whatever hides them there turns see-through. */
   setViewer(at: { x: number; y: number } | null): void;
+  /** Shift and soften static ground contact shadows for time of day and weather. */
+  setShadowStyle(style: ShadowStyle): void;
+  /** Update live sprite-silhouette cast shadows from the sun and nearby point/fire lights. */
+  updateCastShadows(shadows: readonly ProjectedSilhouette<Sprite>[]): void;
 }
 
 type ShadowSpec = { rx: number; ry: number; y: number; dx?: number };
@@ -771,6 +816,7 @@ const SHADOWS: Partial<Record<number, ShadowSpec>> = {
   [GID.STOOL]: { rx: 12, ry: 4, y: 28 },
   [GID.BENCH]: { rx: 15, ry: 4, y: 28 },
   [GID.CAMPFIRE]: { rx: 17, ry: 8, y: 24 },
+  [GID.LANTERN_POST]: { rx: 10, ry: 4, y: 29 },
   [GID.BUSH]: { rx: 13, ry: 4, y: 29 },
   [GID.BUSH_MEDIUM]: { rx: 19, ry: 5, y: 29 },
   [GID.BUSH_LARGE]: { rx: 29, ry: 7, y: 28, dx: 16 },
@@ -785,6 +831,7 @@ const SHADOWS_BY_ASSET_ID: Partial<Record<string, ShadowSpec>> = {
   stool: { rx: 12, ry: 4, y: 28 },
   bench: { rx: 15, ry: 4, y: 28 },
   campfire: { rx: 17, ry: 8, y: 24 },
+  lantern_post: { rx: 10, ry: 4, y: 29 },
   bush: { rx: 13, ry: 4, y: 29 },
   bush_medium: { rx: 19, ry: 5, y: 29 },
   bush_large: { rx: 29, ry: 7, y: 28, dx: 16 },
@@ -842,6 +889,23 @@ export function renderTiledMap(
   const trees: TreeInstance[] = [];
   const treeAt = new Map<string, TreeInstance>();
   const lights: MapLightSource[] = [];
+  const shadowCasters: SilhouetteCaster<Sprite>[] = [];
+  const canopyAnchors: CanopyAnchor[] = [];
+  // Legacy no-catalog fallback only (when catalog AssetDefs are loaded, def.castsShadow is authoritative)
+  const LEGACY_NON_CASTING_GIDS = new Set<number>([
+    GID.CAMPFIRE, GID.TALL_GRASS, GID.FLOWER, GID.RUG, GID.DOOR, GID.STEPPING_STONE,
+    GID.GRASS_0, GID.GRASS_1, GID.WATER_0, GID.WATER_1, GID.DIRT_PATH, GID.SAND_PATH, GID.PIER_PLANKS, GID.WOODEN_FLOOR,
+  ]);
+  const recordSilhouetteCaster = (
+    sprite: Sprite,
+    def: AssetDef | undefined,
+    gid: number
+  ) => {
+    const caster = casterForSprite(sprite, def, !LEGACY_NON_CASTING_GIDS.has(gid), map.tileWidth);
+    if (!caster) return;
+    if (!def && gid === GID.COTTAGE) caster.kind = 'building';
+    shadowCasters.push(caster);
+  };
   const recordAssetLights = (sprite: { x: number; y: number }, def: AssetDef | undefined) => {
     lights.push(...lightsForSprite(sprite, def));
   };
@@ -900,6 +964,18 @@ export function renderTiledMap(
     const tree: TreeInstance = { tileX: x, tileY: y, look, trunk, canopy: null, textures, frame: 0, wind: 0 };
     trees.push(tree);
     treeAt.set(`${x},${y}`, tree);
+    if (def ? def.castsShadow : true) {
+      const trunkH = Math.max(1, trunk.height || trunk.texture.height || map.tileHeight);
+      const trunkAnchorY = Math.max(0.5, Math.min(1, 1 - (ground - footY) / trunkH));
+      shadowCasters.push({
+        source: trunk,
+        footX: trunk.x,
+        footY,
+        anchorX: 0.5,
+        anchorY: trunkAnchorY,
+        kind: 'tree',
+      });
+    }
   };
 
   const placeTreeCanopy = (
@@ -916,8 +992,26 @@ export function renderTiledMap(
     // (x, y) is the canopy tile, one above the trunk
     sprite.position.set(x * map.tileWidth + map.tileWidth / 2, (y + 2) * map.tileHeight);
     targetContainer.addChild(sprite);
-    mark(sprite, loader.getAssetDefByGid(map.canopy[y * map.width + x]!), true, COVERED_ALPHA);
+    const canopyDef = loader.getAssetDefByGid(map.canopy[y * map.width + x]!);
+    mark(sprite, canopyDef, true, COVERED_ALPHA);
     tree.canopy = sprite;
+    if (canopyDef ? canopyDef.castsShadow : true) {
+      shadowCasters.push({
+        source: sprite,
+        footX: sprite.x,
+        footY: sprite.y,
+        anchorX: 0.5,
+        anchorY: canopySize.ground / canopySize.h,
+        kind: 'tree',
+      });
+    }
+    canopyAnchors.push({
+      x: sprite.x,
+      y: sprite.y - canopySize.h * 0.46,
+      crownRx: canopySize.w * 0.34,
+      crownRy: canopySize.h * 0.34,
+      seed: (y + 1) * map.width + x + 1,
+    });
     return true;
   };
 
@@ -962,6 +1056,7 @@ export function renderTiledMap(
           if (drawn) {
             mark(drawn, def);
             recordAssetLights(drawn, def);
+            if (isEntityLayer) recordSilhouetteCaster(drawn, def, gid);
             continue;
           }
 
@@ -992,6 +1087,7 @@ export function renderTiledMap(
           targetContainer.addChild(sprite);
           mark(sprite, def);
           recordAssetLights(sprite, def);
+          if (isEntityLayer) recordSilhouetteCaster(sprite, def, gid);
           continue;
         }
 
@@ -1006,9 +1102,11 @@ export function renderTiledMap(
         }
 
         // Everything else the generated art knows how to draw
-        if (layerName !== 'canopy' && worldArt.tile(layerName, gid, x, y, targetContainer)) {
+        const legacyDrawn = layerName !== 'canopy' && worldArt.tile(layerName, gid, x, y, targetContainer);
+        if (legacyDrawn) {
           if (isEntityLayer && gid === GID.COTTAGE) recordLegacyCottageLights(x, y);
           if (isEntityLayer && gid === GID.WALL_WOOD_WINDOW) recordLegacyWindowBeam(x, y);
+          if (isEntityLayer) recordSilhouetteCaster(legacyDrawn, undefined, gid);
           continue;
         }
 
@@ -1079,9 +1177,16 @@ export function renderTiledMap(
     layers.entityLayer.addChild(sprite);
     mark(sprite, def);
     recordAssetLights(sprite, def);
+    recordSilhouetteCaster(sprite, def, def?.gid ?? 0);
     propSprites.push(sprite);
   }
   layers.entityLayer.sortChildren();
+
+  // Sprite-silhouette cast shadows sit right under contactShadows (so contactShadows stays top of groundDecorLayer)
+  const castShadows = new Container();
+  castShadows.label = 'castShadows';
+  const castShadowPool: Sprite[] = [];
+  layers.groundDecorLayer.addChild(castShadows);
 
   // Added last so shadows lie over path fringes and tufts, under everything that stands
   const shadows = new Graphics();
@@ -1135,6 +1240,8 @@ export function renderTiledMap(
     trees,
     propSprites,
     lights,
+    shadowCasters,
+    canopyAnchors,
     rustle(tileX: number, tileY: number, nowMs = Date.now()) {
       worldArt.rustle(tileX, tileY, nowMs);
     },
@@ -1143,6 +1250,34 @@ export function renderTiledMap(
     },
     setViewer(at: { x: number; y: number } | null) {
       viewer = at;
+    },
+    setShadowStyle(style: ShadowStyle) {
+      shadows.position.set(style.offsetX, style.offsetY);
+      shadows.alpha = style.alpha;
+    },
+    updateCastShadows(projected: readonly ProjectedSilhouette<Sprite>[]) {
+      for (let i = 0; i < projected.length; i++) {
+        const s = projected[i]!;
+        let sp = castShadowPool[i];
+        if (!sp) {
+          sp = new Sprite(s.source.texture);
+          sp.label = 'castShadow';
+          sp.tint = SHADOW_TINT;
+          castShadows.addChild(sp);
+          castShadowPool.push(sp);
+        } else if (sp.texture !== s.source.texture) {
+          sp.texture = s.source.texture;
+        }
+        sp.visible = true;
+        sp.anchor.set(s.anchorX, s.anchorY);
+        sp.position.set(s.x, s.y);
+        sp.scale.set(s.scaleX, s.scaleY);
+        sp.skew.set(s.skewX, 0);
+        sp.alpha = s.alpha;
+      }
+      for (let i = projected.length; i < castShadowPool.length; i++) {
+        castShadowPool[i]!.visible = false;
+      }
     },
     update(nowMs = Date.now()) {
       // Trees sway on wall-clock time: each is offset in the cycle, and gusts pass through west to east

@@ -4,6 +4,7 @@
   "name": "Dirt Path",
   "category": "terrain_tile",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:dirt_path",

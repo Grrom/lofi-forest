@@ -88,4 +88,26 @@ describe('dayNight lighting model', () => {
     }
     expect(nextTimeOfDaySetting(cur)).toBe('auto');
   });
+
+  it('sweeps a real sun arc from Dawn (rightward shadow) -> Day (shorter) -> Golden (leftward shadow) -> Night (below horizon)', () => {
+    const dawn = evaluateDayNight('dawn').sun;
+    const day = evaluateDayNight('day').sun;
+    const golden = evaluateDayNight('golden').sun;
+    const night = evaluateDayNight('night').sun;
+
+    expect(dawn.aboveHorizon).toBe(true);
+    expect(dawn.shadowDirX).toBeGreaterThan(0.5); // low east sun casts shadow rightward
+    expect(dawn.shadowLength).toBeGreaterThan(day.shadowLength);
+
+    expect(day.aboveHorizon).toBe(true);
+    expect(day.shadowLength).toBeLessThan(golden.shadowLength);
+
+    expect(golden.aboveHorizon).toBe(true);
+    expect(golden.shadowDirX).toBeLessThan(-0.5); // low west sun casts shadow leftward
+    expect(Math.sign(golden.beamRotation)).toBe(1); // matches leftward down-slant
+    expect(Math.sign(dawn.beamRotation)).toBe(-1); // matches rightward down-slant
+
+    expect(night.aboveHorizon).toBe(false);
+    expect(night.shadowStrength).toBe(0);
+  });
 });

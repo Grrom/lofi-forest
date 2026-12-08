@@ -1,8 +1,10 @@
 import {
   Container,
   Graphics,
+  RenderTexture,
   Sprite,
   Texture,
+  type Renderer,
 } from 'pixi.js';
 import type { BiomeId } from '@lofi/shared';
 import {
@@ -22,13 +24,25 @@ import {
   type DayNightState,
   type TimeOfDaySetting,
 } from './dayNight';
+import {
+  computeShadowStyle,
+  sampleCanopySunbeams,
+  sampleEmbers,
+  type CanopyAnchor,
+  type EmberSource,
+  type ShadowStyle,
+} from './ambientFx';
+import type { PointLightShadowSource } from './castShadows';
 import type { MapLightSource, ParsedCampfire } from './tiled';
+import type { NpcPointLight } from '../systems/npc/types';
 
 export type WeatherType = 'auto' | 'clear' | 'rain';
 
 const GLOW_SIZE_PX = 128;
 const VIGNETTE_SIZE_PX = 64;
 const RAIN_LENGTH_PX = 3;
+const LIGHTMAP_W = 320;
+const LIGHTMAP_H = 180;
 
 const radialTextureCache = new Map<string, Texture>();
 
@@ -47,6 +61,36 @@ function createRadialTexture(
   const tex = createProceduralTexture(size, size, (x, y) => {
     const dist = Math.hypot(x - center, y - center) / (size / 2);
     const a = Math.pow(Math.max(0, 1 - dist), power);
+    return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, Math.round(255 * a)];
+  });
+  tex.source.scaleMode = 'linear';
+  radialTextureCache.set(key, tex);
+  return tex;
+}
+
+/**
+ * Soft feathered light-shaft texture for atmosphere sunbeams and window shafts:
+ * silky horizontal bell-curve edges + smooth fade-in at top and long fade-out at bottom.
+ */
+function createFeatheredBeamTexture(hex: string): Texture {
+  const key = `beam:${hex.toLowerCase()}`;
+  const cached = radialTextureCache.get(key);
+  if (cached) return cached;
+
+  const w = 64;
+  const h = 128;
+  const rgb = parseInt(hex.slice(1), 16);
+  const tex = createProceduralTexture(w, h, (x, y) => {
+    const u = (x + 0.5) / w; // 0..1 across width
+    const v = (y + 0.5) / h; // 0..1 along length
+    // Gentle widening from top (narrower) to bottom (wider)
+    const halfSpread = 0.28 + v * 0.22;
+    const distFromCenter = Math.abs(u - 0.5) / halfSpread;
+    if (distFromCenter >= 1) return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, 0];
+    const across = Math.pow(Math.cos((distFromCenter * Math.PI) / 2), 1.8);
+    const fadeIn = Math.min(1, v / 0.14);
+    const fadeOut = Math.pow(Math.max(0, 1 - v), 1.45);
+    const a = across * fadeIn * fadeOut;
     return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, Math.round(255 * a)];
   });
   tex.source.scaleMode = 'linear';
@@ -80,6 +124,7 @@ export interface RainParticle {
 
 export interface AtmosphereOptions {
   lights?: MapLightSource[];
+  canopies?: CanopyAnchor[];
   isInterior?: boolean;
   timeOfDay?: TimeOfDaySetting;
   interiorCenter?: { x: number; y: number };
@@ -87,22 +132,36 @@ export interface AtmosphereOptions {
 
 interface FireLightRig {
   kind: 'fire';
+  x: number;
+  y: number;
+  spillX: number;
+  spillY: number;
+  radius: number;
+  color: string;
   bounce: Sprite;
   spill: Sprite;
   core: Sprite;
   baseDiameter: number;
   intensity: number;
   flicker: number;
+  shadowWeight: number;
   phase: number;
 }
 
 interface HaloLightRig {
   kind: 'window' | 'point';
+  x: number;
+  y: number;
+  spillX?: number;
+  spillY?: number;
+  radius: number;
+  color: string;
   halo: Sprite;
   spill: Sprite | null;
   baseDiameter: number;
   intensity: number;
   flicker: number;
+  shadowWeight: number;
   phase: number;
 }
 
@@ -130,16 +189,34 @@ export class Atmosphere {
   public readonly ambientMultiplySprite: Sprite;
   private tintOverlay: Graphics;
   private tintAlpha = 0;
-  private windowBeamGraphics: Graphics;
+  private windowBeamContainer: Container;
+  private windowBeamPool: Sprite[] = [];
+  private sunbeamContainer: Container;
+  private sunbeamPool: Sprite[] = [];
   private staticLightsContainer: Container;
   private dynamicLightsContainer: Container;
+  private transientLightsContainer: Container;
+  private transientLightPool: Sprite[] = [];
+  private transientLightsCache: readonly NpcPointLight[] = [];
+  private lightmapStage: Container;
+  private lightmapBg: Sprite;
+  private lightmapPool: Sprite[] = [];
+  private lightmapTexture: RenderTexture | null = null;
+  public lastLightmapCount = 0;
+  private emberGraphics: Graphics;
   private staticBeamSources: MapLightSource[] = [];
   private dynamicBeamSources: MapLightSource[] = [];
+  private staticEmberSources: EmberSource[] = [];
+  private dynamicEmberSources: EmberSource[] = [];
   private staticRigs: LightRig[] = [];
   private dynamicRigs: LightRig[] = [];
   private interiorGlowSprite: Sprite | null = null;
+  private canopies: CanopyAnchor[] = [];
   private rainGraphics: Graphics;
   private vignetteSprite: Sprite;
+  public currentShadowStyle: ShadowStyle = { offsetX: 0, offsetY: 0, alpha: 1 };
+  public currentWeatherDarkness = 0;
+  public currentPointLightSources: PointLightShadowSource[] = [];
 
   // Rain particles pool
   public rainParticles: RainParticle[] = [];
@@ -154,8 +231,17 @@ export class Atmosphere {
     this.container = atmosphereLayer;
     this.isInterior = Boolean(options.isInterior);
     this.timeOfDay = options.timeOfDay ?? 'auto';
+    this.canopies = options.canopies ? [...options.canopies] : [];
 
-    // 1. Multiplicative Day/Night + Biome + Rain ambient color grade (drawn FIRST so warm lights cut through it)
+    // 1. True 2D Lightmap (ambient sky/night color + additive light illumination cutouts, multiplied over world)
+    this.lightmapStage = new Container();
+    this.lightmapStage.label = 'lightmapStage';
+    this.lightmapBg = new Sprite(Texture.WHITE);
+    this.lightmapBg.width = LIGHTMAP_W;
+    this.lightmapBg.height = LIGHTMAP_H;
+    this.lightmapBg.tint = 0xffffff;
+    this.lightmapStage.addChild(this.lightmapBg);
+
     this.ambientMultiplySprite = new Sprite(Texture.WHITE);
     this.ambientMultiplySprite.label = 'ambientMultiply';
     this.ambientMultiplySprite.blendMode = 'multiply';
@@ -173,11 +259,14 @@ export class Atmosphere {
     this.tintOverlay.alpha = 0;
     this.container.addChild(this.tintOverlay);
 
-    // 3. Angled interior window shafts (top-left daylight / moonlight spilling across floors)
-    this.windowBeamGraphics = new Graphics();
-    this.windowBeamGraphics.label = 'windowBeams';
-    this.windowBeamGraphics.blendMode = 'add';
-    this.container.addChild(this.windowBeamGraphics);
+    // 3. Feathered interior window shafts + sky-anchored outdoor forest sunbeams
+    this.windowBeamContainer = new Container();
+    this.windowBeamContainer.label = 'windowBeams';
+    this.container.addChild(this.windowBeamContainer);
+
+    this.sunbeamContainer = new Container();
+    this.sunbeamContainer.label = 'forestSunbeams';
+    this.container.addChild(this.sunbeamContainer);
 
     // 4. Static & dynamic asset-driven warm light containers (above ambient darkness)
     this.staticLightsContainer = new Container();
@@ -187,6 +276,10 @@ export class Atmosphere {
     this.dynamicLightsContainer = new Container();
     this.dynamicLightsContainer.label = 'dynamicLights';
     this.container.addChild(this.dynamicLightsContainer);
+
+    this.transientLightsContainer = new Container();
+    this.transientLightsContainer.label = 'npcLights';
+    this.container.addChild(this.transientLightsContainer);
 
     // Merge asset-defined map lights with legacy ParsedCampfire objects (deduplicating nearby fire lights)
     const mergedLights: MapLightSource[] = [...(options.lights ?? [])];
@@ -207,11 +300,24 @@ export class Atmosphere {
           spillX: cx,
           spillY: cy + 12,
           flicker: 0.6,
+          shadowWeight: 2.2,
         });
       }
     }
 
-    this.buildLightRigs(mergedLights, this.staticLightsContainer, this.staticRigs, this.staticBeamSources);
+    this.buildLightRigs(
+      mergedLights,
+      this.staticLightsContainer,
+      this.staticRigs,
+      this.staticBeamSources,
+      this.staticEmberSources
+    );
+
+    // 4b. Rising fire embers (above warm light pools)
+    this.emberGraphics = new Graphics();
+    this.emberGraphics.label = 'fireEmbers';
+    this.emberGraphics.blendMode = 'add';
+    this.container.addChild(this.emberGraphics);
 
     // 5. Cozy cabin interior hearth glow
     if (this.isInterior && options.interiorCenter) {
@@ -244,7 +350,8 @@ export class Atmosphere {
     sources: MapLightSource[],
     parent: Container,
     rigsOut: LightRig[],
-    beamsOut: MapLightSource[]
+    beamsOut: MapLightSource[],
+    embersOut: EmberSource[]
   ): void {
     sources.forEach((light, idx) => {
       if (light.kind === 'beam') {
@@ -290,14 +397,22 @@ export class Atmosphere {
 
         rigsOut.push({
           kind: 'fire',
+          x: light.x,
+          y: light.y,
+          spillX: light.spillX ?? light.x,
+          spillY: light.spillY ?? light.y + 12,
+          radius,
+          color: primaryHex,
           bounce,
           spill,
           core,
           baseDiameter: diameter,
           intensity,
           flicker: light.flicker ?? 0.6,
+          shadowWeight: light.shadowWeight ?? 2.0,
           phase: idx * 1.7,
         });
+        embersOut.push({ x: light.x, y: light.y, intensity });
         return;
       }
 
@@ -328,11 +443,18 @@ export class Atmosphere {
 
       rigsOut.push({
         kind: light.kind,
+        x: light.x,
+        y: light.y,
+        spillX: light.spillX,
+        spillY: light.spillY,
+        radius,
+        color: primaryHex,
         halo,
         spill,
         baseDiameter: diameter,
         intensity,
         flicker: light.flicker ?? (light.kind === 'window' ? 0.2 : 0.1),
+        shadowWeight: light.shadowWeight ?? 1.0,
         phase: idx * 2.13,
       });
     });
@@ -345,7 +467,43 @@ export class Atmosphere {
     }
     this.dynamicRigs = [];
     this.dynamicBeamSources = [];
-    this.buildLightRigs(lights, this.dynamicLightsContainer, this.dynamicRigs, this.dynamicBeamSources);
+    this.dynamicEmberSources = [];
+    this.buildLightRigs(
+      lights,
+      this.dynamicLightsContainer,
+      this.dynamicRigs,
+      this.dynamicBeamSources,
+      this.dynamicEmberSources
+    );
+  }
+
+  /** Zero-allocation update of moving NPC point lights (e.g., Firefly NPCs). */
+  public setTransientLights(lights: readonly NpcPointLight[]): void {
+    this.transientLightsCache = lights;
+    for (let i = 0; i < lights.length; i++) {
+      const l = lights[i]!;
+      let sprite = this.transientLightPool[i];
+      if (!sprite) {
+        sprite = new Sprite(createRadialTexture(GLOW_SIZE_PX, l.color, 2.2));
+        sprite.label = 'npcPointLight';
+        sprite.anchor.set(0.5, 0.5);
+        sprite.blendMode = 'add';
+        this.transientLightsContainer.addChild(sprite);
+        this.transientLightPool.push(sprite);
+      } else {
+        const tex = createRadialTexture(GLOW_SIZE_PX, l.color, 2.2);
+        if (sprite.texture !== tex) sprite.texture = tex;
+      }
+      sprite.visible = true;
+      sprite.position.set(l.x, l.y);
+      const d = Math.max(4, l.radius * 2);
+      sprite.width = d;
+      sprite.height = d;
+      sprite.alpha = l.alpha;
+    }
+    for (let i = lights.length; i < this.transientLightPool.length; i++) {
+      this.transientLightPool[i]!.visible = false;
+    }
   }
 
   private initRainParticles(): void {
@@ -477,7 +635,8 @@ export class Atmosphere {
     nowMs: number,
     fireScale: number,
     fireAlpha: number,
-    boost: number
+    boost: number,
+    shadowSourcesOut: PointLightShadowSource[]
   ): void {
     for (const rig of rigs) {
       if (rig.kind === 'fire') {
@@ -485,31 +644,191 @@ export class Atmosphere {
         const s = 1 + (fireScale - 1) * (0.4 + 0.6 * rig.flicker) + localFlicker;
         const d = rig.baseDiameter;
 
+        // Subtle atmospheric bloom on top (true surface illumination now happens inside the lightmap!)
         rig.bounce.width = d * s;
         rig.bounce.height = d * 0.9 * s;
-        rig.bounce.alpha = Math.min(0.65, fireAlpha * (0.48 + boost * 0.42) * rig.intensity);
+        rig.bounce.alpha = Math.min(0.32, fireAlpha * (0.2 + boost * 0.22) * rig.intensity);
 
         rig.spill.width = d * 0.8 * (1 + (s - 1) * 0.75);
         rig.spill.height = d * 0.45 * (1 + (s - 1) * 0.75);
-        rig.spill.alpha = Math.min(0.58, fireAlpha * (0.42 + boost * 0.38) * rig.intensity);
+        rig.spill.alpha = Math.min(0.28, fireAlpha * (0.18 + boost * 0.2) * rig.intensity);
 
         rig.core.width = d * 0.34 * (1 + (s - 1) * 0.6);
         rig.core.height = d * 0.32 * (1 + (s - 1) * 0.6);
-        rig.core.alpha = Math.min(0.7, fireAlpha * (0.55 + boost * 0.35) * rig.intensity);
+        rig.core.alpha = Math.min(0.45, fireAlpha * (0.34 + boost * 0.24) * rig.intensity);
+
+        shadowSourcesOut.push({
+          x: rig.x,
+          y: rig.y,
+          radius: rig.radius,
+          strength: rig.intensity * 0.9,
+          shadowWeight: rig.shadowWeight,
+          flickerScale: s,
+        });
         continue;
       }
 
       const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.16 * rig.flicker;
-      const haloBase = rig.kind === 'window' ? 0.08 + boost * 0.34 : 0.14 + boost * 0.38;
-      rig.halo.alpha = Math.min(0.62, haloBase * rig.intensity * shimmer);
+      const haloBase = rig.kind === 'window' ? 0.04 + boost * 0.16 : 0.08 + boost * 0.18;
+      rig.halo.alpha = Math.min(0.32, haloBase * rig.intensity * shimmer);
       if (rig.spill) {
-        const spillBase = rig.kind === 'window' ? 0.05 + boost * 0.28 : 0.08 + boost * 0.3;
-        rig.spill.alpha = Math.min(0.48, spillBase * rig.intensity * shimmer);
+        const spillBase = rig.kind === 'window' ? 0.03 + boost * 0.14 : 0.05 + boost * 0.15;
+        rig.spill.alpha = Math.min(0.26, spillBase * rig.intensity * shimmer);
+      }
+      if (rig.kind === 'point') {
+        shadowSourcesOut.push({
+          x: rig.spillX ?? rig.x,
+          y: rig.spillY ?? rig.y,
+          radius: rig.radius,
+          strength: rig.intensity * (0.25 + 0.7 * boost),
+          shadowWeight: rig.shadowWeight,
+          flickerScale: shimmer,
+        });
       }
     }
   }
 
-  public update(camera: Camera, nowMs = Date.now()): void {
+  /**
+   * Populates the offscreen lightmap stage with every active light source (campfires, windows,
+   * point lamps, firefly NPCs, cabin hearth) so lights genuinely illuminate surfaces through night/twilight.
+   */
+  private renderLightmap(
+    renderer: Renderer | undefined,
+    camX: number,
+    camY: number,
+    viewW: number,
+    viewH: number,
+    ambientTint: number,
+    nowMs: number,
+    fireScale: number
+  ): boolean {
+    const sx = LIGHTMAP_W / Math.max(1, viewW);
+    const sy = LIGHTMAP_H / Math.max(1, viewH);
+    this.lightmapBg.tint = ambientTint;
+
+    let count = 0;
+    const addSpot = (
+      wx: number,
+      wy: number,
+      ww: number,
+      wh: number,
+      hex: string,
+      alpha: number,
+      power = 1.65
+    ) => {
+      if (alpha <= 0.01) return;
+      // Cull spots completely outside the visible viewport
+      if (wx + ww * 0.6 < camX || wx - ww * 0.6 > camX + viewW || wy + wh * 0.6 < camY || wy - wh * 0.6 > camY + viewH) {
+        return;
+      }
+      const tex = createRadialTexture(GLOW_SIZE_PX, hex, power);
+      let sp = this.lightmapPool[count];
+      if (!sp) {
+        sp = new Sprite(tex);
+        sp.anchor.set(0.5, 0.5);
+        sp.blendMode = 'add';
+        this.lightmapStage.addChild(sp);
+        this.lightmapPool.push(sp);
+      } else if (sp.texture !== tex) {
+        sp.texture = tex;
+      }
+      sp.visible = true;
+      sp.position.set((wx - camX) * sx, (wy - camY) * sy);
+      sp.width = ww * sx;
+      sp.height = wh * sy;
+      sp.alpha = Math.min(1, alpha);
+      count++;
+    };
+
+    const allRigs = this.dynamicRigs.length > 0 ? [...this.staticRigs, ...this.dynamicRigs] : this.staticRigs;
+    for (const rig of allRigs) {
+      if (rig.kind === 'fire') {
+        const localFlicker = Math.sin(nowMs * 0.009 + rig.phase) * 0.05 * rig.flicker;
+        const s = 1 + (fireScale - 1) * (0.4 + 0.6 * rig.flicker) + localFlicker;
+        const d = rig.baseDiameter * 1.28 * s;
+        // Broad warm illumination lifting night shadows back up to vivid full albedo!
+        addSpot(rig.x, rig.y + 4, d, d * 0.88, ART_PALETTE.light.inner, 0.92 * rig.intensity, 1.5);
+        // Bright crisp warm center right around logs & nearby chairs
+        addSpot(rig.spillX, rig.spillY, d * 0.62, d * 0.48, ART_PALETTE.light.core, 0.72 * rig.intensity, 1.8);
+      } else if (rig.kind === 'window') {
+        const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.1 * rig.flicker;
+        const d = rig.baseDiameter * 1.45;
+        addSpot(rig.x, rig.y, d, d, ART_PALETTE.light.inner, 0.78 * rig.intensity * shimmer, 1.6);
+        if (rig.spillX !== undefined || rig.spillY !== undefined) {
+          addSpot(
+            rig.spillX ?? rig.x,
+            rig.spillY ?? rig.y + rig.radius,
+            d * 1.25,
+            d * 0.68,
+            ART_PALETTE.light.core,
+            0.85 * rig.intensity * shimmer,
+            1.55
+          );
+        }
+      } else {
+        // Point lamp / lantern
+        const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.1 * rig.flicker;
+        const d = rig.baseDiameter * 1.25;
+        addSpot(rig.x, rig.y, d, d * 0.92, rig.color, 0.9 * rig.intensity * shimmer, 1.55);
+        if (rig.spillX !== undefined || rig.spillY !== undefined) {
+          addSpot(rig.spillX ?? rig.x, rig.spillY ?? rig.y + rig.radius * 0.8, d * 0.9, d * 0.55, ART_PALETTE.light.core, 0.65 * rig.intensity * shimmer, 1.7);
+        }
+      }
+    }
+
+    // Cabin interior warm hearth illumination
+    if (this.interiorGlowSprite) {
+      addSpot(
+        this.interiorGlowSprite.x,
+        this.interiorGlowSprite.y,
+        360,
+        260,
+        ART_PALETTE.light.inner,
+        0.55,
+        1.5
+      );
+    }
+
+    // Firefly NPC real illumination specks!
+    for (const fl of this.transientLightsCache) {
+      if (fl.alpha <= 0.03) continue;
+      const d = Math.max(16, fl.radius * 2.4);
+      addSpot(fl.x, fl.y, d, d, fl.color, Math.min(0.85, fl.alpha * 1.45), 1.7);
+    }
+
+    for (let i = count; i < this.lightmapPool.length; i++) {
+      this.lightmapPool[i]!.visible = false;
+    }
+    this.lastLightmapCount = count;
+
+    if (!renderer || typeof renderer.render !== 'function') {
+      return false;
+    }
+
+    if (!this.lightmapTexture) {
+      this.lightmapTexture = RenderTexture.create({
+        width: LIGHTMAP_W,
+        height: LIGHTMAP_H,
+        scaleMode: 'linear',
+      });
+    }
+    renderer.render({
+      container: this.lightmapStage,
+      target: this.lightmapTexture,
+      clear: true,
+    });
+    return true;
+  }
+
+  public destroy(): void {
+    if (this.lightmapTexture) {
+      this.lightmapTexture.destroy(true);
+      this.lightmapTexture = null;
+    }
+    this.lightmapStage.destroy({ children: true });
+  }
+
+  public update(camera: Camera, nowMs = Date.now(), renderer?: Renderer): void {
     const dt =
       this.lastUpdateMs === null
         ? 0
@@ -523,6 +842,7 @@ export class Atmosphere {
 
     // 1. Evaluate Day/Night + Biome + Rain/Focus ambient lighting
     const weatherDarkness = this.stepTint(dt);
+    this.currentWeatherDarkness = weatherDarkness;
     const dayNight = this.getDayNightState(nowMs);
     const composed = composeLighting({
       dayNight,
@@ -531,46 +851,137 @@ export class Atmosphere {
       isInterior: this.isInterior,
     });
 
-    // Stretch multiplicative ambient grade over the visible viewport
-    this.ambientMultiplySprite.position.set(camX - 2, camY - 2);
-    this.ambientMultiplySprite.width = viewW + 4;
-    this.ambientMultiplySprite.height = viewH + 4;
-    this.ambientMultiplySprite.tint = composed.ambientTint;
+    // Compute fire flicker early so lightmap illumination stays locked to flame animation
+    const { scale, alpha } = this.getCampfireGlowBoost(nowMs);
 
-    // Subtle cool twilight haze
-    const haze = this.isInterior
-      ? weatherDarkness * 0.25
-      : Math.min(1, weatherDarkness * 0.55 + dayNight.hazeAlpha * 0.45);
-    this.tintOverlay.alpha = haze;
+    // Render true 2D illumination lightmap when Pixi renderer is available; fallback to flat tint in headless tests
+    const usedLightmap = this.renderLightmap(
+      renderer,
+      camX,
+      camY,
+      viewW,
+      viewH,
+      composed.ambientTint,
+      nowMs,
+      scale
+    );
 
-    // 2. Interior window light shafts (top-left slant matching global light direction)
-    this.windowBeamGraphics.clear();
+    if (usedLightmap && this.lightmapTexture) {
+      if (this.ambientMultiplySprite.texture !== this.lightmapTexture) {
+        this.ambientMultiplySprite.texture = this.lightmapTexture;
+      }
+      this.ambientMultiplySprite.position.set(camX, camY);
+      this.ambientMultiplySprite.width = viewW;
+      this.ambientMultiplySprite.height = viewH;
+      this.ambientMultiplySprite.tint = 0xffffff;
+      // Keep tintOverlay off when lightmap is active so dark haze doesn't dull brightly lit fire/window pools
+      this.tintOverlay.alpha = 0;
+    } else {
+      if (this.ambientMultiplySprite.texture !== Texture.WHITE) {
+        this.ambientMultiplySprite.texture = Texture.WHITE;
+      }
+      this.ambientMultiplySprite.position.set(camX - 2, camY - 2);
+      this.ambientMultiplySprite.width = viewW + 4;
+      this.ambientMultiplySprite.height = viewH + 4;
+      this.ambientMultiplySprite.tint = composed.ambientTint;
+      const haze = this.isInterior
+        ? weatherDarkness * 0.25
+        : Math.min(1, weatherDarkness * 0.55 + dayNight.hazeAlpha * 0.45);
+      this.tintOverlay.alpha = haze;
+    }
+
+    // 2. Feathered interior window light shafts (top-left slant matching global light direction)
     const allBeams =
       this.dynamicBeamSources.length > 0
         ? [...this.staticBeamSources, ...this.dynamicBeamSources]
         : this.staticBeamSources;
-    if (allBeams.length > 0 && composed.windowBeamAlpha > 0.01) {
-      for (const src of allBeams) {
-        const len = Math.max(24, src.radius);
-        const slant = Math.round(len * 0.5);
-        const alpha = Math.min(0.6, composed.windowBeamAlpha * 0.45 * (src.intensity ?? 1));
-        this.windowBeamGraphics
-          .poly([
-            src.x - 10, src.y,
-            src.x + 10, src.y,
-            src.x + 10 + slant, src.y + len,
-            src.x - 10 + slant * 0.7, src.y + len,
-          ])
-          .fill({ color: composed.windowBeamTint, alpha });
+    const beamCount = composed.windowBeamAlpha > 0.01 ? allBeams.length : 0;
+    const whiteBeamTex = createFeatheredBeamTexture('#ffffff');
+    for (let i = 0; i < beamCount; i++) {
+      const src = allBeams[i]!;
+      let sprite = this.windowBeamPool[i];
+      if (!sprite) {
+        sprite = new Sprite(whiteBeamTex);
+        sprite.label = 'windowBeam';
+        sprite.anchor.set(0.5, 0);
+        sprite.blendMode = 'add';
+        this.windowBeamContainer.addChild(sprite);
+        this.windowBeamPool.push(sprite);
       }
+      const len = Math.max(28, src.radius * 1.15);
+      sprite.visible = true;
+      sprite.position.set(src.x, src.y);
+      sprite.width = 34;
+      sprite.height = len;
+      sprite.rotation = -0.45;
+      sprite.tint = composed.windowBeamTint;
+      sprite.alpha = Math.min(0.6, composed.windowBeamAlpha * 0.65 * (src.intensity ?? 1));
+    }
+    for (let i = beamCount; i < this.windowBeamPool.length; i++) {
+      this.windowBeamPool[i]!.visible = false;
+    }
+
+    // 2b. Canopy-edge forest sunbeams anchored to real trees & aligned with the real sun arc
+    const sunBeams = !this.isInterior
+      ? sampleCanopySunbeams(
+          this.canopies,
+          dayNight.sun,
+          { x: camX, y: camY, w: viewW, h: viewH },
+          nowMs,
+          dayNight.sunbeamAlpha * (1 - weatherDarkness),
+          dayNight.phase === 'golden'
+        )
+      : [];
+    for (let i = 0; i < sunBeams.length; i++) {
+      const b = sunBeams[i]!;
+      const tex = createFeatheredBeamTexture(b.color);
+      let sprite = this.sunbeamPool[i];
+      if (!sprite) {
+        sprite = new Sprite(tex);
+        sprite.label = 'forestSunbeam';
+        sprite.anchor.set(0.5, 0);
+        sprite.blendMode = 'add';
+        this.sunbeamContainer.addChild(sprite);
+        this.sunbeamPool.push(sprite);
+      } else if (sprite.texture !== tex) {
+        sprite.texture = tex;
+      }
+      sprite.visible = true;
+      sprite.position.set(b.x, b.y);
+      sprite.width = b.width;
+      sprite.height = b.length;
+      sprite.rotation = b.rotation;
+      sprite.alpha = b.alpha;
+    }
+    for (let i = sunBeams.length; i < this.sunbeamPool.length; i++) {
+      this.sunbeamPool[i]!.visible = false;
     }
 
     // 3. Static & dynamic asset lights (fires, windows, point lamps)
-    const { scale, alpha } = this.getCampfireGlowBoost(nowMs);
-    this.updateLightRigs(this.staticRigs, nowMs, scale, alpha, composed.warmLightBoost);
+    const pointSources: PointLightShadowSource[] = [];
+    this.updateLightRigs(this.staticRigs, nowMs, scale, alpha, composed.warmLightBoost, pointSources);
     if (this.dynamicRigs.length > 0) {
-      this.updateLightRigs(this.dynamicRigs, nowMs, scale, alpha, composed.warmLightBoost);
+      this.updateLightRigs(this.dynamicRigs, nowMs, scale, alpha, composed.warmLightBoost, pointSources);
     }
+    this.currentPointLightSources = pointSources;
+
+    // 3b. Rising campfire embers (1x1 crisp sparks + subtle additive halo)
+    this.emberGraphics.clear();
+    const allEmberSources =
+      this.dynamicEmberSources.length > 0
+        ? [...this.staticEmberSources, ...this.dynamicEmberSources]
+        : this.staticEmberSources;
+    if (allEmberSources.length > 0) {
+      const embers = sampleEmbers(allEmberSources, nowMs);
+      for (const e of embers) {
+        if (e.x < camX - 16 || e.x > camX + viewW + 16 || e.y < camY - 16 || e.y > camY + viewH + 16) continue;
+        this.emberGraphics.rect(e.x - 1, e.y - 1, 3, 3).fill({ color: e.color, alpha: e.alpha * 0.2 });
+        this.emberGraphics.rect(e.x, e.y, 1, 1).fill({ color: e.color, alpha: e.alpha });
+      }
+    }
+
+    // Update synced directional/soft shadow style for map & characters
+    this.currentShadowStyle = computeShadowStyle(dayNight, weatherDarkness, this.isInterior);
 
     // 4. Cozy cabin interior hearth glow
     if (this.interiorGlowSprite) {

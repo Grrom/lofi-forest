@@ -4,6 +4,7 @@
   "name": "Pier Planks",
   "category": "terrain_tile",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:pier_planks",

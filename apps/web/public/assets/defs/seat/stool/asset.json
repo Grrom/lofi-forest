@@ -4,6 +4,7 @@
   "name": "Bar Stool",
   "category": "seat",
   "translucent": false,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:stool",

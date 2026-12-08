@@ -4,6 +4,7 @@
   "name": "Campfire",
   "category": "prop",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:campfire",
@@ -472,7 +473,8 @@
       "intensity": 1,
       "spillDx": 0,
       "spillDy": 12,
-      "flicker": 0.6
+      "flicker": 0.6,
+      "shadowWeight": 2.2
     }
   ]
 }

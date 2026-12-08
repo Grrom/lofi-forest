@@ -33,6 +33,7 @@ import {
   CAMPFIRE_FRAMES,
   CAMPFIRE_FRAME_MS,
   CAMPFIRE_H,
+  LANTERN_POST_H,
   FLOWER_KINDS,
   SWAY_FRAMES_SMALL,
   SWAY_FRAME_MS_SMALL,
@@ -342,6 +343,9 @@ export class WorldArt {
         this.fires.push({ sprite, phase: pick(CAMPFIRE_FRAMES, 10), frame: 0 });
         break;
       }
+      case 'proc:lantern_post':
+        sprite = this.place(art.lanternPost(), x, y + 1 - def.size.h / m.tileHeight, into, false);
+        break;
       default:
         return null;
     }
@@ -458,6 +462,9 @@ export class WorldArt {
         this.fires.push({ sprite, phase: pick(CAMPFIRE_FRAMES, 10), frame: 0 });
         break;
       }
+      case GID.LANTERN_POST:
+        sprite = this.place(art.lanternPost(), x, y + 1 - LANTERN_POST_H / m.tileHeight, into, false);
+        break;
       default:
         return null;
     }

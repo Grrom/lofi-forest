@@ -4,6 +4,7 @@
   "name": "Large Boulder",
   "category": "prop",
   "translucent": false,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:boulder_large",

@@ -4,6 +4,7 @@
   "name": "Tree Canopy",
   "category": "tree",
   "translucent": true,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:tree_canopy",

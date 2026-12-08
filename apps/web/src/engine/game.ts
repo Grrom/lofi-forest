@@ -4,6 +4,7 @@ import { assetLoader } from './assets/AssetLoader';
 import { createWorldLayers, type WorldLayers } from './layers';
 import { Camera, devicePixelRatioNow } from './camera';
 import {
+  casterForSprite,
   lightsForSprite,
   parseTiledMap,
   renderTiledMap,
@@ -16,6 +17,9 @@ import {
 import { isTileSolid } from '../systems/collision';
 import { applyAssetCollision } from '../systems/assetCollision';
 import { Atmosphere } from './atmosphere';
+import { projectDominantSilhouettes, type SilhouetteCaster } from './castShadows';
+import { NpcManager } from '../systems/npc/NpcManager';
+import type { NpcPlayerSample } from '../systems/npc/types';
 import { gameEvents } from './events';
 import { LocalPlayer, isInputFocused } from '../entities/LocalPlayer';
 import { updateEmoteBubbles } from '../entities/EmoteBubble';
@@ -109,6 +113,7 @@ export class GameEngine {
   public parsedMap!: ParsedTiledMap;
   public mapRenderer!: TiledMapRenderer;
   public atmosphere!: Atmosphere;
+  public npcManager?: NpcManager;
   public player!: LocalPlayer;
   public fastTravelSystem!: FastTravelSystem;
   public transport?: TransportAdapter;
@@ -121,6 +126,7 @@ export class GameEngine {
   public cabinLayout: CabinLayout = createEmptyCabinLayout();
   public cabinVisit?: CabinVisitController;
   private cabinPropSprites: Sprite[] = [];
+  private cabinShadowCasters: SilhouetteCaster<Sprite>[] = [];
   private cabinGridOverlay?: Graphics;
 
   public isSpectator = false;
@@ -210,6 +216,7 @@ export class GameEngine {
       : undefined;
     const atmosphere = new Atmosphere(this.layers.atmosphereLayer, parsed.campfires, {
       lights: this.mapRenderer?.lights ?? [],
+      canopies: this.mapRenderer?.canopyAnchors ?? [],
       isInterior,
       interiorCenter,
       timeOfDay: StorageManager.get().timeOfDay,
@@ -664,7 +671,12 @@ export class GameEngine {
   private rebuildLayersForMap(parsed: ParsedTiledMap): void {
     if (!this.layers) return;
 
+    this.atmosphere?.destroy();
+    this.npcManager?.destroy();
+    this.npcManager = undefined;
+
     this.cabinPropSprites = [];
+    this.cabinShadowCasters = [];
     this.cabinGridOverlay = undefined;
 
     this.layers.groundLayer.removeChildren();
@@ -675,6 +687,9 @@ export class GameEngine {
 
     this.mapRenderer = renderTiledMap(parsed, this.layers, assetLoader);
     this.atmosphere = this.createAtmosphereForMap(parsed);
+    this.npcManager = new NpcManager(this.layers.entityLayer, parsed, {
+      isInterior: this.currentMapId === 'cabin',
+    });
 
     if (this.player?.container) {
       this.layers.entityLayer.addChild(this.player.container);
@@ -916,6 +931,7 @@ export class GameEngine {
       sprite.destroy();
     }
     this.cabinPropSprites = [];
+    this.cabinShadowCasters = [];
 
     if (this.currentMapId !== 'cabin') {
       this.atmosphere?.setDynamicLights([]);
@@ -958,6 +974,8 @@ export class GameEngine {
       this.layers.entityLayer.addChild(sprite);
       this.cabinPropSprites.push(sprite);
       cabinLights.push(...lightsForSprite(sprite, def));
+      const cabinCaster = casterForSprite(sprite, def, false, tw);
+      if (cabinCaster) this.cabinShadowCasters.push(cabinCaster);
     }
     this.atmosphere?.setDynamicLights(cabinLights);
   }
@@ -1077,8 +1095,12 @@ export class GameEngine {
     const initH = typeof window !== 'undefined' ? window.innerHeight : 600;
     this.camera.updateViewport(initW, initH);
 
-    // 7. Atmosphere setup
+    // 7. Atmosphere & NPC setup
     this.atmosphere = this.createAtmosphereForMap(this.parsedMap);
+    this.npcManager?.destroy();
+    this.npcManager = new NpcManager(this.layers.entityLayer, this.parsedMap, {
+      isInterior: this.currentMapId === 'cabin',
+    });
     this.unsubPrefs?.();
     this.unsubPrefs = StorageManager.subscribe((prefs) => {
       this.atmosphere?.setTimeOfDay(prefs.timeOfDay);
@@ -1221,13 +1243,98 @@ export class GameEngine {
       -this.camera.snappedY * zoom
     );
 
+    // Update NPCs (before mapRenderer.update so entityLayer Y-sorts NPCs with trees & players)
+    if (this.npcManager && this.atmosphere) {
+      const players: NpcPlayerSample[] = [];
+      if (this.player) {
+        players.push({
+          x: this.player.x,
+          y: this.player.y,
+          speed: Math.hypot(this.player.velocity.x, this.player.velocity.y),
+          action: this.player.action,
+        });
+      }
+      const npcLights = this.npcManager.update({
+        nowMs: now,
+        dayNight: this.atmosphere.getDayNightState(now),
+        isRaining: this.atmosphere.isRaining(),
+        isInterior: this.atmosphere.isInterior,
+        players,
+      });
+      this.atmosphere.setTransientLights(npcLights);
+    }
+
     // Update map animations (water frame swap every 500 ms)
     this.mapRenderer?.setViewer(this.player ? { x: this.player.x, y: this.player.y } : null);
-      this.mapRenderer?.update(now);
+    this.mapRenderer?.update(now);
     this.stepCabinPixels(now);
 
-    // Update atmosphere (glow flicker, pulse, rain, vignette)
-    this.atmosphere?.update(this.camera, now);
+    // Update atmosphere (true 2D lightmap illumination, sunbeams, bloom, embers, rain, vignette)
+    this.atmosphere?.update(this.camera, now, this.app?.renderer);
+    if (this.atmosphere) {
+      const shadow = this.atmosphere.currentShadowStyle;
+      this.mapRenderer?.setShadowStyle?.(shadow);
+      this.player?.avatar?.setShadowStyle?.(shadow);
+
+      // Project live directional sun shadows + 360° campfire/point-light shadows for chairs, props, trees & players
+      if (this.mapRenderer?.updateCastShadows) {
+        const dayNight = this.atmosphere.getDayNightState(now);
+        const view = {
+          x: this.camera.snappedX,
+          y: this.camera.snappedY,
+          w: this.camera.viewportW / this.camera.zoom,
+          h: this.camera.viewportH / this.camera.zoom,
+        };
+        const casters: SilhouetteCaster<Sprite>[] = [...(this.mapRenderer.shadowCasters ?? []), ...this.cabinShadowCasters];
+        if (this.player?.avatar?.baseSprite) {
+          const base = this.player.avatar.baseSprite;
+          casters.push({
+            source: base,
+            footX: this.player.x,
+            footY: this.player.y,
+            anchorX: base.anchor.x,
+            anchorY: base.anchor.y,
+            flipX: base.scale.x < 0 ? -1 : 1,
+            liftPx: Math.max(0, -base.y),
+            kind: 'character',
+          });
+        }
+        if (this.netSync?.remotePlayers) {
+          for (const rp of this.netSync.remotePlayers.values()) {
+            if (!rp.destroyed) {
+              rp.setShadowStyle?.(shadow);
+              const rpBase = rp.baseSprite;
+              if (rpBase) {
+                casters.push({
+                  source: rpBase,
+                  footX: rp.x,
+                  footY: rp.y,
+                  anchorX: rpBase.anchor.x,
+                  anchorY: rpBase.anchor.y,
+                  flipX: rpBase.scale.x < 0 ? -1 : 1,
+                  liftPx: Math.max(0, -rpBase.y),
+                  kind: 'character',
+                });
+              }
+            }
+          }
+        }
+        const nightFactor = Math.min(1, dayNight.fireflyAlpha + this.atmosphere.currentWeatherDarkness * 0.45);
+        const shadows = projectDominantSilhouettes(casters, {
+          sun: dayNight.sun,
+          weatherDarkness: this.atmosphere.currentWeatherDarkness,
+          isInterior: this.atmosphere.isInterior,
+          lights: this.atmosphere.currentPointLightSources,
+          nightFactor,
+          view,
+        });
+        this.mapRenderer.updateCastShadows(shadows);
+      } else if (this.netSync?.remotePlayers) {
+        for (const rp of this.netSync.remotePlayers.values()) {
+          if (!rp.destroyed) rp.setShadowStyle?.(shadow);
+        }
+      }
+    }
 
     // Update remote players via netSync
     this.netSync?.update(dt, now);
@@ -1327,6 +1434,9 @@ export class GameEngine {
       this.unsubPrefs();
       this.unsubPrefs = undefined;
     }
+    this.atmosphere?.destroy();
+    this.npcManager?.destroy();
+    this.npcManager = undefined;
     if (this.cabinVisit) {
       this.cabinVisit.destroy();
       this.cabinVisit = undefined;

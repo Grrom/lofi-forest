@@ -4,6 +4,7 @@
   "name": "Cottage",
   "category": "prop",
   "translucent": false,
+  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:cottage",

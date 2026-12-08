@@ -4,6 +4,7 @@
   "name": "Wooden Floor",
   "category": "terrain_tile",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:wooden_floor",

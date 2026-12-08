@@ -37,6 +37,7 @@ export const PROCEDURAL_GENERATORS: Readonly<Record<string, ProceduralTextureGen
   'proc:stool': () => art.stool(),
   'proc:bench': () => art.bench(),
   'proc:campfire': () => art.campfire(0),
+  'proc:lantern_post': () => art.lanternPost(),
   'proc:pier_planks': () => art.pier(0),
   'proc:rug': () => art.rug(0),
   'proc:flower': () => art.flower(0, 0),

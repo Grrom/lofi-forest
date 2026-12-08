@@ -110,6 +110,7 @@ const TILE_FACTORIES: Record<string, TextureFactory> = {
   stool: () => art.stool(),
   bench: () => art.bench(),
   campfire: () => art.campfireTile(),
+  lantern_post: () => art.lanternPost(),
   pier_planks: () => art.pier(0),
   rug: () => art.rug(0),
   flower: () => art.flower(0, 0),
@@ -207,6 +208,7 @@ export function getTilePlaceholder(tileId: string | number): Texture {
       'wall_wood_window',
       'wall_wood_low',
       'tall_grass',
+      'lantern_post',
     ];
     const key = tileKeys[tileId % tileKeys.length];
     return getTilePlaceholder(key);

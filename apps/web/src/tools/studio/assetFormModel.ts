@@ -86,6 +86,7 @@ export interface AssetFormState {
   biomeUnlockId: string;
   cabinPlaceable: boolean;
   translucent?: boolean;
+  castsShadow?: boolean;
   footstep?: AssetDef['footstep'];
   walkSpeed?: number;
 }
@@ -100,6 +101,7 @@ export interface AssetLightFormRow {
   spillDx: string;
   spillDy: string;
   flicker: string;
+  shadowWeight: string;
 }
 
 export function createDefaultLightRow(w = 32, h = 32): AssetLightFormRow {
@@ -113,6 +115,7 @@ export function createDefaultLightRow(w = 32, h = 32): AssetLightFormRow {
     spillDx: '',
     spillDy: '',
     flicker: '0.15',
+    shadowWeight: '1',
   };
 }
 
@@ -284,10 +287,12 @@ export function defToForm(def: AssetDef): AssetFormState {
       spillDx: l.spillDx !== undefined ? String(l.spillDx) : '',
       spillDy: l.spillDy !== undefined ? String(l.spillDy) : '',
       flicker: l.flicker !== undefined ? String(l.flicker) : '',
+      shadowWeight: l.shadowWeight !== undefined ? String(l.shadowWeight) : '',
     })),
     biomeUnlockId: def.biomeUnlockId ?? '',
     cabinPlaceable: Boolean(def.cabinPlaceable),
     translucent: def.translucent,
+    castsShadow: def.castsShadow,
     footstep: def.footstep,
     walkSpeed: def.walkSpeed,
   };
@@ -393,6 +398,7 @@ export function formToDef(form: AssetFormState): AssetDef {
           const spillDx = parseOptionalNum(row.spillDx);
           const spillDy = parseOptionalNum(row.spillDy);
           const flicker = parseOptionalNum(row.flicker);
+          const shadowWeight = parseOptionalNum(row.shadowWeight);
           return {
             kind: row.kind,
             x: parseRequiredNum(row.x) as number,
@@ -403,6 +409,7 @@ export function formToDef(form: AssetFormState): AssetDef {
             ...(spillDx !== undefined ? { spillDx } : {}),
             ...(spillDy !== undefined ? { spillDy } : {}),
             ...(flicker !== undefined ? { flicker } : {}),
+            ...(shadowWeight !== undefined ? { shadowWeight } : {}),
           };
         })
       : undefined;
@@ -427,6 +434,7 @@ export function formToDef(form: AssetFormState): AssetDef {
     ...(biomeUnlockId !== '' ? { biomeUnlockId } : {}),
     ...(form.cabinPlaceable ? { cabinPlaceable: true } : {}),
     ...(form.translucent !== undefined ? { translucent: form.translucent } : {}),
+    ...(form.castsShadow !== undefined ? { castsShadow: form.castsShadow } : {}),
     ...(form.footstep ? { footstep: form.footstep } : {}),
     ...(form.walkSpeed !== undefined ? { walkSpeed: form.walkSpeed } : {}),
   };

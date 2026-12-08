@@ -4,6 +4,7 @@
   "name": "Water",
   "category": "terrain_tile",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:water_0",

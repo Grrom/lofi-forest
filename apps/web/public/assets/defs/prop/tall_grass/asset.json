@@ -4,6 +4,7 @@
   "name": "Tall Grass",
   "category": "prop",
   "translucent": false,
+  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:tall_grass",
