@@ -21,12 +21,15 @@ import type { Camera } from './camera';
 import {
   composeLighting,
   evaluateDayNight,
+  lerpRgb,
+  packRgb,
   type DayNightState,
   type TimeOfDaySetting,
 } from './dayNight';
 import {
   computeCharacterLightTint,
   computeLampActivation,
+  computeLampGlowFactor,
   computeShadowStyle,
   sampleCanopySunbeams,
   sampleChimneySmoke,
@@ -743,14 +746,15 @@ export class Atmosphere {
 
       // Staggered dusk/dawn activation so street lamps & cottage windows switch off by day and light up at dusk
       const act = computeLampActivation(dayNight, rig.seed, this.isInterior, nowMs);
-      const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.16 * rig.flicker;
+      const glow = computeLampGlowFactor(act);
+      const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.12 * rig.flicker;
       const haloBase = rig.kind === 'window' ? 0.06 + boost * 0.16 : 0.09 + boost * 0.18;
-      rig.halo.alpha = act <= 0.01 ? 0 : Math.min(0.32, haloBase * rig.intensity * shimmer * act);
+      rig.halo.alpha = glow <= 0.005 ? 0 : Math.min(0.32, haloBase * rig.intensity * shimmer * glow);
       if (rig.spill) {
         const spillBase = rig.kind === 'window' ? 0.04 + boost * 0.14 : 0.06 + boost * 0.15;
-        rig.spill.alpha = act <= 0.01 ? 0 : Math.min(0.26, spillBase * rig.intensity * shimmer * act);
+        rig.spill.alpha = glow <= 0.005 ? 0 : Math.min(0.26, spillBase * rig.intensity * shimmer * glow);
       }
-      if (act > 0.05) {
+      if (glow > 0.02) {
         const gx = rig.spillX ?? rig.x;
         const gy = rig.spillY ?? rig.y;
         activeLightsOut.push({
@@ -758,14 +762,14 @@ export class Atmosphere {
           y: gy,
           radius: rig.radius,
           color: rig.color,
-          intensity: rig.intensity * act,
+          intensity: rig.intensity * glow,
         });
         if (rig.kind === 'point') {
           shadowSourcesOut.push({
             x: gx,
             y: gy,
             radius: rig.radius,
-            strength: rig.intensity * act * (0.3 + 0.65 * boost),
+            strength: rig.intensity * glow * (0.3 + 0.65 * boost),
             shadowWeight: rig.shadowWeight,
             flickerScale: shimmer,
           });
@@ -873,11 +877,11 @@ export class Atmosphere {
         // Bright crisp warm center right around logs & nearby chairs
         addSpot(rig.spillX, rig.spillY, d * 0.62, d * 0.48, ART_PALETTE.light.core, 0.72 * rig.intensity, 1.8);
       } else if (rig.kind === 'window') {
-        const act = computeLampActivation(dayNight, rig.seed, this.isInterior, nowMs);
-        if (act <= 0.02) continue;
-        const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.1 * rig.flicker;
+        const glow = computeLampGlowFactor(computeLampActivation(dayNight, rig.seed, this.isInterior, nowMs));
+        if (glow <= 0.005) continue;
+        const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.08 * rig.flicker;
         const d = rig.baseDiameter * 1.45;
-        addSpot(rig.x, rig.y, d, d, ART_PALETTE.light.inner, 0.78 * rig.intensity * shimmer * act, 1.6);
+        addSpot(rig.x, rig.y, d, d, ART_PALETTE.light.inner, 0.78 * rig.intensity * shimmer * glow, 1.6);
         if (rig.spillX !== undefined || rig.spillY !== undefined) {
           addSpot(
             rig.spillX ?? rig.x,
@@ -885,19 +889,19 @@ export class Atmosphere {
             d * 1.25,
             d * 0.68,
             ART_PALETTE.light.core,
-            0.85 * rig.intensity * shimmer * act,
+            0.85 * rig.intensity * shimmer * glow,
             1.55
           );
         }
       } else {
         // Point lamp / lantern (dusk-activated)
-        const act = computeLampActivation(dayNight, rig.seed, this.isInterior, nowMs);
-        if (act <= 0.02) continue;
-        const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.1 * rig.flicker;
+        const glow = computeLampGlowFactor(computeLampActivation(dayNight, rig.seed, this.isInterior, nowMs));
+        if (glow <= 0.005) continue;
+        const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.08 * rig.flicker;
         const d = rig.baseDiameter * 1.25;
-        addSpot(rig.x, rig.y, d, d * 0.92, rig.color, 0.9 * rig.intensity * shimmer * act, 1.55);
+        addSpot(rig.x, rig.y, d, d * 0.92, rig.color, 0.9 * rig.intensity * shimmer * glow, 1.55);
         if (rig.spillX !== undefined || rig.spillY !== undefined) {
-          addSpot(rig.spillX ?? rig.x, rig.spillY ?? rig.y + rig.radius * 0.8, d * 0.9, d * 0.55, ART_PALETTE.light.core, 0.65 * rig.intensity * shimmer * act, 1.7);
+          addSpot(rig.spillX ?? rig.x, rig.spillY ?? rig.y + rig.radius * 0.8, d * 0.9, d * 0.55, ART_PALETTE.light.core, 0.65 * rig.intensity * shimmer * glow, 1.7);
         }
       }
     }
@@ -1070,25 +1074,27 @@ export class Atmosphere {
           dayNight.phase === 'golden'
         )
       : [];
+    const goldenBlend = Math.max(0, Math.min(1, (dayNight.warmLightBoost - 0.36) / 0.4));
+    const sunbeamTint = packRgb(lerpRgb([255, 243, 168], [255, 196, 92], goldenBlend));
     for (let i = 0; i < sunBeams.length; i++) {
       const b = sunBeams[i]!;
-      const tex = createFeatheredBeamTexture(b.color);
       let sprite = this.sunbeamPool[i];
       if (!sprite) {
-        sprite = new Sprite(tex);
+        sprite = new Sprite(whiteBeamTex);
         sprite.label = 'forestSunbeam';
         sprite.anchor.set(0.5, 0);
         sprite.blendMode = 'add';
         this.sunbeamContainer.addChild(sprite);
         this.sunbeamPool.push(sprite);
-      } else if (sprite.texture !== tex) {
-        sprite.texture = tex;
+      } else if (sprite.texture !== whiteBeamTex) {
+        sprite.texture = whiteBeamTex;
       }
       sprite.visible = true;
       sprite.position.set(b.x, b.y);
       sprite.width = b.width;
       sprite.height = b.length;
       sprite.rotation = b.rotation;
+      sprite.tint = sunbeamTint;
       sprite.alpha = b.alpha;
     }
     for (let i = sunBeams.length; i < this.sunbeamPool.length; i++) {

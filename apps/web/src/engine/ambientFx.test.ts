@@ -3,6 +3,8 @@ import { ART_PALETTE } from '@lofi/shared';
 import {
   computeCharacterLightTint,
   computeLampActivation,
+  computeLampGlowFactor,
+  shouldLampBeLit,
   computeShadowStyle,
   sampleCanopySunbeams,
   sampleChimneySmoke,
@@ -184,4 +186,57 @@ describe('ambientFx (canopy sunbeams, embers & contact shadow style)', () => {
     expect(warmR).toBeGreaterThan(warmB);
     expect(shadeB).toBeGreaterThan(shadeR);
   });
+  it("never strobes lamps or windows across wall-clock time and applies hysteresis on lit state", () => {
+    const dawn = evaluateDayNight("dawn");
+    const golden = evaluateDayNight("golden");
+    const midDusk = { ...evaluateDayNight("day"), warmLightBoost: 0.60 };
+
+    // At any fixed time-of-day setting or mid-dusk level, activation must be 100% steady across nowMs (no 3 Hz strobe)
+    for (const state of [dawn, golden, midDusk]) {
+      for (let seed = 1; seed <= 20; seed++) {
+        const base = computeLampActivation(state, seed, false, 0);
+        for (let t = 50; t <= 2000; t += 75) {
+          expect(computeLampActivation(state, seed, false, t)).toBe(base);
+        }
+      }
+    }
+
+    // Schmitt-trigger hysteresis prevents rapid on/off texture toggling around a single threshold
+    expect(shouldLampBeLit(0.15, false)).toBe(false);
+    expect(shouldLampBeLit(0.22, false)).toBe(true);
+    expect(shouldLampBeLit(0.15, true)).toBe(true);
+    expect(shouldLampBeLit(0.08, true)).toBe(false);
+
+    // Lightmap/halo pool stays off while bulb is unlit (<= 0.10) and ramps smoothly from 0
+    expect(computeLampGlowFactor(0.09)).toBe(0);
+    expect(computeLampGlowFactor(0.22)).toBeGreaterThan(0);
+    expect(computeLampGlowFactor(0.22)).toBeLessThan(0.1);
+    expect(computeLampGlowFactor(1)).toBe(1);
+  });
+
+  it("transitions mist and cloud shadows smoothly without phase-flip or modulo-wrap flashes", () => {
+    const view = { x: 0, y: 0, w: 640, h: 360 };
+    const anchors = [{ x: 200, y: 180, seed: 7 }];
+
+    // Across the Dawn -> Day phase flip midpoint (progress ~0.19), mist alpha changes smoothly rather than snapping to 0
+    const beforeFlip = evaluateDayNight("auto", Math.round(0.189 * 20 * 60 * 1000));
+    const afterFlip = evaluateDayNight("auto", Math.round(0.191 * 20 * 60 * 1000));
+    const mistA = sampleMistWisps(anchors, beforeFlip, 0, false, view, 5000);
+    const mistB = sampleMistWisps(anchors, afterFlip, 0, false, view, 5000);
+    const alphaA = mistA[0]?.alpha ?? 0;
+    const alphaB = mistB[0]?.alpha ?? 0;
+    expect(Math.abs(alphaA - alphaB)).toBeLessThan(0.02);
+
+    // Across the cloud driftX modulo wrap (460 * 16 / 0.011 ms), cloud shadow positions match seamlessly
+    const day = evaluateDayNight("day");
+    const wrapMs = (460 * 16) / 0.011;
+    const cloudsBefore = sampleCloudShadows(day, 0, false, view, wrapMs - 0.5);
+    const cloudsAfter = sampleCloudShadows(day, 0, false, view, wrapMs + 0.5);
+    expect(cloudsBefore.length).toBe(cloudsAfter.length);
+    for (let i = 0; i < cloudsBefore.length; i++) {
+      expect(Math.abs(cloudsBefore[i]!.x - cloudsAfter[i]!.x)).toBeLessThan(1);
+      expect(Math.abs(cloudsBefore[i]!.alpha - cloudsAfter[i]!.alpha)).toBeLessThan(0.005);
+    }
+  });
+
 });

@@ -121,6 +121,43 @@ describe('tree art', () => {
     }
   });
 
+
+  it("anti-aliases trunk and canopy silhouettes and internal overlaps with hue-true woodland ramps", () => {
+    const offHue = new Set([0x2a2d38, 0x1a1c23, 0x1d1f26, 0x525864, 0x3b404a]); // shirt/hair/pants swatches
+    for (const v of TREE_VARIANTS) {
+      const trunk = renderTrunk(v, 0);
+      const canopy = renderCanopy(v, 0, 0, 0);
+      const trunkColors = new Set<number>();
+      const canopyColors = new Set<number>();
+
+      for (let i = 0; i < trunk.w * trunk.h; i++) {
+        if (trunk.rgba[i * 4 + 3] === 0) continue;
+        expect(trunk.rgba[i * 4 + 3]).toBe(255);
+        const c = (trunk.rgba[i * 4]! << 16) | (trunk.rgba[i * 4 + 1]! << 8) | trunk.rgba[i * 4 + 2]!;
+        expect(offHue.has(c), `${v} trunk off-hue ${c.toString(16)}`).toBe(false);
+        trunkColors.add(c);
+      }
+      for (let i = 0; i < canopy.w * canopy.h; i++) {
+        if (canopy.rgba[i * 4 + 3] === 0) continue;
+        expect(canopy.rgba[i * 4 + 3]).toBe(255);
+        const c = (canopy.rgba[i * 4]! << 16) | (canopy.rgba[i * 4 + 1]! << 8) | canopy.rgba[i * 4 + 2]!;
+        expect(offHue.has(c), `${v} canopy off-hue ${c.toString(16)}`).toBe(false);
+        canopyColors.add(c);
+      }
+      // Intermediate AA bridge tones expand each sprite beyond its raw 4-tone cel ramp + 1 ink
+      expect(trunkColors.size, `${v} trunk tones`).toBeGreaterThanOrEqual(6);
+      expect(canopyColors.size, `${v} canopy tones`).toBeGreaterThanOrEqual(5);
+    }
+
+    // Pine canopies keep forest-green outlines (#18221e / #2a4237 / #2e4f42) rather than harsh black character ink (#14161a)
+    const pine = renderCanopy("pine", 0, 0, 0);
+    for (let i = 0; i < pine.w * pine.h; i++) {
+      if (pine.rgba[i * 4 + 3] === 0) continue;
+      const c = (pine.rgba[i * 4]! << 16) | (pine.rgba[i * 4 + 1]! << 8) | pine.rgba[i * 4 + 2]!;
+      expect(c).not.toBe(0x14161a);
+    }
+  });
+
   it('birch has pale bark and the others brown', () => {
     const brightness = (v: 'birch' | 'oak') => {
       const t = renderTrunk(v, 0);

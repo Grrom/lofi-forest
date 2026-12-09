@@ -1,11 +1,11 @@
 // Trees drawn from code, the same way the character is: leaf clumps are shaded shapes in a depth buffer, boiled
-// down to a few flat tones with an ink outline. Trunks, limbs and roots are tapered strokes in the static trunk sprite. A canopy is rendered once per sway frame (and per wind strength) with
-// each cluster nudged by a whole pixel, higher clusters more than lower ones, so the sway steps like hand-drawn
-// frames instead of smearing a sprite.
+// down to a few flat tones with a hue-matched selective outline and multi-pixel pixel-art slope anti-aliasing. Trunks,
+// limbs and roots are tapered strokes in the static trunk sprite. A canopy is rendered once per sway frame (and per
+// wind strength) with each cluster nudged by a whole pixel, higher clusters more than lower ones, so the sway steps
+// like hand-drawn frames instead of smearing a sprite.
 //
 // Pure module: no Pixi imports, nothing random at draw time (every number comes from the tree's variant and shape).
 
-import { selOutPixels } from '../art/selout';
 import { PAL } from '../art/palette';
 
 export type TreeVariant = 'oak' | 'pine' | 'willow' | 'birch' | 'cedar';
@@ -84,6 +84,83 @@ const PALETTES: Record<TreeVariant, Palette> = {
     barkInk: WD.deep,
   },
 };
+
+/**
+ * Hue-disciplined woodland tone ladders (lit -> deep) built strictly from ART_PALETTE.
+ * Using continuous 6-10 step ladders per material family lets slope anti-aliasing and selective outlines bridge
+ * tones smoothly without ever snapping to off-hue character swatches (shirt, pants, hair).
+ */
+const FOLIAGE_LADDER: readonly number[] = [
+  PAL.light.core,
+  SW.mustard,
+  FO.highlight,
+  GR.highlight,
+  GR.mid,
+  FO.mid,
+  GR.shadow,
+  FO.shadow,
+  GR.deep,
+  FO.deep,
+];
+
+const BROWN_LADDER: readonly number[] = [
+  SW.mustard,
+  PW.highlight,
+  WD.highlight,
+  PW.mid,
+  WD.mid,
+  PW.shadow,
+  WD.shadow,
+  PW.deep,
+  WD.deep,
+];
+
+const BIRCH_LADDER: readonly number[] = [
+  SW.cream,
+  ST.highlight,
+  ST.mid,
+  ST.shadow,
+  ST.deep,
+  PAL.outline.character,
+];
+
+interface LadderEntry {
+  ladder: readonly number[];
+  idx: number;
+}
+
+const LADDER_OF = (() => {
+  const map = new Map<number, LadderEntry>();
+  // Register birch & brown first, then foliage (SW.mustard is shared; context resolves when needed, default foliage/brown works cleanly)
+  for (const ladder of [BIRCH_LADDER, BROWN_LADDER, FOLIAGE_LADDER]) {
+    ladder.forEach((c, idx) => {
+      if (!map.has(c)) map.set(c, { ladder, idx });
+    });
+  }
+  return map;
+})();
+
+function entryFor(rgb: number, preferWood = false): LadderEntry {
+  if (rgb === SW.mustard && preferWood) return { ladder: BROWN_LADDER, idx: 0 };
+  if (rgb === SW.mustard && !preferWood) return { ladder: FOLIAGE_LADDER, idx: 1 };
+  return LADDER_OF.get(rgb) ?? { ladder: FOLIAGE_LADDER, idx: FOLIAGE_LADDER.length - 1 };
+}
+
+/** Hue-true selective outline tone for a solid tree pixel bordering empty space. */
+function treeOutlineIndex(entry: LadderEntry, lit: boolean): number {
+  const max = entry.ladder.length - 1;
+  if (lit) {
+    // Top-left sunlit edges stay softer and never slam to pitch-black ink unless already at the darkest rung
+    const stepped = entry.idx + (entry.ladder === BIRCH_LADDER ? 2 : 3);
+    return entry.idx >= max ? max : Math.min(max - 1, stepped);
+  }
+  return Math.min(max, entry.idx + (entry.ladder === BIRCH_LADDER ? 3 : 4));
+}
+
+function treeOutlineColor(rgb: number, lit: boolean, preferWood = false): number {
+  const entry = entryFor(rgb, preferWood);
+  return entry.ladder[treeOutlineIndex(entry, lit)]!;
+}
 
 // ---- small deterministic helpers
 function mulberry32(seed: number): () => number {
@@ -312,7 +389,7 @@ export function canopyMetrics(variant: TreeVariant, shape: number): { w: number;
   return { w: cw, h: ch, bottom: Math.min(ch, Math.round(low)), ground: canopyUp + ROOT_MARGIN };
 }
 
-// ---- rendering
+// ---- rendering & pixel-art anti-aliasing
 const LIGHT = (() => {
   const v = [-0.5, -0.65, 0.58], n = Math.hypot(v[0], v[1], v[2]);
   return [v[0] / n, v[1] / n, v[2] / n];
@@ -329,11 +406,264 @@ function put(buf: Uint8Array, w: number, x: number, y: number, rgb: number, a = 
   buf[o + 3] = a;
 }
 
-/** Outline the solid pixels, each edge in a dark tone of the colour beside it. */
-function inkAround(rgba: Uint8Array, solid: Uint8Array, w: number, soften = false) {
-  const fill = Array.from(solid, (on, i) => (on ? (rgba[i * 4]! << 16) | (rgba[i * 4 + 1]! << 8) | rgba[i * 4 + 2]! : -1));
-  for (const [i, c] of selOutPixels(fill, w, soften ? () => true : undefined)) put(rgba, w, i % w, (i / w) | 0, c);
+function rgbAt(rgba: Uint8Array, i: number): number {
+  return (rgba[i * 4]! << 16) | (rgba[i * 4 + 1]! << 8) | rgba[i * 4 + 2]!;
 }
+
+/**
+ * Opaque pixel-art band anti-aliasing inside solid shapes:
+ * 1. Softens internal bough/clump overlap staircases (where group ID changes across a depth step).
+ * 2. Cushions sharp 90-degree L-corners across high-contrast cel-shading jumps (>= 2 ladder steps) while preserving
+ *    intentional 1-pixel texture dabs and birch bark lenticels.
+ */
+function smoothInternalBands(
+  rgba: Uint8Array,
+  solid: Uint8Array,
+  w: number,
+  h: number,
+  groupIds?: Int16Array,
+  depth?: Float32Array,
+  preferWood = false,
+  protectPixel?: (i: number) => boolean
+) {
+  const N = w * h;
+  const orig = new Int32Array(N).fill(-1);
+  for (let i = 0; i < N; i++) if (solid[i]) orig[i] = rgbAt(rgba, i);
+
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : orig[y * w + x]!);
+  const gidAt = (x: number, y: number) => (!groupIds || x < 0 || y < 0 || x >= w || y >= h ? -1 : groupIds[y * w + x]!);
+  const zAt = (x: number, y: number) => (!depth || x < 0 || y < 0 || x >= w || y >= h ? -1e9 : depth[y * w + x]!);
+
+  const nextColors = new Map<number, number>();
+
+  // Pass A: smooth horizontal & vertical overlap contour runs where a front bough/clump crosses over a deeper one
+  if (groupIds && depth) {
+    const overlapsFront = (x: number, y: number, nx: number, ny: number) => {
+      const g = gidAt(x, y), ng = gidAt(nx, ny);
+      return g >= 0 && ng >= 0 && g !== ng && zAt(x, y) - zAt(nx, ny) > 1.2;
+    };
+
+    const bump = (idx: number, steps: number) => {
+      const cur = orig[idx]!;
+      if (cur < 0) return;
+      const e = entryFor(cur, preferWood);
+      const target = e.ladder[Math.min(e.ladder.length - 2, e.idx + steps)]!;
+      const prev = nextColors.get(idx);
+      if (prev === undefined || entryFor(target, preferWood).idx > entryFor(prev, preferWood).idx) {
+        nextColors.set(idx, target);
+      }
+    };
+
+    // Horizontal runs of front-group hem pixels (casting down or up onto another group)
+    for (const dy of [1, -1] as const) {
+      for (let y = 1; y < h - 1; y++) {
+        let x = 1;
+        while (x < w - 1) {
+          if (!overlapsFront(x, y, x, y + dy)) {
+            x++;
+            continue;
+          }
+          const g = gidAt(x, y);
+          let x1 = x;
+          while (x1 + 1 < w - 1 && gidAt(x1 + 1, y) === g && overlapsFront(x1 + 1, y, x1 + 1, y + dy)) x1++;
+          const len = x1 - x + 1;
+          if (gidAt(x - 1, y) !== g) {
+            bump(y * w + x, 2);
+            if (len >= 3) bump(y * w + x + 1, 1);
+          }
+          if (gidAt(x1 + 1, y) !== g) {
+            bump(y * w + x1, 2);
+            if (len >= 3) bump(y * w + x1 - 1, 1);
+          }
+          x = x1 + 1;
+        }
+      }
+    }
+
+    // Vertical runs of front-group overlap edges
+    for (const dx of [1, -1] as const) {
+      for (let x = 1; x < w - 1; x++) {
+        let y = 1;
+        while (y < h - 1) {
+          if (!overlapsFront(x, y, x + dx, y)) {
+            y++;
+            continue;
+          }
+          const g = gidAt(x, y);
+          let y1 = y;
+          while (y1 + 1 < h - 1 && gidAt(x, y1 + 1) === g && overlapsFront(x, y1 + 1, x + dx, y1 + 1)) y1++;
+          const len = y1 - y + 1;
+          if (gidAt(x, y - 1) !== g) {
+            bump(y * w + x, 2);
+            if (len >= 3) bump((y + 1) * w + x, 1);
+          }
+          if (gidAt(x, y1 + 1) !== g) {
+            bump(y1 * w + x, 2);
+            if (len >= 3) bump((y1 - 1) * w + x, 1);
+          }
+          y = y1 + 1;
+        }
+      }
+    }
+  }
+
+  // Pass B: L-corner bridge pixels across >= 2-step cel-band jumps within the same material ladder
+  for (let y = 1; y < h - 1; y++) {
+    for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, own = orig[i]!;
+      if (own < 0 || protectPixel?.(i)) continue;
+      const e = entryFor(own, preferWood);
+      const nUp = at(x, y - 1), nDown = at(x, y + 1), nLeft = at(x - 1, y), nRight = at(x + 1, y);
+      if (nUp < 0 || nDown < 0 || nLeft < 0 || nRight < 0) continue;
+
+      const idxOf = (c: number) => {
+        const ne = entryFor(c, preferWood);
+        return ne.ladder === e.ladder ? ne.idx : -1;
+      };
+      const u = idxOf(nUp), d = idxOf(nDown), l = idxOf(nLeft), r = idxOf(nRight);
+      if (u < 0 || d < 0 || l < 0 || r < 0) continue;
+
+      // Require this pixel to belong to an actual band (at least one orthogonal neighbour shares its tone or brighter)
+      if (Math.min(u, d, l, r) > e.idx) continue;
+
+      const darkV = Math.max(u, d), brightV = Math.min(u, d);
+      const darkH = Math.max(l, r), brightH = Math.min(l, r);
+      if (darkV >= e.idx + 2 && darkH >= e.idx + 2 && brightV <= e.idx + 1 && brightH <= e.idx + 1) {
+        const jump = Math.min(darkV, darkH) - e.idx;
+        const bridged = e.ladder[Math.min(e.ladder.length - 1, e.idx + (jump >= 4 ? 2 : 1))]!;
+        const prev = nextColors.get(i);
+        if (prev === undefined || entryFor(bridged, preferWood).idx > entryFor(prev, preferWood).idx) {
+          nextColors.set(i, bridged);
+        }
+      }
+    }
+  }
+
+  for (const [i, c] of nextColors) put(rgba, w, i % w, (i / w) | 0, c);
+}
+
+/**
+ * Hue-disciplined selective outline + multi-pixel slope-run inner anti-aliasing for trees (both canopies and trunks).
+ * Softens 1:1 corners as well as 2:1, 3:1 and steeper stair runs along tapered trunks, limbs, roots, pine skirts and
+ * rounded leaf crowns, using 100% opaque ART_PALETTE colours and zero bounding-box expansion.
+ */
+function treeSelOut(rgba: Uint8Array, solid: Uint8Array, w: number, h: number, preferWood = false) {
+  const N = w * h;
+  const fill = new Int32Array(N).fill(-1);
+  for (let i = 0; i < N; i++) if (solid[i]) fill[i] = rgbAt(rgba, i);
+
+  const at = (x: number, y: number) => (x < 0 || y < 0 || x >= w || y >= h ? -1 : fill[y * w + x]!);
+
+  // 1. Paint the 1px outer selective outline into empty neighbours of solid pixels
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (at(x, y) >= 0) continue;
+      const up = at(x, y - 1), down = at(x, y + 1), left = at(x - 1, y), right = at(x + 1, y);
+      const lit = up < 0 && left < 0;
+      const beside = (lit ? [down, right] : [up, left, right, down]).find((c) => c >= 0);
+      if (beside !== undefined) put(rgba, w, x, y, treeOutlineColor(beside, lit, preferWood));
+    }
+  }
+
+  // 2. Multi-pixel slope-run inner AA along horizontal and vertical silhouette boundaries
+  const softenedIdx = new Int16Array(N).fill(-1);
+  const propose = (x: number, y: number, steps: number, litEdge: boolean) => {
+    const i = y * w + x, own = fill[i]!;
+    if (own < 0) return;
+    const e = entryFor(own, preferWood);
+    const outIdx = treeOutlineIndex(e, litEdge);
+    // Keep inner AA at least 1 rung brighter than the adjacent outline (unless already at that rung)
+    const cap = Math.max(e.idx, outIdx - 1);
+    const targetIdx = Math.min(cap, e.idx + steps);
+    if (targetIdx > e.idx && targetIdx > softenedIdx[i]!) softenedIdx[i] = targetIdx;
+  };
+
+  // Horizontal silhouette boundary runs (top edge dy = -1, bottom edge dy = +1)
+  for (const dy of [-1, 1] as const) {
+    const litEdge = dy === -1;
+    for (let y = 1; y < h - 1; y++) {
+      let x = 1;
+      while (x < w - 1) {
+        if (at(x, y) < 0 || at(x, y + dy) >= 0) {
+          x++;
+          continue;
+        }
+        let x1 = x;
+        while (x1 + 1 < w - 1 && at(x1 + 1, y) >= 0 && at(x1 + 1, y + dy) < 0) x1++;
+        const len = x1 - x + 1;
+
+        // Left end of horizontal run
+        if (at(x - 1, y) < 0) {
+          // Convex tooth stepping down/up
+          propose(x, y, 2, litEdge);
+          if (len >= 3) propose(x + 1, y, 1, litEdge);
+          if (len >= 6) propose(x + 2, y, 1, litEdge);
+        } else if (at(x - 1, y + dy) >= 0 && len >= 3) {
+          // Concave step pocket where an outline pixel tucks right above/below (x, y)
+          propose(x, y, 1, litEdge);
+        }
+
+        // Right end of horizontal run
+        if (at(x1 + 1, y) < 0) {
+          propose(x1, y, 2, false);
+          if (len >= 3) propose(x1 - 1, y, 1, false);
+          if (len >= 6) propose(x1 - 2, y, 1, false);
+        } else if (at(x1 + 1, y + dy) >= 0 && len >= 3) {
+          propose(x1, y, 1, litEdge);
+        }
+
+        x = x1 + 1;
+      }
+    }
+  }
+
+  // Vertical silhouette boundary runs (left edge dx = -1, right edge dx = +1)
+  for (const dx of [-1, 1] as const) {
+    const litEdge = dx === -1;
+    for (let x = 1; x < w - 1; x++) {
+      let y = 1;
+      while (y < h - 1) {
+        if (at(x, y) < 0 || at(x + dx, y) >= 0) {
+          y++;
+          continue;
+        }
+        let y1 = y;
+        while (y1 + 1 < h - 1 && at(x, y1 + 1) >= 0 && at(x + dx, y1 + 1) < 0) y1++;
+        const len = y1 - y + 1;
+
+        // Top end of vertical run
+        if (at(x, y - 1) < 0) {
+          propose(x, y, 2, litEdge);
+          if (len >= 3) propose(x, y + 1, 1, litEdge);
+          if (len >= 6) propose(x, y + 2, 1, litEdge);
+        } else if (at(x + dx, y - 1) >= 0 && len >= 3) {
+          propose(x, y, 1, litEdge);
+        }
+
+        // Bottom end of vertical run
+        if (at(x, y1 + 1) < 0) {
+          propose(x, y1, 2, false);
+          if (len >= 3) propose(x, y1 - 1, 1, false);
+          if (len >= 6) propose(x, y1 - 2, 1, false);
+        } else if (at(x + dx, y1 + 1) >= 0 && len >= 3) {
+          propose(x, y1, 1, litEdge);
+        }
+
+        y = y1 + 1;
+      }
+    }
+  }
+
+  for (let i = 0; i < N; i++) {
+    const targetIdx = softenedIdx[i]!;
+    if (targetIdx < 0) continue;
+    const e = entryFor(fill[i]!, preferWood);
+    put(rgba, w, i % w, (i / w) | 0, e.ladder[targetIdx]!);
+  }
+}
+
+const PINE_SERRATION = [0, 0.35, 0.85, 1.35, 0.55] as const;
+const WILLOW_SERRATION = [0, 0.3, 0.9, 1.45, 1.05, 0.35] as const;
 
 /** One frame of a tree's canopy. */
 export function renderCanopy(variant: TreeVariant, shape: number, frame: number, wind: WindLevel): TreePixels {
@@ -351,7 +681,7 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
   };
 
   const paint = (x: number, y: number, z: number, group: number, value: number, lx: number, ly: number) => {
-    if (x < 1 || y < 1 || x > w - 2 || y > h - 2) return;
+    if (x < 2 || y < 2 || x > w - 3 || y > h - 3) return;
     const i = y * w + x;
     if (z <= Z[i]!) return;
     // little leaves: slanted, uneven dabs, each lit as a whole with a darker underside
@@ -390,8 +720,8 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
       const mx = b.x + (b.x2 - b.x) * t + Math.round(dx * (variant === 'willow' ? t * 1.4 : 1));
       const y = Math.round(b.y + dir * s) + dy;
       const taper = variant === 'willow' ? Math.min(1, (1 - t) * 2.2 + 0.15) : Math.min(1, (1 - t) * 1.1 + 0.12);
-      // jagged edges: needles and hanging leaves
-      const notch = variant === 'willow' ? (s % 6 >= 4 ? 1.8 : 0) : s % 4 === 3 ? 1.6 : 0;
+      // organic needle & leaflet waves that ease in and out by 1px steps instead of 2px rectangular saw-teeth
+      const notch = variant === 'willow' ? WILLOW_SERRATION[s % 6]! : PINE_SERRATION[s % 5]!;
       // how far down its little skirt this row of a tip is: 0 the hem, near 1 tucked under the skirt above
       const tier = (s % 7) / 7;
       const half = b.point ? b.rx * (1 - t) * (1.25 - tier * 0.7) : Math.max(0.6, b.rx * taper - notch);
@@ -435,34 +765,9 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
     put(rgba, w, i % w, (i / w) | 0, pal.leaves[tone[i]!]!);
     solid[i] = 1;
   }
-  inkAround(rgba, solid, w, true);
 
-  const moveOf = (group: number) => {
-    const b = L.leaves.find((l) => l.group === group)!;
-    return moved(b.up, b.phase);
-  };
-  for (const [mx, my, len, group] of L.moss) {
-    const { dx, dy } = moveOf(group);
-    for (let s = 0; s < len; s++) {
-      const x = mx + dx + (s > len / 2 ? Math.round(Math.sin(ang) * (amp / 2)) : 0), y = my + dy + s;
-      if (x < 2 || x > w - 3 || y > h - 3) continue;
-      put(rgba, w, x, y, s < len - 3 ? GR.mid : GR.highlight);
-      if (s < len / 2) put(rgba, w, x + 1, y, GR.shadow);
-    }
-  }
-  for (const [nx, ny] of L.nuts) {
-    // an acorn hangs on a short stalk below the leaves
-    const x = Math.round(nx), y = Math.round(ny);
-    const dot = (i: number, j: number, c: number) => put(rgba, w, x + i, y + j, c);
-    dot(1, -2, PW.deep);
-    dot(1, -1, PW.shadow);
-    for (let i = -1; i <= 3; i++) dot(i, 0, i === -1 || i === 3 ? WD.deep : WD.mid);
-    for (let i = -1; i <= 3; i++) dot(i, 1, i === -1 || i === 3 ? WD.deep : WD.shadow);
-    for (let j = 2; j <= 4; j++) for (let i = 0; i <= 2; i++) dot(i, j, i === 0 ? SW.mustard : i === 1 ? PW.highlight : PW.mid);
-    dot(-1, 2, WD.deep); dot(3, 2, WD.deep); dot(-1, 3, WD.deep); dot(3, 3, WD.deep); dot(1, 5, WD.deep);
-  }
   if (variant === 'birch') {
-    // sunlit yellow-green leaves, thickest toward the top of the tree
+    // sunlit yellow-green leaves, thickest toward the top of the tree (placed before AA so edge glints soften cleanly)
     for (let i = 0; i < N; i++) {
       if (tone[i]! < 0 || tone[i]! > 1) continue;
       const x = i % w, y = (i / w) | 0;
@@ -472,6 +777,50 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
       else if (r > 0.82) put(rgba, w, x, y, FO.highlight);
     }
   }
+
+  // Smooth internal bough overlaps and sharp cel-band corners before silhouette outlining
+  smoothInternalBands(rgba, solid, w, h, ID, Z, false);
+
+  // Oak acorns: paint fill before treeSelOut so each hanging acorn gets a clean hue-matched wood outline & join
+  for (const [nx, ny] of L.nuts) {
+    const x = Math.round(nx), y = Math.round(ny);
+    const dot = (i: number, j: number, c: number) => {
+      const px = x + i, py = y + j;
+      if (px < 2 || px > w - 3 || py < 2 || py > h - 3) return;
+      put(rgba, w, px, py, c);
+      solid[py * w + px] = 1;
+    };
+    dot(1, -1, PW.shadow);
+    for (let i = 0; i <= 2; i++) dot(i, 0, i === 0 ? WD.highlight : WD.mid);
+    for (let i = 0; i <= 2; i++) dot(i, 1, i === 0 ? WD.mid : WD.shadow);
+    for (let j = 2; j <= 4; j++) for (let i = 0; i <= 2; i++) dot(i, j, i === 0 ? SW.mustard : i === 1 ? PW.highlight : PW.mid);
+  }
+
+  treeSelOut(rgba, solid, w, h, false);
+
+  // Cedar moss: delicate 1-2px hanging threads with tapered palette-AA tips and soft root transitions
+  const moveOf = (group: number) => {
+    const b = L.leaves.find((l) => l.group === group)!;
+    return moved(b.up, b.phase);
+  };
+  for (const [mx, my, len, group] of L.moss) {
+    const { dx, dy } = moveOf(group);
+    let prevX = -1;
+    for (let s = 0; s < len; s++) {
+      const bend = s > len * 0.45 ? Math.round(Math.sin(ang) * (amp / 2) * ((s - len * 0.45) / (len * 0.55))) : 0;
+      const x = mx + dx + bend, y = my + dy + s;
+      if (x < 2 || x > w - 3 || y < 2 || y > h - 3) continue;
+      // When the thread shifts horizontally by 1px, place a soft bridge pixel so the thread never kinks diagonally
+      if (prevX >= 0 && prevX !== x && y - 1 >= 2) {
+        if (rgba[((y - 1) * w + x) * 4 + 3] === 0) put(rgba, w, x, y - 1, GR.shadow);
+      }
+      const c = s === 0 ? FO.shadow : s === len - 1 ? GR.mid : s >= len - 3 ? GR.highlight : GR.mid;
+      put(rgba, w, x, y, c);
+      if (s < len / 2 && x + 1 <= w - 3) put(rgba, w, x + 1, y, s === Math.floor(len / 2) - 1 ? FO.mid : GR.shadow);
+      prevX = x;
+    }
+  }
+
   return { w, h, rgba, baseX: w / 2, baseY: canopyMetrics(variant, shape).ground };
 }
 
@@ -540,6 +889,7 @@ export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
   const cx = w / 2, ground = h - ROOT_MARGIN;
   const rgba = new Uint8Array(w * h * 4);
   const solid = new Uint8Array(w * h);
+  const birchMark = new Uint8Array(w * h);
   const mirror = shape === 1 ? -1 : 1;
 
   // every limb goes into one depth buffer: where they meet, the one standing proudest wins, so a fork or a root
@@ -596,7 +946,10 @@ export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
     let colour = pal.bark[tn]!;
     if (variant === 'birch') {
       // dark marks across the white bark, thickening into a rough grey foot
-      if (hash3(y >> 1, x >> 3, 61 + shape) < 0.2) colour = pal.barkInk;
+      if (hash3(y >> 1, x >> 3, 61 + shape) < 0.2) {
+        colour = pal.barkInk;
+        birchMark[i] = 1;
+      }
       if (up + hash3(x >> 1, y >> 2, 63) * 16 < 16) colour = side > 0.1 ? ST.mid : side > -0.5 ? ST.shadow : ST.deep;
     }
     // cedar: moss on the lit side of the limbs
@@ -604,6 +957,10 @@ export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
     put(rgba, w, x, y, colour);
     solid[i] = 1;
   }
+
+  // Smooth bark shading L-corners along curving limbs and roots while keeping birch lenticels crisp
+  smoothInternalBands(rgba, solid, w, h, undefined, undefined, true, (i) => birchMark[i] === 1);
+
   if (variant === 'cedar') {
     // ivy: small three-tone leaves winding up the lower trunk
     const rng = mulberry32(911 + shape);
@@ -611,14 +968,17 @@ export function renderTrunk(variant: TreeVariant, shape: number): TreePixels {
       const up = Math.round((rng() ** 1.5 * 54 + 3) * TREE_SCALE);
       const mid = (Math.sin(up / (11 * TREE_SCALE) + shape) * 5 - 1) * TREE_SCALE;
       const x = Math.round(cx + (mid + (rng() - 0.5) * (18 * TREE_SCALE - up * 0.2)) * mirror), y = ground - up;
-      if (!solid[y * w + x]) continue;
+      if (x < 2 || x > w - 3 || y < 2 || y > h - 5 || !solid[y * w + x]) continue;
       const leaf = [[0, 0, FO.highlight], [1, 0, FO.mid], [-1, 1, FO.mid], [0, 1, FO.mid], [1, 1, FO.shadow], [0, 2, FO.shadow]] as const;
       for (const [i, j, c] of leaf) {
-        put(rgba, w, x + i, y + j, c);
-        solid[(y + j) * w + x + i] = 1;
+        const px = x + i, py = y + j;
+        if (px < 2 || px > w - 3 || py < 2 || py > h - 4) continue;
+        put(rgba, w, px, py, c);
+        solid[py * w + px] = 1;
       }
     }
   }
-  inkAround(rgba, solid, w);
+
+  treeSelOut(rgba, solid, w, h, true);
   return { w, h, rgba, baseX: w / 2, baseY: h };
 }

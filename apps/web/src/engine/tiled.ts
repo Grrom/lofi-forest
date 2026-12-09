@@ -30,6 +30,7 @@ import { WorldArt, isMossyLanternPost, type TileLayerName } from './worldArt';
 import { drawContactShadow, SHADOW_TINT } from './shadow';
 import {
   computeLampActivation,
+  shouldLampBeLit,
   type CanopyAnchor,
   type ChimneyAnchor,
   type MistAnchor,
@@ -1379,7 +1380,8 @@ export function renderTiledMap(
     updateDuskSprites(dayNight: DayNightState, isInterior: boolean, nowMs = Date.now()) {
       for (const item of duskSprites) {
         if (item.sprite.destroyed) continue;
-        const shouldBeLit = computeLampActivation(dayNight, item.seed, isInterior, nowMs) >= 0.35;
+        const act = computeLampActivation(dayNight, item.seed, isInterior, nowMs);
+        const shouldBeLit = shouldLampBeLit(act, item.lit);
         if (shouldBeLit !== item.lit) {
           item.lit = shouldBeLit;
           item.sprite.texture =
