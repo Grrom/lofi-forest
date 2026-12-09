@@ -51,8 +51,16 @@ import {
 import type { PointLightShadowSource } from './castShadows';
 import type { MapLightSource, ParsedCampfire } from './tiled';
 import type { NpcPointLight } from '../systems/npc/types';
+import {
+  evaluateWeather,
+  type WeatherPhase,
+  type WeatherSetting,
+  type WeatherState,
+} from './weather';
+import { type WindProfile, type WindSnapshot } from './wind';
 
-export type WeatherType = 'auto' | 'clear' | 'rain';
+export type WeatherType = WeatherSetting;
+export type { WeatherPhase, WeatherSetting, WeatherState };
 
 const GLOW_SIZE_PX = 128;
 const VIGNETTE_SIZE_PX = 64;
@@ -148,6 +156,7 @@ export interface AtmosphereOptions {
   waterReflectionContainer?: Container;
   isInterior?: boolean;
   timeOfDay?: TimeOfDaySetting;
+  weather?: WeatherSetting;
   interiorCenter?: { x: number; y: number };
 }
 
@@ -266,6 +275,7 @@ export class Atmosphere {
     this.container = atmosphereLayer;
     this.isInterior = Boolean(options.isInterior);
     this.timeOfDay = options.timeOfDay ?? 'auto';
+    this.weather = options.weather ?? 'auto';
     this.canopies = options.canopies ? [...options.canopies] : [];
     this.waterTiles = options.waterTiles ? [...options.waterTiles] : [];
     this.mistAnchors = options.mistAnchors ? [...options.mistAnchors] : [];
@@ -628,12 +638,20 @@ export class Atmosphere {
     this.vignetteFadeStartTimeMs = nowMs;
   }
 
-  public isRaining(): boolean {
-    if (this.isInterior) return false;
-    if (this.weather === 'rain') return true;
-    if (this.weather === 'clear') return false;
-    // Auto: active while camera is in lake
-    return this.currentBiome === 'lake';
+  public getWeatherState(nowMs = Date.now(), worldX = 0): WeatherState {
+    return evaluateWeather(this.weather, this.currentBiome, this.isInterior, nowMs, worldX);
+  }
+
+  public isRaining(nowMs = Date.now()): boolean {
+    return this.getWeatherState(nowMs).isRaining;
+  }
+
+  public getWindProfile(nowMs = Date.now()): WindProfile {
+    return this.getWeatherState(nowMs).windProfile;
+  }
+
+  public getWindSnapshot(nowMs = Date.now(), worldX = 0): WindSnapshot {
+    return this.getWeatherState(nowMs, worldX).wind;
   }
 
   public getCampfireGlowBoost(nowMs = Date.now()): {
@@ -678,12 +696,14 @@ export class Atmosphere {
     camX: number,
     camY: number,
     viewW: number,
-    viewH: number
+    viewH: number,
+    windGust = 0
   ): void {
     if (dtSec <= 0) return;
+    const windDriftPxPerSec = 60 + Math.max(0, Math.min(1, windGust)) * 55;
     for (const p of this.rainParticles) {
       p.y += p.speed * dtSec;
-      p.x += 60 * dtSec; // Falls downwind, with the gusts in the trees
+      p.x += windDriftPxPerSec * dtSec; // Falls downwind, slanting further during gusts
 
       // Wrap around camera view
       if (p.y > camY + viewH) {
@@ -1138,7 +1158,7 @@ export class Atmosphere {
     // 2d. Cozy cottage chimney smoke puffs (pixel-clustered soft silhouettes)
     this.smokeGraphics.clear();
     if (this.chimneys.length > 0) {
-      const puffs = sampleChimneySmoke(this.chimneys, dayNight, this.isRaining(), this.isInterior, nowMs);
+      const puffs = sampleChimneySmoke(this.chimneys, dayNight, this.isRaining(nowMs), this.isInterior, nowMs, this.getWindProfile(nowMs));
       for (const p of puffs) {
         if (p.x < camX - 24 || p.x > camX + viewW + 24 || p.y < camY - 24 || p.y > camY + viewH + 24) continue;
         const r = Math.max(2, Math.round(p.radius));
@@ -1214,7 +1234,7 @@ export class Atmosphere {
         ? [...this.staticEmberSources, ...this.dynamicEmberSources]
         : this.staticEmberSources;
     if (allEmberSources.length > 0) {
-      const embers = sampleEmbers(allEmberSources, nowMs);
+      const embers = sampleEmbers(allEmberSources, nowMs, this.getWindProfile(nowMs));
       for (const e of embers) {
         if (e.x < camX - 16 || e.x > camX + viewW + 16 || e.y < camY - 16 || e.y > camY + viewH + 16) continue;
         this.emberGraphics.rect(e.x - 1, e.y - 1, 3, 3).fill({ color: e.color, alpha: e.alpha * 0.2 });
@@ -1256,8 +1276,9 @@ export class Atmosphere {
 
     // 6. Rain: crisp 1x3 streaks (outdoors only)
     this.rainGraphics.clear();
-    if (this.isRaining()) {
-      this.stepRain(dt, camX, camY, viewW, viewH);
+    if (this.isRaining(nowMs)) {
+      const camWind = this.getWindSnapshot(nowMs, camX + viewW * 0.5);
+      this.stepRain(dt, camX, camY, viewW, viewH, camWind.gust);
 
       for (const p of this.rainParticles) {
         this.rainGraphics.rect(Math.round(p.x), Math.round(p.y), 1, p.length);

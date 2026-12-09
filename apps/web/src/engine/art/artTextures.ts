@@ -54,9 +54,16 @@ export const art = {
     textureOf(`spill:${ground}:${mask}:${v}`, () => tiles.spill(mask, ground, v)),
   sand: (v: number) => textureOf(`sand:${v}`, () => tiles.sand(v)),
   sandField: (cell: number) => textureOf(`sandField:${cell}`, () => tiles.sandField(cell)),
-  bush: (v: number, f: number, size: BushSize = 'small') =>
-    textureOf(`${size === 'small' ? 'bush' : `bush_${size}`}:${v}:${f}`, () => bush(v, f, size)),
-  tallGrass: (v: number, f: number) => textureOf(`tall_grass:${v}:${f}`, () => tallGrass(v, f)),
+  bush: (v: number, f: number, size: BushSize = 'small', gust: 0 | 1 | 2 = 0) =>
+    textureOf(
+      gust ? `${size === 'small' ? 'bush' : `bush_${size}`}:g${gust}:${v}:${f}` : `${size === 'small' ? 'bush' : `bush_${size}`}:${v}:${f}`,
+      () => bush(v, f, size, gust)
+    ),
+  tallGrass: (v: number, f: number, gust: 0 | 1 | 2 = 0) =>
+    textureOf(
+      gust ? `tall_grass:g${gust}:${v}:${f}` : `tall_grass:${v}:${f}`,
+      () => tallGrass(v, f, gust)
+    ),
   woodWall: (kind: WoodWallKind, look: WallLook = 'front') =>
     textureOf(`${kind}:${look}`, () => woodWall(kind, look)),
   boulder: (size: BoulderSize, v: number) => textureOf(`boulder_${size}:${v}`, () => boulder(size, v)),
@@ -87,11 +94,14 @@ export const art = {
       mossy ? (lit ? 'lantern_post:mossy' : 'lantern_post:mossy:day') : lit ? 'lantern_post' : 'lantern_post:day',
       () => props.lanternPost(lit, mossy)
     ),
-  flower: (kind: number, f: number) => textureOf(`flower:${kind}:${f}`, () => props.flower(kind, f)),
-  tuft: (v: number, f: number) => textureOf(`tuft:${v}:${f}`, () => props.tuft(v, f)),
+  flower: (kind: number, f: number, gust: 0 | 1 | 2 = 0) =>
+    textureOf(gust ? `flower:g${gust}:${kind}:${f}` : `flower:${kind}:${f}`, () => props.flower(kind, f, gust)),
+  tuft: (v: number, f: number, gust: 0 | 1 | 2 = 0) =>
+    textureOf(gust ? `tuft:g${gust}:${v}:${f}` : `tuft:${v}:${f}`, () => props.tuft(v, f, gust)),
   woodlandFloor: (v: number) => textureOf(`woodlandFloor:${v}`, () => groundDecor.woodlandFloor(v)),
   pathAccent: (v: number) => textureOf(`pathAccent:${v}`, () => groundDecor.pathAccent(v)),
-  meadowSprig: (v: number, f: number) => textureOf(`meadowSprig:${v}:${f}`, () => groundDecor.meadowSprig(v, f)),
+  meadowSprig: (v: number, f: number, gust: 0 | 1 | 2 = 0) =>
+    textureOf(gust ? `meadowSprig:g${gust}:${v}:${f}` : `meadowSprig:${v}:${f}`, () => groundDecor.meadowSprig(v, f, gust)),
 };
 
 /** An icon's frames as textures, with the order and pace to show them in. */

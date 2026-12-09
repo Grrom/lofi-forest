@@ -819,4 +819,89 @@ describe('AudioEngine', () => {
       expect(buf).not.toBe(wallaCatalogBuffer);
     });
   });
+
+  it('synthesizes wind ambience fallback, swells during occasional gusts, and muffles indoors', async () => {
+    const { evaluateWind, GUST_WINDOW_MS } = await import('../engine/wind');
+    vi.spyOn(mockLoader, 'loadAudioBuffer').mockResolvedValue(null);
+    expect(engine.channels.wind).toBeDefined();
+    expect(engine.channels.wind.gain.value).toBe(0.5);
+
+    await engine.startAmbience();
+    expect(engine.isWindNoiseSource()).toBe(true);
+    expect(engine.getWindSource()?.loop).toBe(true);
+
+    // Locate a calm timestamp and a gust crest timestamp on wall-clock time
+    let calmMs = 0;
+    let gustMs = 0;
+    for (let t = 0; t < GUST_WINDOW_MS * 8; t += 250) {
+      const g = evaluateWind(t, 0).gust;
+      if (g === 0 && calmMs === 0) calmMs = t;
+      if (g > 0.5 && gustMs === 0) gustMs = t;
+    }
+    expect(gustMs).toBeGreaterThan(0);
+
+    // Calm between gusts -> windGain ramps to 0
+    mockCtx.currentTime = 30.0;
+    engine.updateWindAudio(calmMs);
+    expect(engine.windGain.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 30.28);
+
+    // Gentle gust outdoors -> soft warm breeze swell
+    mockCtx.currentTime = 35.0;
+    engine.updateWindAudio(gustMs);
+    const outdoorGain = vi.mocked(engine.windGain.gain.linearRampToValueAtTime).mock.calls.at(-1)![0];
+    const outdoorCutoff = vi.mocked(engine.windFilter.frequency.linearRampToValueAtTime).mock.calls.at(-1)![0];
+    expect(outdoorGain).toBeGreaterThan(0.25);
+    expect(outdoorGain).toBeLessThanOrEqual(0.55);
+    expect(outdoorCutoff).toBeGreaterThan(2000);
+
+    // Same gust while inside cabin -> muffled gain (< outdoorGain, <= 0.22) & low-pass cutoff (<= 750 Hz)
+    mockCtx.currentTime = 40.0;
+    gameEvents.emit('mapChanged', { mapId: 'cabin' });
+    engine.updateWindAudio(gustMs);
+    const indoorGain = vi.mocked(engine.windGain.gain.linearRampToValueAtTime).mock.calls.at(-1)![0];
+    const indoorCutoff = vi.mocked(engine.windFilter.frequency.linearRampToValueAtTime).mock.calls.at(-1)![0];
+    expect(indoorGain).toBeGreaterThan(0.08);
+    expect(indoorGain).toBeLessThan(outdoorGain);
+    expect(indoorGain).toBeLessThanOrEqual(0.22);
+    expect(indoorCutoff).toBeLessThanOrEqual(750);
+  });
+
+  it('keeps tree canopy rustle emitters silent when calm and only swells them during wind gusts', async () => {
+    const { evaluateWind, GUST_WINDOW_MS } = await import('../engine/wind');
+    await engine.emitters.register('trees_0_0', {
+      x: 100,
+      y: 100,
+      channel: 'ambience',
+      kind: 'rustle',
+      radius: 256,
+      volume: 0.25,
+    });
+    const handle = engine.emitters.get('trees_0_0')!;
+    expect(handle.gainNode).toBeDefined();
+
+    let calmMs = 0;
+    let gustMs = 0;
+    for (let t = 0; t < GUST_WINDOW_MS * 8; t += 250) {
+      const g = evaluateWind(t, 100).gust;
+      if (g === 0 && calmMs === 0) calmMs = t;
+      if (g > 0.48 && gustMs === 0) gustMs = t;
+    }
+    expect(gustMs).toBeGreaterThan(0);
+
+    // Standing right under the tree while calm -> canopy rustle is completely silent (0)
+    mockCtx.currentTime = 10.0;
+    engine.emitters.updateListener(100, 100, calmMs);
+    expect(handle.gainNode!.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 10.08);
+
+    // Standing still as a gust sweeps through -> canopy rustle swells in
+    mockCtx.currentTime = 15.0;
+    engine.updateWindAudio(gustMs);
+    const gustRustleGain = vi.mocked(handle.gainNode!.gain.linearRampToValueAtTime).mock.calls.at(-1)![0];
+    expect(gustRustleGain).toBeGreaterThan(0.15);
+
+    // Once the gust passes -> canopy rustle returns to 0
+    mockCtx.currentTime = 22.0;
+    engine.updateWindAudio(calmMs);
+    expect(handle.gainNode!.gain.linearRampToValueAtTime).toHaveBeenLastCalledWith(0, 22.28);
+  });
 });

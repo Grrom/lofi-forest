@@ -167,17 +167,19 @@ export function pathAccent(variant: number): Pix {
  * Delicate 32x32 swaying meadow flora (clover sprigs, tiny dandelion puffs, wildflower buds)
  * animating on wall-clock time alongside standard grass tufts.
  */
-export function meadowSprig(variant: number, frame: number): Pix {
+export function meadowSprig(variant: number, frame: number, gust: 0 | 1 | 2 = 0): Pix {
   const p = new Pix(TILE, TILE);
   const v = ((variant % MEADOW_SPRIG_VARIANTS) + MEADOW_SPRIG_VARIANTS) % MEADOW_SPRIG_VARIANTS;
   const f = ((frame % SWAY_FRAMES_SMALL) + SWAY_FRAMES_SMALL) % SWAY_FRAMES_SMALL;
-  const sway = Math.round(Math.sin((Math.PI * 2 * f) / SWAY_FRAMES_SMALL));
+  const gustBias = gust === 2 ? 2 : gust === 1 ? 1 : 0;
+  const amp = 1;
+  const sway = gustBias + Math.round(Math.sin((Math.PI * 2 * f) / SWAY_FRAMES_SMALL) * amp);
 
   if (v === 0) {
     // Pair of delicate white dandelion seed-puffs
     const stalks = [
       { bx: 11, top: 15, s: sway },
-      { bx: 21, top: 18, s: Math.round(Math.sin((Math.PI * 2 * f) / SWAY_FRAMES_SMALL + 1.4)) },
+      { bx: 21, top: 18, s: gustBias + Math.round(Math.sin((Math.PI * 2 * f) / SWAY_FRAMES_SMALL + 1.4) * amp) },
     ];
     for (const st of stalks) {
       p.hline(st.bx - 2, 25, 5, GR.shadow).set(st.bx - 2, 24, GR.highlight).set(st.bx + 2, 24, GR.mid);
@@ -198,7 +200,7 @@ export function meadowSprig(variant: number, frame: number): Pix {
     // Bright yellow buttercup / dandelion blossom sprigs
     const stems = [
       { bx: 10, top: 17, s: sway },
-      { bx: 18, top: 14, s: Math.round(Math.sin((Math.PI * 2 * f) / SWAY_FRAMES_SMALL + 1.1)) },
+      { bx: 18, top: 14, s: gustBias + Math.round(Math.sin((Math.PI * 2 * f) / SWAY_FRAMES_SMALL + 1.1) * amp) },
       { bx: 24, top: 20, s: sway },
     ];
     for (const st of stems) {

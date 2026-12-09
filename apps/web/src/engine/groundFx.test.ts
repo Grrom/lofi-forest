@@ -111,6 +111,24 @@ describe('groundFx', () => {
     expect(indoorSample.seeds.length).toBe(0);
   });
 
+  it('carries falling leaves further downwind during occasional wind gusts than with zero gusts', () => {
+    const map = makeMap(24, 24);
+    const anchors = collectMeadowSeedAnchors(map);
+    const canopies = [{ x: 160, y: 140, crownRx: 26, crownRy: 22, seed: 3 }];
+    const view = { x: 0, y: 0, w: 640, h: 360 };
+    const day = evaluateDayNight('day');
+
+    let maxDownwindDelta = 0;
+    for (let t = 0; t < 240000; t += 400) {
+      const still = sampleGroundDrift(canopies, anchors, day, false, false, view, t, false, { ambientBase: 0, gustScale: 0 });
+      const gusty = sampleGroundDrift(canopies, anchors, day, false, false, view, t, false, { ambientBase: 0.04, gustScale: 1.0 });
+      if (still.leaves[0]?.settled && gusty.leaves[0]?.settled) {
+        maxDownwindDelta = Math.max(maxDownwindDelta, gusty.leaves[0].x - still.leaves[0].x);
+      }
+    }
+    expect(maxDownwindDelta).toBeGreaterThan(10);
+  });
+
   it('emits landing dust bursts on every hop during continuous back-to-back jumps', () => {
     const map = makeMap();
     const sys = new GroundFootstepSystem();

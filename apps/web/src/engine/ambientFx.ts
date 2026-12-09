@@ -3,6 +3,7 @@
 
 import { ART_PALETTE } from '@lofi/shared';
 import type { DayNightState, SunState } from './dayNight';
+import { DEFAULT_WIND_PROFILE, evaluateWind, type WindProfile } from './wind';
 
 export interface ViewRect {
   x: number;
@@ -39,7 +40,8 @@ const EMBERS_PER_FIRE = 10;
 
 export function sampleEmbers(
   sources: readonly EmberSource[],
-  nowMs: number
+  nowMs: number,
+  windProfile: WindProfile = DEFAULT_WIND_PROFILE
 ): EmberSample[] {
   if (sources.length === 0) return [];
   const out: EmberSample[] = [];
@@ -48,6 +50,7 @@ export function sampleEmbers(
     const src = sources[sIdx]!;
     const strength = Math.max(0, Math.min(2, src.intensity ?? 1));
     if (strength <= 0.05) continue;
+    const w = evaluateWind(nowMs, src.x, windProfile, false);
 
     for (let i = 0; i < EMBERS_PER_FIRE; i++) {
       const seedA = hash(sIdx, i, 201);
@@ -59,7 +62,8 @@ export function sampleEmbers(
       const u = age / lifeMs; // 0 at base -> 1 at top
 
       const rise = 28 + seedC * 24;
-      const driftX = (8 + seedA * 10) * u + Math.sin(u * Math.PI * 3 + seedB * 6.28) * 3.5;
+      const windBase = 8 + seedA * 10 + w.gust * (8 + seedA * 6);
+      const driftX = windBase * u + Math.sin(u * Math.PI * 3 + seedB * 6.28) * (3.5 + w.gust * 0.8);
       const startJitterX = (seedB - 0.5) * 12;
 
       const x = Math.round(src.x + startJitterX + driftX);
@@ -544,7 +548,8 @@ export function sampleChimneySmoke(
   dayNight: DayNightState,
   isRaining: boolean,
   isInterior: boolean,
-  nowMs: number
+  nowMs: number,
+  windProfile: WindProfile = DEFAULT_WIND_PROFILE
 ): SmokePuffSample[] {
   if (isInterior || chimneys.length === 0) return [];
   const cozyBoost = Math.min(
@@ -559,6 +564,7 @@ export function sampleChimneySmoke(
   const out: SmokePuffSample[] = [];
   for (let cIdx = 0; cIdx < chimneys.length; cIdx++) {
     const c = chimneys[cIdx]!;
+    const w = evaluateWind(nowMs, c.x, windProfile, false);
     for (let i = 0; i < SMOKE_PUFFS_PER_CHIMNEY; i++) {
       const sA = hash(c.seed, i, 877);
       const sB = hash(c.seed, i, 881);
@@ -567,9 +573,10 @@ export function sampleChimneySmoke(
       const age = (((nowMs + offsetMs) % lifeMs) + lifeMs) % lifeMs;
       const u = age / lifeMs; // 0 at flue -> 1 aloft
 
-      const rise = 46 + sA * 24;
-      const windX = (isRaining ? 28 : 18) * Math.pow(u, 1.15);
-      const curl = Math.sin(u * Math.PI * 2.4 + sB * 6.28) * (3 + u * 5);
+      const rise = 46 - w.gust * 5 + sA * 24;
+      const windCarry = (isRaining ? 28 : 18) + w.gust * 18;
+      const windX = windCarry * Math.pow(u, 1.12);
+      const curl = Math.sin(u * Math.PI * 2.4 + sB * 6.28) * (3 + u * 5 + w.gust * 1.0);
 
       const x = Math.round(c.x + (sB - 0.5) * 4 + windX + curl);
       const y = Math.round(c.y - 2 - u * rise);

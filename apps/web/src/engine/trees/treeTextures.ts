@@ -43,15 +43,40 @@ export function getTreeTextures(variant: TreeVariant, shape: number): TreeTextur
     return own ? { ...paint(), w: own.w, h: own.h, rgba: own.data } : paint();
   };
   const trunk = drawn(`tree:${key}:trunk`, () => renderTrunk(variant, shape));
-  const canopy: Texture[][] = [];
-  for (let wind = 0; wind < WIND_LEVELS; wind++) {
+  const buildWindRow = (wind: WindLevel): Texture[] => {
     const frames: Texture[] = [];
-    for (let f = 0; f < SWAY_FRAMES; f++) frames.push(
-      toTexture(
-        drawn(`tree:${key}:canopy:${wind}:${f}`, () => renderCanopy(variant, shape, f, wind as WindLevel))
-      )
-    );
-    canopy.push(frames);
+    for (let f = 0; f < SWAY_FRAMES; f++) {
+      // Calm wind=0 uses catalog pictureOverride if authored; gust rows 1 & 2 render downwind-bent canopies
+      const overrideKey = wind === 0 ? `tree:${key}:canopy:0:${f}` : `tree:${key}:canopy:gust${wind}:${f}`;
+      frames.push(
+        toTexture(
+          drawn(overrideKey, () => renderCanopy(variant, shape, f, wind))
+        )
+      );
+    }
+    return frames;
+  };
+  const canopy: Texture[][] = new Array(WIND_LEVELS);
+  for (let wind = 0; wind < WIND_LEVELS; wind++) {
+    if (wind === 0) {
+      canopy[0] = buildWindRow(0);
+    } else {
+      const wLevel = wind as WindLevel;
+      Object.defineProperty(canopy, wLevel, {
+        configurable: true,
+        enumerable: true,
+        get() {
+          const frames = buildWindRow(wLevel);
+          Object.defineProperty(canopy, wLevel, {
+            value: frames,
+            writable: false,
+            configurable: true,
+            enumerable: true,
+          });
+          return frames;
+        },
+      });
+    }
   }
   set = {
     trunk: toTexture(trunk),
@@ -71,7 +96,12 @@ export function forgetTreeTextures(): void {
 export function clearTreeTextures(): void {
   for (const set of cache.values()) {
     set.trunk.destroy(true);
-    for (const frames of set.canopy) for (const t of frames) t.destroy(true);
+    for (let w = 0; w < set.canopy.length; w++) {
+      const desc = Object.getOwnPropertyDescriptor(set.canopy, w);
+      if (desc && Array.isArray(desc.value)) {
+        for (const t of desc.value) t.destroy(true);
+      }
+    }
   }
   cache.clear();
 }

@@ -24,6 +24,7 @@ const DOCUMENTED_DEFAULTS = {
     master: 0.8,
     music: 0.6,
     rain: 0.5,
+    wind: 0.5,
     campfire: 0.5,
     ambience: 0.5,
     chatter: 0.5,
@@ -36,6 +37,7 @@ const DOCUMENTED_DEFAULTS = {
   zoom: 'auto' as const,
   showNames: true,
   timeOfDay: 'auto' as const,
+  weather: 'auto' as const,
 };
 
 describe('StorageManager', () => {
@@ -63,6 +65,7 @@ describe('StorageManager', () => {
         master: 0.8,
         music: 0.6,
         rain: 0.5,
+        wind: 0.5,
         campfire: 0.5,
         ambience: 0.5,
         chatter: 0.5,
@@ -75,6 +78,7 @@ describe('StorageManager', () => {
       zoom: 'auto',
       showNames: true,
       timeOfDay: 'auto',
+      weather: 'auto',
     });
     expect(warnSpy).not.toHaveBeenCalled();
   });
@@ -380,6 +384,7 @@ describe('StorageManager', () => {
         master: 0.7,
         music: 0.4,
         rain: 0.3,
+        wind: 0.5,
         campfire: 0.2,
         ambience: 0.1,
         chatter: 0.5,
@@ -412,6 +417,26 @@ describe('StorageManager', () => {
       update({ volumes: { chatter: 0.35 } });
       update({ volumes: { chatter: 'invalid' as unknown as number } });
       expect(get().volumes.chatter).toBe(0.35);
+    });
+
+    it('persists and validates wind volume and weather setting', () => {
+      expect(get().volumes.wind).toBe(0.5);
+      expect(get().weather).toBe('auto');
+
+      update({ volumes: { wind: 0.72 }, weather: 'rain' });
+      expect(get().volumes.wind).toBe(0.72);
+      expect(get().weather).toBe('rain');
+
+      // Wind is a base layer, not a weather setting; invalid values keep current/default
+      update({ weather: 'wind' as any });
+      expect(get().weather).toBe('rain');
+
+      resetStorageManager();
+      const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { wind: 2.5 }, weather: 'wind' }));
+      expect(get().volumes.wind).toBe(1);
+      expect(get().weather).toBe('auto');
+      expect(warnSpy).toHaveBeenCalledTimes(1);
     });
   });
 });

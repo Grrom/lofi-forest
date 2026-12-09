@@ -6,6 +6,7 @@
 
 import { ART_PALETTE, PLAYER_JUMP_MS, TILE_SIZE, type PlayerAction } from '@lofi/shared';
 import type { CanopyAnchor } from './ambientFx';
+import { DEFAULT_WIND_PROFILE, evaluateWind, type WindProfile } from './wind';
 import type { DayNightState } from './dayNight';
 import { GID } from './starterMapData';
 
@@ -561,14 +562,15 @@ export function sampleGroundDrift(
   isInterior: boolean,
   view: GroundViewRect,
   nowMs: number,
-  reducedMotion = false
+  reducedMotion = false,
+  windProfile: WindProfile = DEFAULT_WIND_PROFILE
 ): { leaves: FallingLeafSample[]; seeds: DandelionSeedSample[] } {
   if (isInterior || reducedMotion) {
     return { leaves: [], seeds: [] };
   }
 
   const leaves: FallingLeafSample[] = [];
-  const margin = 56;
+  const margin = 96;
   const minX = view.x - margin;
   const maxX = view.x + view.w + margin;
   const minY = view.y - margin;
@@ -580,22 +582,35 @@ export function sampleGroundDrift(
     const c = canopies[i]!;
     if (c.x < minX || c.x > maxX || c.y < minY || c.y > maxY) continue;
 
-    // 1 subtle leaf stream per ~2nd tree so the forest feels serene rather than cluttered
-    if (hash(Math.round(c.x), Math.round(c.y), 907) > 0.52) continue;
+    const w = evaluateWind(nowMs, c.x, windProfile, false);
+    // 1 subtle leaf stream per ~2nd tree when calm; passing gusts shake loose leaves from additional trees
+    const treeRoll = hash(Math.round(c.x), Math.round(c.y), 907);
+    const gustExtraTree = treeRoll > 0.52 && treeRoll <= 0.88;
+    if (treeRoll > 0.88) continue;
+    if (gustExtraTree && !w.isGusting) continue;
 
-    const cycleMs = 9500 + Math.round(hash(i, 3, 911) * 5500);
+    const cycleMs = gustExtraTree
+      ? 5200 + Math.round(hash(i, 3, 911) * 2600)
+      : 9500 + Math.round(hash(i, 3, 911) * 5500);
     const phaseMs = Math.round(hash(i, 7, 919) * cycleMs);
     const shifted = nowMs + phaseMs;
     const cycleIndex = Math.floor(shifted / cycleMs);
-    const u = ((shifted % cycleMs) + cycleMs) % cycleMs / cycleMs;
+    const u = (((shifted % cycleMs) + cycleMs) % cycleMs) / cycleMs;
 
-    // Active during 0..0.72 of each cycle (0.28 rest gap between drops)
     if (u > 0.72) continue;
     const p = u / 0.72; // 0..1
 
+    // Sample peak gust across this leaf's airborne window (0..0.40 of cycle) so it lands smoothly where the breeze carried it
+    const dropStartMs = cycleIndex * cycleMs - phaseMs;
+    const fallGust = Math.max(
+      evaluateWind(dropStartMs + cycleMs * 0.08, c.x, windProfile, false).gust,
+      evaluateWind(dropStartMs + cycleMs * 0.22, c.x, windProfile, false).gust,
+      evaluateWind(dropStartMs + cycleMs * 0.38, c.x, windProfile, false).gust
+    );
+
     const startX = c.x + (hash(i, cycleIndex, 929) - 0.5) * 26;
     const startY = c.y - 26 - hash(i, cycleIndex, 937) * 14;
-    const landX = startX + (hash(i, cycleIndex, 941) - 0.32) * 24;
+    const landX = startX + (hash(i, cycleIndex, 941) - 0.32) * 24 + fallGust * (26 + hash(i, cycleIndex, 939) * 16);
     const landY = c.y + 8 + hash(i, cycleIndex, 947) * 16;
 
     const palIdx = Math.floor(hash(i, cycleIndex, 953) * LEAF_PALETTE.length);
@@ -650,13 +665,14 @@ export function sampleGroundDrift(
       const a = meadowAnchors[i]!;
       if (a.x < minX - 24 || a.x > maxX + 24 || a.y < minY - 24 || a.y > maxY + 24) continue;
 
+      const w = evaluateWind(nowMs, a.x, windProfile, false);
       const cycleMs = 11000 + Math.round(hash(a.seed, 11, 983) * 6000);
       const phaseMs = Math.round(hash(a.seed, 13, 991) * cycleMs);
       const shifted = nowMs + phaseMs;
       const cycleIndex = Math.floor(shifted / cycleMs);
       const t = (((shifted % cycleMs) + cycleMs) % cycleMs) / cycleMs;
 
-      const driftX = (t - 0.5) * 44;
+      const driftX = (t - 0.5) * 44 + w.gust * t * 30;
       const liftY = -8 - t * 18 + Math.sin(t * Math.PI * 3.5 + hash(a.seed, cycleIndex, 997) * 6.28) * 4.5;
       const x = a.x + driftX;
       const y = a.y + liftY;

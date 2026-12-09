@@ -7,6 +7,7 @@
 // Pure module: no Pixi imports, nothing random at draw time (every number comes from the tree's variant and shape).
 
 import { PAL } from '../art/palette';
+import { DEFAULT_WIND_PROFILE, evaluateWind, type WindProfile } from '../wind';
 
 export type TreeVariant = 'oak' | 'pine' | 'willow' | 'birch' | 'cedar';
 export const TREE_VARIANTS: readonly TreeVariant[] = ['oak', 'pine', 'willow', 'birch', 'cedar'];
@@ -16,10 +17,12 @@ export const SHAPES_PER_VARIANT = 2;
 /** Frames in one sway cycle, and how long each is held (wall-clock). */
 export const SWAY_FRAMES = 8;
 export const SWAY_FRAME_MS = 380;
-/** 0 = calm, 1 = a gust passing through. */
-export type WindLevel = 0 | 1;
-export const WIND_LEVELS = 2;
-const AMPLITUDE: Record<WindLevel, number> = { 0: 1, 1: 2.4 };
+export const WINDY_SWAY_FRAME_MS = 210;
+/** 0 = calm, 1 = light breeze, 2 = strong wind gust leaning downwind. */
+export type WindLevel = 0 | 1 | 2;
+export const WIND_LEVELS = 3;
+const AMPLITUDE: Record<WindLevel, number> = { 0: 1, 1: 1.6, 2: 2.2 };
+const DOWNWIND_LEAN: Record<WindLevel, number> = { 0: 0, 1: 1.4, 2: 2.6 };
 /** The roots meet the ground this many px above the bottom of the trunk sprite. */
 export const ROOT_MARGIN = 13;
 /** Trees are designed in smaller units and drawn this much larger, still one art pixel per pixel. */
@@ -207,13 +210,15 @@ export function treeLook(tileX: number, tileY: number): TreeLook {
  * Calm or gust at a moment, for a tree at tileX. Gusts roll through the forest west to east, so neighbouring trees pick
  * them up a beat apart. Wall-clock in, no state.
  */
-export function windAt(nowMs: number, tileX: number): WindLevel {
-  const t = nowMs - tileX * 140;
-  const g = (Math.sin(t / 6500) + Math.sin(t / 2300 + 1.7) * 0.6) / 1.6;
-  return g > 0.55 ? 1 : 0;
+export function windAt(
+  nowMs: number,
+  tileX: number,
+  profile: WindProfile = DEFAULT_WIND_PROFILE
+): WindLevel {
+  return evaluateWind(nowMs, tileX * 32, profile, false).level;
 }
 
-/** The sway frame to show: steps on wall-clock time, offset by the tree's phase. */
+/** The sway frame to show: steps continuously on wall-clock time, offset by the tree's phase. */
 export function swayFrameAt(nowMs: number, phase: number): number {
   const step = Math.floor(nowMs / SWAY_FRAME_MS) + phase;
   return ((step % SWAY_FRAMES) + SWAY_FRAMES) % SWAY_FRAMES;
@@ -671,12 +676,15 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
   const { cw: w, ch: h } = SIZE[variant], N = w * h;
   const Z = new Float32Array(N).fill(-1e9), ID = new Int16Array(N).fill(-1);
   const V = new Float32Array(N), SH = new Float32Array(N);
-  const amp = AMPLITUDE[wind], ang = (Math.PI * 2 * frame) / SWAY_FRAMES;
+  const amp = AMPLITUDE[wind], lean = DOWNWIND_LEAN[wind], ang = (Math.PI * 2 * frame) / SWAY_FRAMES;
   const moved = (up: number, phase: number) => {
-    const wt = 0.3 + 0.7 * Math.max(0, Math.min(1, up));
+    const clampedUp = Math.max(0, Math.min(1, up));
+    const wt = 0.25 + 0.75 * clampedUp;
+    // Concentrate downwind lean on upper crowns & hanging strands so lower wide boughs never crowd the canvas rim
+    const leanWt = Math.pow(clampedUp, 0.8);
     return {
-      dx: Math.round(amp * wt * Math.sin(ang - up * 0.8 + phase)),
-      dy: Math.round(amp * 0.35 * wt * Math.sin(2 * ang + phase)),
+      dx: Math.round(lean * leanWt + amp * wt * Math.sin(ang - clampedUp * 0.85 + phase)),
+      dy: Math.round(amp * 0.38 * wt * Math.sin(2 * ang + phase) + lean * leanWt * 0.18),
     };
   };
 
@@ -807,7 +815,7 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
     const { dx, dy } = moveOf(group);
     let prevX = -1;
     for (let s = 0; s < len; s++) {
-      const bend = s > len * 0.45 ? Math.round(Math.sin(ang) * (amp / 2) * ((s - len * 0.45) / (len * 0.55))) : 0;
+      const bend = s > len * 0.45 ? Math.round((lean * 0.65 + Math.sin(ang) * (amp / 2)) * ((s - len * 0.45) / (len * 0.55))) : 0;
       const x = mx + dx + bend, y = my + dy + s;
       if (x < 2 || x > w - 3 || y < 2 || y > h - 3) continue;
       // When the thread shifts horizontally by 1px, place a soft bridge pixel so the thread never kinks diagonally

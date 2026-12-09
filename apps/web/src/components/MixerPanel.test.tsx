@@ -39,14 +39,23 @@ describe('MixerPanel', () => {
     engine.destroy();
   });
 
-  it('renders all six mixer channel sliders with default values', () => {
-    render(<MixerPanel />);
+  it('renders all seven mixer channel sliders with default values and persists Wind changes', () => {
+    const engine = new AudioEngine(createMockAudioContext(0));
+    const setVolumeSpy = vi.spyOn(engine, 'setVolume');
+    render(<MixerPanel engine={engine} />);
 
     expect((screen.getByLabelText('Master Volume') as HTMLInputElement).value).toBe('0.8');
     expect((screen.getByLabelText('Music Volume') as HTMLInputElement).value).toBe('0.6');
     expect((screen.getByLabelText('Rain Volume') as HTMLInputElement).value).toBe('0.5');
+    const windSlider = screen.getByLabelText('Wind Volume') as HTMLInputElement;
+    expect(windSlider.value).toBe('0.5');
     expect((screen.getByLabelText('Campfire Volume') as HTMLInputElement).value).toBe('0.5');
     expect((screen.getByLabelText('Ambience Volume') as HTMLInputElement).value).toBe('0.5');
     expect((screen.getByLabelText('Chatter / Crowd Volume') as HTMLInputElement).value).toBe('0.5');
+
+    fireEvent.change(windSlider, { target: { value: '0.65' } });
+    expect(StorageManager.get().volumes.wind).toBe(0.65);
+    expect(setVolumeSpy).toHaveBeenCalledWith('wind', 0.65);
+    engine.destroy();
   });
 });

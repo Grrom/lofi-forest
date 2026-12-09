@@ -1,5 +1,7 @@
 import type { BiomeDef, BiomeId, BiomeRoomTone, FootstepSurface } from '@lofi/shared';
 import { StorageManager, type VolumePrefs } from '../systems/StorageManager';
+import { evaluateWeather, windProfileForWeather, type WeatherSetting } from '../engine/weather';
+import { evaluateWind } from '../engine/wind';
 import { gameEvents } from '../engine/events';
 import { assetLoader, type AssetLoader } from '../engine/assets/AssetLoader';
 import { zoneMix } from './zoneMix';
@@ -21,6 +23,7 @@ import {
   createFootstepBuffer,
   createRustleBuffer,
   createWallaBuffer,
+  createWindBuffer,
   synthesizeWindChime,
   synthesizeTeleportArpeggio,
   type SynthHandle,
@@ -29,8 +32,12 @@ import {
 export const DEFAULT_CRACKLE_LOWPASS_HZ = 3800;
 export const DEFAULT_CHATTER_LIVELINESS = 0.65;
 export const BIOME_RAMP_SEC = 1.5;
+export const WIND_MUFFLED_LOWPASS_HZ = 750;
+export const WIND_INDOOR_GAIN = 0.35;
+export const WIND_UPDATE_INTERVAL_MS = 250;
+export const WIND_RAMP_SEC = 0.28;
 
-export type MixerChannel = 'master' | 'music' | 'rain' | 'campfire' | 'ambience' | 'chatter';
+export type MixerChannel = 'master' | 'music' | 'rain' | 'wind' | 'campfire' | 'ambience' | 'chatter';
 export type BiomeAmbienceChannel = 'forest' | 'rain' | 'pub';
 export type { EmitterChannel, EmitterSpec, MapEmittersSource } from './emitters';
 
@@ -44,6 +51,7 @@ export interface EmitterHandle {
 }
 
 interface RegisteredEmitter extends EmitterHandle {
+  effectiveKind: string | undefined;
   falloff: number;
   volume: number;
   maxPan: number;
@@ -90,10 +98,26 @@ export class EmitterManager {
   private lastListener: { x: number; y: number } | null = null;
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private rampSec: number;
+  private sampleGustAt: (worldX: number, nowMs: number) => number = (worldX, nowMs) =>
+    evaluateWind(nowMs, worldX).gust;
 
-  constructor(loader: AssetLoader, rampSec = 0.08) {
+  constructor(
+    loader: AssetLoader,
+    rampSec = 0.08,
+    sampleGustAt?: (worldX: number, nowMs: number) => number
+  ) {
     this.loader = loader;
     this.rampSec = rampSec;
+    if (sampleGustAt) {
+      this.sampleGustAt = sampleGustAt;
+    }
+  }
+
+  private emitterWindFactor(entry: RegisteredEmitter, nowMs: number): number {
+    if (entry.effectiveKind !== 'rustle') return 1;
+    const gust = this.sampleGustAt(entry.spec.x, nowMs);
+    if (gust <= 0.02) return 0;
+    return Math.min(1, gust / 0.5);
   }
 
   public setContext(
@@ -130,6 +154,7 @@ export class EmitterManager {
     const entry: RegisteredEmitter = {
       id,
       spec: { ...spec },
+      effectiveKind: spec.kind,
       filterNode: null,
       gainNode: null,
       pannerNode: null,
@@ -158,6 +183,7 @@ export class EmitterManager {
       ? this.loader.getCatalog()?.assets?.find((a) => a.id === entry.spec.assetId)
       : undefined;
     const effectiveKind = entry.spec.kind ?? catalogAsset?.emitter?.kind;
+    entry.effectiveKind = effectiveKind;
 
     const lowpassCutoff =
       entry.spec.lowpassCutoff === null
@@ -188,7 +214,10 @@ export class EmitterManager {
       const dx = entry.spec.x - this.lastListener.x;
       const dy = entry.spec.y - this.lastListener.y;
       const dist = Math.hypot(dx, dy);
-      initGain = emitterGain(dist, entry.spec.radius, entry.falloff) * entry.volume;
+      initGain =
+        emitterGain(dist, entry.spec.radius, entry.falloff) *
+        entry.volume *
+        this.emitterWindFactor(entry, Date.now());
       initPan = emitterPan(dx, entry.spec.radius, entry.maxPan);
     }
 
@@ -299,7 +328,11 @@ export class EmitterManager {
     }
   }
 
-  public updateListener(x: number, y: number): void {
+  public getLastListener(): { x: number; y: number } | null {
+    return this.lastListener;
+  }
+
+  public updateListener(x: number, y: number, nowMs = Date.now()): void {
     this.lastListener = { x, y };
     if (!this.ctx) return;
 
@@ -310,7 +343,10 @@ export class EmitterManager {
       const dx = entry.spec.x - x;
       const dy = entry.spec.y - y;
       const dist = Math.hypot(dx, dy);
-      const targetGain = emitterGain(dist, entry.spec.radius, entry.falloff) * entry.volume;
+      const targetGain =
+        emitterGain(dist, entry.spec.radius, entry.falloff) *
+        entry.volume *
+        this.emitterWindFactor(entry, nowMs);
       const targetPan = emitterPan(dx, entry.spec.radius, entry.maxPan);
 
       if (entry.gainNode) {
@@ -319,6 +355,23 @@ export class EmitterManager {
       if (entry.pannerNode) {
         rampAudioParam(entry.pannerNode.pan, targetPan, now, rampEnd);
       }
+    }
+  }
+
+  /** Refresh wind-gated ('rustle') emitters at wall-clock nowMs even when the listener stands still. */
+  public refreshWindEmitters(nowMs = Date.now()): void {
+    if (!this.ctx || !this.lastListener) return;
+    const { x, y } = this.lastListener;
+    const now = this.ctx.currentTime;
+    const rampEnd = now + WIND_RAMP_SEC;
+    for (const entry of this.entries.values()) {
+      if (entry.effectiveKind !== 'rustle' || !entry.gainNode) continue;
+      const dist = Math.hypot(entry.spec.x - x, entry.spec.y - y);
+      const targetGain =
+        emitterGain(dist, entry.spec.radius, entry.falloff) *
+        entry.volume *
+        this.emitterWindFactor(entry, nowMs);
+      rampAudioParam(entry.gainNode.gain, targetGain, now, rampEnd);
     }
   }
 
@@ -390,11 +443,13 @@ export class AudioEngine {
   private unlockListeners = new Set<() => void>();
   private lastVolumes: VolumePrefs = { ...StorageManager.get().volumes };
 
-  // 6 mixer channels: master, music, rain, campfire, ambience, chatter
+  // 7 mixer channels: master, music, rain, wind, campfire, ambience, chatter
   public channels!: Record<MixerChannel, GainNode>;
   // 3 global biome mix ambient channels: forest, rain, pub (campfire is spatial via EmitterManager)
   public biomeGains!: Record<BiomeAmbienceChannel, GainNode>;
   public rainFilter!: BiquadFilterNode;
+  public windFilter!: BiquadFilterNode;
+  public windGain!: GainNode;
   public roomToneGain!: GainNode;
   public readonly emitters: EmitterManager;
 
@@ -405,8 +460,13 @@ export class AudioEngine {
   private roomToneRequestId = 0;
   private biomeDefs = new Map<string, BiomeDef>();
   private mapEmitterIds = new Set<string>();
+  private windSource: AudioBufferSourceNode | null = null;
   private isRainNoise = false;
+  private isWindNoise = false;
   private currentBiomeId: BiomeId = 'forest';
+  private weatherSetting: WeatherSetting = StorageManager.get().weather;
+  private isInteriorMap = false;
+  private windTimer: ReturnType<typeof setInterval> | null = null;
 
   // BGM Queue
   private bgmQueue: BgmTrack[] = [];
@@ -426,12 +486,17 @@ export class AudioEngine {
   private unsubBiome: (() => void) | null = null;
   private unsubTeleport: (() => void) | null = null;
   private unsubMap: (() => void) | null = null;
+  private unsubMapChanged: (() => void) | null = null;
   private gestureListenersAttached = false;
   private customAssetLoader: AssetLoader;
 
   constructor(providedCtx?: AudioContext, loader: AssetLoader = assetLoader) {
     this.customAssetLoader = loader;
-    this.emitters = new EmitterManager(loader);
+    this.emitters = new EmitterManager(loader, 0.08, (worldX, nowMs) => {
+      if (this.isInteriorMap) return 0;
+      const outdoor = evaluateWeather(this.weatherSetting, this.currentBiomeId, false, nowMs, worldX);
+      return evaluateWind(nowMs, worldX, windProfileForWeather(outdoor.phase), false).gust;
+    });
 
     if (providedCtx) {
       this.initGraph(providedCtx);
@@ -486,16 +551,26 @@ export class AudioEngine {
       this.unsubMap();
       this.unsubMap = null;
     }
+    if (this.unsubMapChanged) {
+      this.unsubMapChanged();
+      this.unsubMapChanged = null;
+    }
+    this.stopWindTimer();
+    this.stopWindSource();
     this.emitters.destroy();
     this.mapEmitterIds.clear();
     this.stopRoomToneSource();
     this.biomeDefs.clear();
     this._unlocked = false;
     this._started = false;
+    this.isRainNoise = false;
+    this.isWindNoise = false;
+    this.isInteriorMap = false;
     this.chimeBuffer = null;
     this.ambientSources.clear();
     this.footstepBuffers.clear();
     this.lastVolumes = { ...StorageManager.get().volumes };
+    this.weatherSetting = StorageManager.get().weather;
     if (mockCtx) {
       this.initGraph(mockCtx);
     }
@@ -517,6 +592,9 @@ export class AudioEngine {
     const rainMixerGain = ctx.createGain();
     rainMixerGain.connect(masterGain);
 
+    const windMixerGain = ctx.createGain();
+    windMixerGain.connect(masterGain);
+
     const campfireMixerGain = ctx.createGain();
     campfireMixerGain.connect(masterGain);
 
@@ -530,6 +608,7 @@ export class AudioEngine {
       master: masterGain,
       music: musicGain,
       rain: rainMixerGain,
+      wind: windMixerGain,
       campfire: campfireMixerGain,
       ambience: ambienceMixerGain,
       chatter: chatterMixerGain,
@@ -540,6 +619,7 @@ export class AudioEngine {
     masterGain.gain.value = initialVols.master;
     musicGain.gain.value = initialVols.music;
     rainMixerGain.gain.value = initialVols.rain;
+    windMixerGain.gain.value = initialVols.wind;
     campfireMixerGain.gain.value = initialVols.campfire;
     ambienceMixerGain.gain.value = initialVols.ambience;
     chatterMixerGain.gain.value = initialVols.chatter;
@@ -561,10 +641,21 @@ export class AudioEngine {
     rainBiomeGain.connect(rainFilter);
     rainFilter.connect(rainMixerGain);
 
+    // Wind low-pass filter (750 Hz indoors / pub, 20000 Hz outdoors)
+    const windFilter = ctx.createBiquadFilter();
+    windFilter.type = 'lowpass';
+    windFilter.frequency.value = 20000;
+
+    const windGain = ctx.createGain();
+    windGain.connect(windFilter);
+    windFilter.connect(windMixerGain);
+
     const roomToneGain = ctx.createGain();
     roomToneGain.connect(chatterMixerGain);
 
     this.rainFilter = rainFilter;
+    this.windFilter = windFilter;
+    this.windGain = windGain;
     this.roomToneGain = roomToneGain;
 
     this.biomeGains = {
@@ -581,10 +672,27 @@ export class AudioEngine {
           this.currentBiomeId,
           this.customAssetLoader.getCatalog()?.biomes
         );
+    const initOutdoor = evaluateWeather(this.weatherSetting, this.currentBiomeId, false);
+    const initMuffled = this.isInteriorMap || initMix.rainFilterCutoff < 20000;
+    const initWind = evaluateWind(Date.now(), 0, initOutdoor.windProfile, false);
     forestGain.gain.value = initMix.forest;
-    rainBiomeGain.gain.value = initMix.rain;
+    rainBiomeGain.gain.value =
+      this.weatherSetting === 'auto'
+        ? initMix.rain
+        : this.weatherSetting === 'rain'
+          ? initMuffled
+            ? 0.35
+            : 1
+          : 0;
     pubGain.gain.value = initMix.pub;
-    rainFilter.frequency.value = initMix.rainFilterCutoff;
+    rainFilter.frequency.value =
+      this.weatherSetting === 'auto'
+        ? initMix.rainFilterCutoff
+        : initMuffled
+          ? 900
+          : 20000;
+    windGain.gain.value = this.targetWindGain(initWind.gust, initMuffled);
+    windFilter.frequency.value = this.targetWindCutoff(initWind.gust, initMuffled);
     roomToneGain.gain.value = initBiomeDef?.roomTone ? 1 : 0;
 
     this.emitters.setContext(ctx, this.channels);
@@ -694,6 +802,9 @@ export class AudioEngine {
   private subscribeEvents(): void {
     this.unsubStorage = StorageManager.subscribe((prefs) => {
       this.applyVolumePrefs(prefs.volumes);
+      if (prefs.weather !== this.weatherSetting) {
+        this.setWeather(prefs.weather);
+      }
     });
 
     this.unsubBiome = gameEvents.on('biomeChanged', ({ biome }) => {
@@ -706,6 +817,10 @@ export class AudioEngine {
 
     this.unsubMap = gameEvents.on('mapLoaded', ({ map }) => {
       void this.syncMapEmitters(map);
+    });
+
+    this.unsubMapChanged = gameEvents.on('mapChanged', ({ mapId }) => {
+      this.setInterior(mapId === 'cabin');
     });
   }
 
@@ -857,7 +972,7 @@ export class AudioEngine {
   }
 
   private applyVolumePrefs(volumes: VolumePrefs): void {
-    const keys: MixerChannel[] = ['master', 'music', 'rain', 'campfire', 'ambience', 'chatter'];
+    const keys: MixerChannel[] = ['master', 'music', 'rain', 'wind', 'campfire', 'ambience', 'chatter'];
     for (const key of keys) {
       if (volumes[key] !== this.lastVolumes[key]) {
         this.setVolume(key, volumes[key]);
@@ -880,9 +995,25 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     const rampEnd = now + BIOME_RAMP_SEC;
 
+    const isMuffled = this.isInteriorMap || mix.rainFilterCutoff < 20000;
+    const rainTarget =
+      this.weatherSetting === 'auto'
+        ? mix.rain
+        : this.weatherSetting === 'rain'
+          ? isMuffled
+            ? 0.35
+            : 1
+          : 0;
+    const rainCutoff =
+      this.weatherSetting === 'auto'
+        ? mix.rainFilterCutoff
+        : isMuffled
+          ? 900
+          : 20000;
+
     const targets: [BiomeAmbienceChannel, number][] = [
       ['forest', mix.forest],
-      ['rain', mix.rain],
+      ['rain', rainTarget],
       ['pub', mix.pub],
     ];
 
@@ -891,8 +1022,10 @@ export class AudioEngine {
     }
 
     if (this.rainFilter) {
-      rampAudioParam(this.rainFilter.frequency, mix.rainFilterCutoff, now, rampEnd);
+      rampAudioParam(this.rainFilter.frequency, rainCutoff, now, rampEnd);
     }
+
+    this.updateWindAudio(Date.now(), isMuffled);
 
     const roomTone = biomeDef?.roomTone;
     if (this.roomToneGain) {
@@ -951,6 +1084,135 @@ export class AudioEngine {
       }
       // campfire, forest, pub with null buffer stay silent
     }
+
+    if (!this.windSource && this.windGain) {
+      let windBuffer: AudioBuffer | null = null;
+      try {
+        windBuffer = await this.customAssetLoader.loadAudioBuffer(ctx, 'wind');
+      } catch {
+        windBuffer = null;
+      }
+      if (!windBuffer) {
+        windBuffer = createWindBuffer(ctx);
+        this.isWindNoise = true;
+      }
+      const source = ctx.createBufferSource();
+      source.buffer = windBuffer;
+      source.loop = true;
+      source.connect(this.windGain);
+      source.start(0);
+      this.windSource = source;
+    }
+
+    this.updateWindAudio(Date.now());
+    this.startWindTimer();
+  }
+
+  private stopWindSource(): void {
+    if (this.windSource) {
+      try {
+        this.windSource.stop();
+        this.windSource.disconnect();
+      } catch {}
+      this.windSource = null;
+    }
+  }
+
+  private startWindTimer(): void {
+    if (this.windTimer !== null) return;
+    this.windTimer = setInterval(() => {
+      this.updateWindAudio(Date.now());
+    }, WIND_UPDATE_INTERVAL_MS);
+  }
+
+  private stopWindTimer(): void {
+    if (this.windTimer !== null) {
+      clearInterval(this.windTimer);
+      this.windTimer = null;
+    }
+  }
+
+  private isCurrentZoneMuffled(): boolean {
+    if (this.isInteriorMap) return true;
+    const biomeDef = this.resolveBiomeDef(this.currentBiomeId);
+    const mix = biomeDef
+      ? biomeDef.ambience
+      : zoneMix(this.currentBiomeId, this.customAssetLoader.getCatalog()?.biomes);
+    return mix.rainFilterCutoff < 20000;
+  }
+
+  private targetWindGain(gust: number, isMuffled: boolean): number {
+    if (gust <= 0.005) return 0;
+    const peak = isMuffled ? 0.22 : 0.55;
+    return Math.max(0, Math.min(peak, gust * peak));
+  }
+
+  private targetWindCutoff(gust: number, isMuffled: boolean): number {
+    if (isMuffled) {
+      return Math.round(460 + gust * (WIND_MUFFLED_LOWPASS_HZ - 460));
+    }
+    return Math.round(950 + gust * 2600);
+  }
+
+  /**
+   * Ramps the wind sound effect to follow the pure wall-clock occasional gust envelope
+   * at the listener's world X position (muffled indoors, expressive whoosh outdoors).
+   */
+  public updateWindAudio(nowMs = Date.now(), isMuffled = this.isCurrentZoneMuffled()): void {
+    if (!this.ctx || !this.windGain) return;
+    const listenerX = this.emitters.getLastListener()?.x ?? 0;
+    const outdoor = evaluateWeather(this.weatherSetting, this.currentBiomeId, false, nowMs, listenerX);
+    const profile = windProfileForWeather(outdoor.phase);
+    const wind = evaluateWind(nowMs, listenerX, profile, false);
+
+    const now = this.ctx.currentTime;
+    const rampEnd = now + WIND_RAMP_SEC;
+    rampAudioParam(this.windGain.gain, this.targetWindGain(wind.gust, isMuffled), now, rampEnd);
+    if (this.windFilter) {
+      rampAudioParam(this.windFilter.frequency, this.targetWindCutoff(wind.gust, isMuffled), now, rampEnd);
+    }
+    this.emitters.refreshWindEmitters(nowMs);
+  }
+
+  public syncWeatherAudio(nowMs = Date.now()): void {
+    if (!this.ctx || !this.biomeGains) return;
+    const biomeDef = this.resolveBiomeDef(this.currentBiomeId);
+    const mix = biomeDef
+      ? biomeDef.ambience
+      : zoneMix(this.currentBiomeId, this.customAssetLoader.getCatalog()?.biomes);
+    const isMuffled = this.isInteriorMap || mix.rainFilterCutoff < 20000;
+    const now = this.ctx.currentTime;
+    const rampEnd = now + BIOME_RAMP_SEC;
+    const rainTarget =
+      this.weatherSetting === 'auto'
+        ? mix.rain
+        : this.weatherSetting === 'rain'
+          ? isMuffled
+            ? 0.35
+            : 1
+          : 0;
+    const rainCutoff =
+      this.weatherSetting === 'auto'
+        ? mix.rainFilterCutoff
+        : isMuffled
+          ? 900
+          : 20000;
+    rampAudioParam(this.biomeGains.rain?.gain, rainTarget, now, rampEnd);
+    if (this.rainFilter) {
+      rampAudioParam(this.rainFilter.frequency, rainCutoff, now, rampEnd);
+    }
+    this.updateWindAudio(nowMs, isMuffled);
+  }
+
+  public setWeather(setting: WeatherSetting, nowMs = Date.now()): void {
+    this.weatherSetting = setting;
+    this.syncWeatherAudio(nowMs);
+  }
+
+  public setInterior(isInterior: boolean, nowMs = Date.now()): void {
+    if (this.isInteriorMap === isInterior) return;
+    this.isInteriorMap = isInterior;
+    this.syncWeatherAudio(nowMs);
   }
 
   public getRainSource(): AudioBufferSourceNode | undefined {
@@ -959,6 +1221,14 @@ export class AudioEngine {
 
   public isRainNoiseSource(): boolean {
     return this.isRainNoise;
+  }
+
+  public getWindSource(): AudioBufferSourceNode | null {
+    return this.windSource;
+  }
+
+  public isWindNoiseSource(): boolean {
+    return this.isWindNoise;
   }
 
   /**
@@ -1269,6 +1539,9 @@ export class AudioEngine {
     if (this.unsubBiome) this.unsubBiome();
     if (this.unsubTeleport) this.unsubTeleport();
     if (this.unsubMap) this.unsubMap();
+    if (this.unsubMapChanged) this.unsubMapChanged();
+    this.stopWindTimer();
+    this.stopWindSource();
     if (this.bgmTimer) clearTimeout(this.bgmTimer);
     this.emitters.destroy();
     this.mapEmitterIds.clear();

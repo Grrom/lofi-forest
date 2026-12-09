@@ -4,6 +4,7 @@ import { behaviorOf } from '@lofi/shared';
 import { Sprite, type Container } from 'pixi.js';
 import type { AssetDef } from '@lofi/shared';
 import { GID } from './starterMapData';
+import { DEFAULT_WIND_PROFILE, evaluateWind, type GustLevel, type WindProfile } from './wind';
 import type { ParsedTiledMap } from './tiled';
 import { art } from './art/artTextures';
 import { hash3 } from './art/pix';
@@ -84,7 +85,10 @@ interface Swayer {
   kind: 'flower' | 'tuft' | 'sprig';
   variant: number;
   phase: number;
+  phaseAcc: number;
   frame: number;
+  gust: GustLevel;
+  tileX: number;
 }
 
 const isGrass = (gid: number) => gid === GID.GRASS_0 || gid === GID.GRASS_1;
@@ -120,8 +124,8 @@ export function patchMask(
 }
 
 /** Fraction of open meadow that gets a tuft of tall grass. */
-const TUFT_DENSITY = 0.048;
-const MEADOW_SPRIG_DENSITY = 0.032;
+const TUFT_DENSITY = 0.062;
+const MEADOW_SPRIG_DENSITY = 0.04;
 const WOODLAND_FLOOR_DENSITY = 0.62;
 const PATH_ACCENT_DENSITY = 0.3;
 
@@ -139,10 +143,11 @@ export class WorldArt {
   private banks: { sprite: Sprite; mask: number; ground: BankGround }[] = [];
   private fires: { sprite: Sprite; phase: number; frame: number }[] = [];
   private swayers: Swayer[] = [];
-  private bushes: { sprite: Sprite; variant: number; phase: number; size: BushSize; tiles: number[]; shakeUntil: number }[] = [];
+  private bushes: { sprite: Sprite; variant: number; phase: number; phaseAcc: number; frame: number; gust: GustLevel; size: BushSize; tiles: number[]; tileX: number; shakeUntil: number }[] = [];
 
-  private grasses: { sprite: Sprite; variant: number; phase: number; tile: number; brushedAt: number }[] = [];
+  private grasses: { sprite: Sprite; variant: number; phase: number; phaseAcc: number; gust: GustLevel; tile: number; brushedAt: number }[] = [];
   private stoodOn: number | null = null;
+  private lastUpdateMs: number | null = null;
 
   constructor(
     private readonly map: ParsedTiledMap,
@@ -183,7 +188,7 @@ export class WorldArt {
     const left = x - (w / this.map.tileWidth - span) / 2;
     const sprite = this.place(texture, left, y + 1 - h / this.map.tileHeight, into, false);
     const tiles = Array.from({ length: span }, (_, i) => y * this.map.width + x + i);
-    this.bushes.push({ sprite, size, variant, phase, tiles, shakeUntil: 0 });
+    this.bushes.push({ sprite, size, variant, phase, phaseAcc: phase, frame: -1, gust: 0, tiles, tileX: x, shakeUntil: 0 });
     return sprite;
   }
 
@@ -202,7 +207,7 @@ export class WorldArt {
         art.tallGrass(variant, 0), x + dx / tileWidth, y + (foot + dy - TALL_GRASS_H) / tileHeight, into, false);
       (sprite as any).footY = y * tileHeight + foot;
       sprite.zIndex = Math.round(y * tileHeight + foot);
-      this.grasses.push({ sprite, variant, phase, tile: y * this.map.width + x, brushedAt: -Infinity });
+      this.grasses.push({ sprite, variant, phase, phaseAcc: phase, gust: 0, tile: y * this.map.width + x, brushedAt: -Infinity });
       return sprite;
     };
     row(17, Math.round(tileWidth / 2));
@@ -401,7 +406,7 @@ export class WorldArt {
         const kind = pick(FLOWER_KINDS, 7);
         const phase = pick(SWAY_FRAMES_SMALL, 8);
         const sprite = this.place(art.flower(kind, 0), x, y, into);
-        this.swayers.push({ sprite, kind: 'flower', variant: kind, phase, frame: 0 });
+        this.swayers.push({ sprite, kind: 'flower', variant: kind, phase, phaseAcc: phase, frame: -1, gust: 0, tileX: x });
         return sprite;
       }
       return null;
@@ -514,7 +519,7 @@ export class WorldArt {
       if (gid === GID.FLOWER) {
         const kind = pick(FLOWER_KINDS, 7), phase = pick(SWAY_FRAMES_SMALL, 8);
         const sprite = this.place(art.flower(kind, 0), x, y, into);
-        this.swayers.push({ sprite, kind: 'flower', variant: kind, phase, frame: 0 });
+        this.swayers.push({ sprite, kind: 'flower', variant: kind, phase, phaseAcc: phase, frame: -1, gust: 0, tileX: x });
         return sprite;
       }
       return null;
@@ -650,12 +655,12 @@ export class WorldArt {
           const variant = Math.floor(hash3(x, y, 556) * TUFT_VARIANTS);
           const phase = Math.floor(hash3(x, y, 557) * SWAY_FRAMES_SMALL);
           const sprite = this.place(art.tuft(variant, 0), x, y, into);
-          this.swayers.push({ sprite, kind: 'tuft', variant, phase, frame: 0 });
+          this.swayers.push({ sprite, kind: 'tuft', variant, phase, phaseAcc: phase, frame: -1, gust: 0, tileX: x });
         } else if (r < TUFT_DENSITY + MEADOW_SPRIG_DENSITY) {
           const variant = Math.floor(hash3(x, y, 558) * MEADOW_SPRIG_VARIANTS);
           const phase = Math.floor(hash3(x, y, 559) * SWAY_FRAMES_SMALL);
           const sprite = this.place(art.meadowSprig(variant, 0), x, y, into);
-          this.swayers.push({ sprite, kind: 'sprig', variant, phase, frame: 0 });
+          this.swayers.push({ sprite, kind: 'sprig', variant, phase, phaseAcc: phase, frame: -1, gust: 0, tileX: x });
         }
       }
     }
@@ -678,7 +683,7 @@ export class WorldArt {
     this.stoodOn = at;
   }
 
-  update(nowMs: number): void {
+  update(nowMs: number, windProfile: WindProfile = DEFAULT_WIND_PROFILE, isInterior = false): void {
     if (this.still) {
       for (const g of this.grasses) g.sprite.texture = art.tallGrass(g.variant, g.tile === this.stoodOn ? TALL_GRASS_PARTED : 0);
       return;
@@ -692,15 +697,46 @@ export class WorldArt {
       for (const b of this.banks) b.sprite.texture = art.bank(b.mask, wf, b.ground);
     }
 
-    const gust = Math.floor(nowMs / BUSH_FRAME_MS);
+    const tw = this.map.tileWidth || 32;
+    const rawDt = this.lastUpdateMs === null ? 0 : nowMs - this.lastUpdateMs;
+    this.lastUpdateMs = nowMs;
+    const validDt = rawDt > 0 && rawDt <= 2000;
+
     const shake = Math.floor(nowMs / BUSH_SHAKE_FRAME_MS);
     for (const b of this.bushes) {
-      b.sprite.texture = art.bush(b.variant, ((nowMs < b.shakeUntil ? shake : gust) + b.phase) % BUSH_FRAMES, b.size);
+      const gust: GustLevel = isInterior ? 0 : evaluateWind(nowMs, b.tileX * tw, windProfile, false).level;
+      const frameMs = gust === 2 ? 250 : gust === 1 ? 285 : BUSH_FRAME_MS;
+      if (validDt) {
+        b.phaseAcc = (b.phaseAcc + rawDt / frameMs) % BUSH_FRAMES;
+      } else {
+        b.phaseAcc = ((Math.floor(nowMs / frameMs) + b.phase) % BUSH_FRAMES + BUSH_FRAMES) % BUSH_FRAMES;
+      }
+      const bushFrame =
+        nowMs < b.shakeUntil
+          ? (((shake + b.phase) % BUSH_FRAMES) + BUSH_FRAMES) % BUSH_FRAMES
+          : Math.floor(b.phaseAcc) % BUSH_FRAMES;
+      if (bushFrame !== b.frame || gust !== b.gust) {
+        b.frame = bushFrame;
+        b.gust = gust;
+        b.sprite.texture = art.bush(b.variant, bushFrame, b.size, gust);
+      }
     }
 
     for (const g of this.grasses) {
-      const frame = g.tile === this.stoodOn ? TALL_GRASS_PARTED : tallGrassFrame(nowMs, g.phase, g.brushedAt);
-      g.sprite.texture = art.tallGrass(g.variant, frame);
+      const tileX = g.tile % Math.max(1, this.map.width);
+      const gust: GustLevel = isInterior ? 0 : evaluateWind(nowMs, tileX * tw, windProfile, false).level;
+      const grassFrameMs = gust === 2 ? 230 : gust === 1 ? 265 : 300;
+      if (validDt) {
+        g.phaseAcc = (g.phaseAcc + rawDt / grassFrameMs) % TALL_GRASS_FRAMES;
+      } else {
+        g.phaseAcc = ((Math.floor(nowMs / grassFrameMs) + g.phase) % TALL_GRASS_FRAMES + TALL_GRASS_FRAMES) % TALL_GRASS_FRAMES;
+      }
+      const brushedFrame = tallGrassFrame(nowMs, g.phase, g.brushedAt, gust > 0);
+      const isBrushedOrParted = g.tile === this.stoodOn || (nowMs - g.brushedAt >= 0 && nowMs - g.brushedAt < 560);
+      const frame = g.tile === this.stoodOn ? TALL_GRASS_PARTED : isBrushedOrParted ? brushedFrame : Math.floor(g.phaseAcc) % TALL_GRASS_FRAMES;
+      const effGust: GustLevel = frame === TALL_GRASS_PARTED ? 0 : gust;
+      g.gust = effGust;
+      g.sprite.texture = art.tallGrass(g.variant, frame, effGust);
     }
 
     for (const f of this.fires) {
@@ -711,17 +747,24 @@ export class WorldArt {
       }
     }
 
-    const sway = Math.floor(nowMs / SWAY_FRAME_MS_SMALL);
     for (const s of this.swayers) {
-      const frame = (sway + s.phase) % SWAY_FRAMES_SMALL;
-      if (frame !== s.frame) {
+      const gust: GustLevel = isInterior ? 0 : evaluateWind(nowMs, s.tileX * tw, windProfile, false).level;
+      const frameMs = gust === 2 ? 310 : gust === 1 ? 360 : SWAY_FRAME_MS_SMALL;
+      if (validDt) {
+        s.phaseAcc = (s.phaseAcc + rawDt / frameMs) % SWAY_FRAMES_SMALL;
+      } else {
+        s.phaseAcc = ((Math.floor(nowMs / frameMs) + s.phase) % SWAY_FRAMES_SMALL + SWAY_FRAMES_SMALL) % SWAY_FRAMES_SMALL;
+      }
+      const frame = Math.floor(s.phaseAcc) % SWAY_FRAMES_SMALL;
+      if (frame !== s.frame || gust !== s.gust) {
         s.frame = frame;
+        s.gust = gust;
         s.sprite.texture =
           s.kind === 'flower'
-            ? art.flower(s.variant, frame)
+            ? art.flower(s.variant, frame, gust)
             : s.kind === 'sprig'
-              ? art.meadowSprig(s.variant, frame)
-              : art.tuft(s.variant, frame);
+              ? art.meadowSprig(s.variant, frame, gust)
+              : art.tuft(s.variant, frame, gust);
       }
     }
   }

@@ -50,7 +50,7 @@ import { setBiomeDefs } from '../audio/zoneMix';
 import { defaultProgressStore, progressStore } from '../systems/ProgressStore';
 import { handleBiomeDiscovery } from '../systems/biomeDiscovery';
 import { processAchievementEvent } from '../systems/achievements';
-import { StorageManager, type TimeOfDaySetting } from '../systems/StorageManager';
+import { StorageManager, type TimeOfDaySetting, type WeatherSetting } from '../systems/StorageManager';
 import {
   createEmptyCabinLayout,
   DEFAULT_CABIN_GRID,
@@ -226,14 +226,22 @@ export class GameEngine {
       isInterior,
       interiorCenter,
       timeOfDay: StorageManager.get().timeOfDay,
+      weather: StorageManager.get().weather,
     });
     atmosphere.setBiome(this.currentBiome);
+    audioEngine.setInterior(isInterior);
     return atmosphere;
   }
 
   public setTimeOfDay(setting: TimeOfDaySetting): void {
     StorageManager.update({ timeOfDay: setting });
     this.atmosphere?.setTimeOfDay(setting);
+  }
+
+  public setWeather(setting: WeatherSetting): void {
+    StorageManager.update({ weather: setting });
+    this.atmosphere?.setWeather(setting);
+    audioEngine.setWeather(setting);
   }
 
   public setSpectatorBiome(biome: BiomeId): void {
@@ -1112,6 +1120,7 @@ export class GameEngine {
     this.unsubPrefs?.();
     this.unsubPrefs = StorageManager.subscribe((prefs) => {
       this.atmosphere?.setTimeOfDay(prefs.timeOfDay);
+      this.atmosphere?.setWeather(prefs.weather);
     });
 
     // 8. LocalPlayer / Spectator session setup
@@ -1284,9 +1293,11 @@ export class GameEngine {
       this.atmosphere.setTransientLights(npcLights);
     }
 
-    // Update map animations (water frame swap every 500 ms)
+    // Update map animations (water frame swap, trees, bushes, grass & flora sway with occasional wind gusts)
+    const windProfile = this.atmosphere?.getWindProfile?.(now);
+    const isInteriorNow = this.atmosphere?.isInterior ?? false;
     this.mapRenderer?.setViewer(this.player ? { x: this.player.x, y: this.player.y } : null);
-    this.mapRenderer?.update(now);
+    this.mapRenderer?.update(now, windProfile, isInteriorNow);
     this.stepCabinPixels(now);
 
     // Update atmosphere (true 2D lightmap illumination, cloud shadows, mist, smoke, reflections, motes, moths)
@@ -1430,7 +1441,8 @@ export class GameEngine {
           }
           this.mapRenderer.updateGroundFx({
             dayNight,
-            isRaining: this.atmosphere.isRaining(),
+            isRaining: this.atmosphere.isRaining(now),
+            windProfile: this.atmosphere.getWindProfile?.(now),
             isInterior: this.atmosphere.isInterior,
             view,
             nowMs: now,

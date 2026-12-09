@@ -154,6 +154,99 @@ export function createWallaBuffer(
 }
 
 /**
+ * Generates a seamless procedural forest-wind AudioBuffer:
+ * 1. Airy low-mid breeze whoosh using a swept resonant band-pass filter whose cutoff rises and falls with slow gusts.
+ * 2. Soft high-mid canopy leaf shimmer trailing slightly behind each gust crest.
+ * All modulation cycles are whole integers over the buffer so looping has zero seam or click.
+ */
+export function createWindBuffer(
+  ctx: AudioContext,
+  durationSec = 8
+): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  const bufferSize = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, bufferSize, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  const effectiveDur = bufferSize / sampleRate;
+  const c1 = Math.max(1, Math.round(0.25 * effectiveDur));
+  const c2 = Math.max(2, Math.round(0.625 * effectiveDur));
+  const c3 = Math.max(3, Math.round(1.125 * effectiveDur));
+
+  const dt = 1 / sampleRate;
+  const rcLeafHp = 1 / (2 * Math.PI * 1350);
+  const alphaLeafHp = rcLeafHp / (rcLeafHp + dt);
+  const alphaLeafLp = dt / (1 / (2 * Math.PI * 4400) + dt);
+
+  let x1 = 0;
+  let x2 = 0;
+  let y1 = 0;
+  let y2 = 0;
+  let prevWhite = 0;
+  let leafHp = 0;
+  let leafLp = 0;
+  let maxAbs = 0;
+
+  let b0 = 0;
+  let b2 = 0;
+  let a1 = 0;
+  let a2 = 0;
+
+  for (let i = 0; i < bufferSize; i++) {
+    const phase = (2 * Math.PI * i) / bufferSize;
+    const gustRaw =
+      0.55 * Math.sin(c1 * phase) +
+      0.30 * Math.sin(c2 * phase + 0.9) +
+      0.15 * Math.sin(c3 * phase + 2.1); // [-1, 1]
+    const gust01 = Math.max(0, Math.min(1, 0.5 + 0.5 * gustRaw));
+
+    // Update biquad band-pass coefficients every 32 samples as the gust sweeps 240..620 Hz
+    if ((i & 31) === 0) {
+      const centerHz = Math.min(240 + 380 * gust01, sampleRate * 0.4);
+      const q = 1.65;
+      const w0 = (2 * Math.PI * centerHz) / sampleRate;
+      const alpha = Math.sin(w0) / (2 * q);
+      const a0 = 1 + alpha;
+      b0 = alpha / a0;
+      b2 = -alpha / a0;
+      a1 = (-2 * Math.cos(w0)) / a0;
+      a2 = (1 - alpha) / a0;
+    }
+
+    const white = Math.random() * 2 - 1;
+    const whoosh = b0 * white + b2 * x2 - a1 * y1 - a2 * y2;
+    x2 = x1;
+    x1 = white;
+    y2 = y1;
+    y1 = whoosh;
+
+    // Distant canopy leaf shimmer lags slightly behind the main air gust
+    leafHp = alphaLeafHp * (leafHp + white - prevWhite);
+    prevWhite = white;
+    leafLp += alphaLeafLp * (leafHp - leafLp);
+    const leafGust =
+      0.42 +
+      0.38 * Math.sin(c1 * phase - 0.45) +
+      0.20 * Math.sin(c3 * phase + 1.4);
+
+    const airEnv = 0.28 + 0.72 * Math.pow(gust01, 1.25);
+    const sample = Math.max(
+      -1,
+      Math.min(1, whoosh * 2.35 * airEnv + leafLp * Math.max(0, leafGust) * 0.24)
+    );
+    data[i] = sample;
+    const abs = Math.abs(sample);
+    if (abs > maxAbs) maxAbs = abs;
+  }
+
+  if (maxAbs === 0) {
+    data[0] = 0.1;
+  }
+
+  return buffer;
+}
+
+/**
  * Generates a soft leaf-rustle AudioBuffer: band-limited noise that swells in slow gusts.
  * Gust cycles are whole numbers per buffer so the loop has no seam.
  */

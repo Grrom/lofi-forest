@@ -267,4 +267,32 @@ describe('Atmosphere', () => {
     expect(atmosphere.lastLightmapCount).toBeGreaterThanOrEqual(3);
     atmosphere.destroy();
   });
+
+  it('exposes base wind gusts modulated by weather and slants rain streaks further during gusts', () => {
+    const atmosphere = new Atmosphere(new Container());
+    atmosphere.setBiome('forest');
+    atmosphere.setWeather('clear');
+    const clearProfile = atmosphere.getWindProfile(1000);
+
+    atmosphere.setWeather('rain');
+    const rainProfile = atmosphere.getWindProfile(1000);
+    expect(rainProfile.gustScale).toBeGreaterThan(clearProfile.gustScale);
+
+    // Rain streaks slant faster horizontally when a wind gust is passing
+    atmosphere.rainParticles[0]!.x = 100;
+    atmosphere.rainParticles[0]!.y = 50;
+    atmosphere.stepRain(0.5, 0, 0, 640, 360, 0);
+    const calmDx = atmosphere.rainParticles[0]!.x - 100;
+
+    atmosphere.rainParticles[0]!.x = 100;
+    atmosphere.rainParticles[0]!.y = 50;
+    atmosphere.stepRain(0.5, 0, 0, 640, 360, 0.9);
+    const gustDx = atmosphere.rainParticles[0]!.x - 100;
+    expect(gustDx).toBeGreaterThan(calmDx + 20);
+
+    const cabinAtmo = new Atmosphere(new Container(), [], { isInterior: true, weather: 'rain' });
+    expect(cabinAtmo.getWindSnapshot(25000).strength).toBe(0);
+    atmosphere.destroy();
+    cabinAtmo.destroy();
+  });
 });

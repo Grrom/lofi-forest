@@ -149,7 +149,7 @@ const PETALS: [Rgb, Rgb][] = [
 ];
 
 /** Three flowers on one tile; the heads sway more than the stems. `kind` picks the colour. */
-export function flower(kind: number, frame: number): Pix {
+export function flower(kind: number, frame: number, gust: 0 | 1 | 2 = 0): Pix {
   const p = new Pix(32, 32);
   const [light, base] = PETALS[kind % FLOWER_KINDS];
   const stems = [
@@ -160,7 +160,10 @@ export function flower(kind: number, frame: number): Pix {
   // grass at the foot
   for (const x of [4, 12, 20, 28]) p.vline(x, 28, 3, G.mid).hline(x, 31, 3, G.dark).vline(x + 2, 29, 2, G.mid);
   stems.forEach((s, k) => {
-    const dx = Math.round(Math.sin((Math.PI * 2 * frame) / SWAY_FRAMES_SMALL + k * 1.3) * 2);
+    const gustBias = gust === 2 ? (s.x > 20 ? 1.5 : 2.2) : gust === 1 ? (s.x > 20 ? 0.8 : 1.2) : 0;
+    const amp = gust > 0 ? 1.4 : 2;
+    const maxDx = (s.big ? 27 : 28) - s.x;
+    const dx = Math.min(maxDx, Math.round(gustBias + Math.sin((Math.PI * 2 * frame) / SWAY_FRAMES_SMALL + k * 1.3) * amp));
     for (let y = s.top; y <= 29; y++) {
       const t = (29 - y) / (29 - s.top);
       p.set(s.x + Math.round(dx * t * t), y, y > 23 ? G.dark : G.mid);
@@ -181,19 +184,25 @@ export function flower(kind: number, frame: number): Pix {
 export const TUFT_VARIANTS = 3;
 
 /** A tuft of tall grass on the meadow, bending in the breeze. */
-export function tuft(variant: number, frame: number): Pix {
+export function tuft(variant: number, frame: number, gust: 0 | 1 | 2 = 0): Pix {
   const p = new Pix(32, 32);
-  const sway = Math.sin((Math.PI * 2 * frame) / SWAY_FRAMES_SMALL + variant * 1.7) * 3;
+  const gustBias = gust === 2 ? 2.8 : gust === 1 ? 1.6 : 0;
+  const oscAmp = gust === 2 ? 1.5 : gust === 1 ? 2.0 : 3;
+  const sway = gustBias + Math.sin((Math.PI * 2 * frame) / SWAY_FRAMES_SMALL + variant * 1.7) * oscAmp;
   const blades = 7 + (variant % 2);
   for (let i = 0; i < blades; i++) {
-    const bx = 7 + Math.round((i * 18) / (blades - 1)), h = 10 + Math.floor(hash3(variant, i, 920) * 8);
-    const lean = (i - (blades - 1) / 2) * 1;
+    const bx = 7 + Math.round((i * 18) / (blades - 1));
+    const rawH = 10 + Math.floor(hash3(variant, i, 920) * 8);
+    const h = gust === 2 ? Math.max(8, Math.round(rawH * 0.95)) : rawH;
+    const lean = (i - (blades - 1) / 2) * (gust > 0 ? 0.8 : 1);
+    const roomScale = gust > 0 ? Math.max(0.45, Math.min(1, (29 - bx) / 14)) : 1;
     for (let y = 0; y < h; y++) {
       const t = y / h;
-      const x = bx + lean * t + sway * t * t;
+      const curve = gust > 0 ? Math.pow(t, 1.4) : t * t;
+      const x = Math.max(1, Math.min(30, bx + lean * t + sway * roomScale * curve));
       const c = y < 2 ? G.dark : y < h - 6 ? G.mid : y > h - 3 ? G.sprout : G.light;
       p.set(x, 29 - y, c);
-      if (y < h * 0.4) p.set(x + 1, 29 - y, i % 2 ? G.mid : G.dark); // a fuller base
+      if (y < h * 0.4 && x + 1 <= 30) p.set(x + 1, 29 - y, i % 2 ? G.mid : G.dark); // a fuller base
     }
   }
   return p;

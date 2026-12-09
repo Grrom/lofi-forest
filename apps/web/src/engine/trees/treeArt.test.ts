@@ -21,7 +21,7 @@ describe('tree art', () => {
   it('every variant, shape, frame and wind fits its canvas with a clear border', () => {
     for (const v of TREE_VARIANTS) {
       for (let s = 0; s < SHAPES_PER_VARIANT; s++) {
-        for (const wind of [0, 1] as WindLevel[]) {
+        for (const wind of [0, 1, 2] as WindLevel[]) {
           for (let f = 0; f < SWAY_FRAMES; f++) {
             const p = renderCanopy(v, s, f, wind);
             let count = 0;
@@ -64,6 +64,7 @@ describe('tree art', () => {
       return Math.max(...xs) - Math.min(...xs);
     };
     expect(sway(1)).toBeGreaterThan(sway(0));
+    expect(sway(2)).toBeGreaterThan(sway(1));
   });
 
   it('shapes of one variant are different trees', () => {
@@ -202,12 +203,19 @@ describe('tree placement, wind and timing', () => {
 
   it('wind comes and goes, and reaches trees further east later', () => {
     let calm = 0, gust = 0;
-    for (let t = 0; t < 120000; t += 250) (windAt(t, 50) ? gust++ : calm++);
+    for (let t = 0; t < 240000; t += 250) (windAt(t, 50) ? gust++ : calm++);
     expect(calm).toBeGreaterThan(0);
     expect(gust).toBeGreaterThan(0);
     expect(gust).toBeLessThan(calm); // mostly a gentle sway
     let differs = false;
-    for (let t = 0; t < 120000 && !differs; t += 250) differs = windAt(t, 40) !== windAt(t, 70);
+    for (let t = 0; t < 240000 && !differs; t += 250) differs = windAt(t, 40) !== windAt(t, 70);
     expect(differs).toBe(true);
+
+    // Occasional gusts reach both level 1 (breeze edge) and level 2 (gust crest)
+    const seenLevels = new Set<WindLevel>();
+    for (let t = 0; t < 260000; t += 250) seenLevels.add(windAt(t, 50));
+    expect(seenLevels.has(0)).toBe(true);
+    expect(seenLevels.has(1)).toBe(true);
+    expect(seenLevels.has(2)).toBe(true);
   });
 });

@@ -10,12 +10,13 @@ const CHANNEL_LABELS: Record<MixerChannel, string> = {
   master: 'Master',
   music: 'Music',
   rain: 'Rain',
+  wind: 'Wind',
   campfire: 'Campfire',
   ambience: 'Ambience',
   chatter: 'Chatter / Crowd',
 };
 
-const CHANNELS: MixerChannel[] = ['master', 'music', 'rain', 'campfire', 'ambience', 'chatter'];
+const CHANNELS: MixerChannel[] = ['master', 'music', 'rain', 'wind', 'campfire', 'ambience', 'chatter'];
 
 export const MixerPanel: React.FC<MixerPanelProps> = ({ engine = audioEngine }) => {
   const prefs = usePrefs();

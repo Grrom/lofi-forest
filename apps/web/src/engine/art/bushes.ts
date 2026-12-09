@@ -56,14 +56,20 @@ const CLUMPS: Record<BushSize, Clump[]> = {
   ],
 };
 
-export function bush(variant: number, frame: number, size: BushSize = 'small'): Pix {
-  const p = new Pix(BUSH_SIZES[size].w, BUSH_SIZES[size].h);
+export function bush(variant: number, frame: number, size: BushSize = 'small', gust: 0 | 1 | 2 = 0): Pix {
+  const { w, h } = BUSH_SIZES[size];
+  const p = new Pix(w, h);
   const ramp: Ramp = [FO.highlight, FO.mid, FO.mid, FO.shadow];
   const turn = (Math.PI * 2 * frame) / BUSH_FRAMES;
   CLUMPS[size].forEach(([cx, cy, rx, ry, sway], i) => {
-    const dx = Math.round(Math.sin(turn + i * 0.9 + variant) * sway * 0.8);
-    // a pixel left of centre: the lit leaf tips and outline reach further right
-    const x = cx - 1 + dx + Math.round((hash3(variant, i, 70) - 0.5) * 2);
+    const gustBias = gust === 2 ? sway * 1.0 : gust === 1 ? sway * 0.55 : 0;
+    const amp = sway * 0.75;
+    const dx = Math.round(gustBias + Math.sin(turn + i * 0.9 + variant) * amp);
+    // Keep leaf tips (lx + 1) + 1px selOut inside [1..w-2] so no pixel ever touches 0 or w-1
+    const minCenter = Math.ceil(rx) + 3;
+    const maxCenter = w - 4 - Math.ceil(rx);
+    const rawX = cx - 1 + dx + Math.round((hash3(variant, i, 70) - 0.5) * 2);
+    const x = gust > 0 ? Math.max(minCenter, Math.min(maxCenter, rawX)) : rawX;
     const y = cy + Math.round((hash3(variant, i, 71) - 0.5) * 2);
     // leaves: the clump's tones broken up, moving with the clump
     p.ball(x, y, rx, ry, ramp, (px, py, tone) => {

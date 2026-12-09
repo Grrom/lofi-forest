@@ -13,6 +13,7 @@ import {
 } from './systems/FastTravelSystem';
 import { gameEngine } from './engine/game';
 import { evaluateDayNight, nextTimeOfDaySetting, TIME_OF_DAY_LABELS, type TimeOfDayPhase } from './engine/dayNight';
+import { evaluateWeather, nextWeatherSetting, WEATHER_LABELS, type WeatherPhase } from './engine/weather';
 import { AudioUnlockPill } from './components/AudioUnlockPill';
 import { StatusPill } from './components/StatusPill';
 import { MixerPanel } from './components/MixerPanel';
@@ -26,7 +27,7 @@ import { RoomControls } from './components/RoomControls';
 import { CabinDecorPanel } from './components/CabinDecorPanel';
 import { createTransport, parseRoomParam } from './net/createTransport';
 import type { TransportStatus } from './net/TransportAdapter';
-import { PUBLIC_ROOM_CODE, type CabinPermissionMode } from '@lofi/shared';
+import { PUBLIC_ROOM_CODE, type BiomeId, type CabinPermissionMode } from '@lofi/shared';
 import type { CabinRole } from './systems/cabinVisit';
 
 export default function App({ search }: { search?: string } = {}) {
@@ -51,6 +52,12 @@ export default function App({ search }: { search?: string } = {}) {
   const [isVibing, setIsVibing] = useState(false);
   const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
   const [autoPhase, setAutoPhase] = useState<TimeOfDayPhase>(() => evaluateDayNight('auto').phase);
+  const [currentBiome, setCurrentBiome] = useState<BiomeId>(
+    () => gameEngine?.atmosphere?.currentBiome ?? 'forest'
+  );
+  const [autoWeatherPhase, setAutoWeatherPhase] = useState<WeatherPhase>(
+    () => evaluateWeather('auto', gameEngine?.atmosphere?.currentBiome ?? 'forest', false).phase
+  );
   const [connectionStatus, setConnectionStatus] = useState<TransportStatus>('connected');
   const [assignedName, setAssignedName] = useState<string | null>(
     () => (gameEngine?.transport as any)?.assignedName ?? null
@@ -159,6 +166,10 @@ export default function App({ search }: { search?: string } = {}) {
       }
     );
 
+    const unsubBiome = gameEvents.on('biomeChanged', ({ biome }) => {
+      setCurrentBiome(biome);
+    });
+
     return () => {
       unsubInput();
       unsubToast();
@@ -170,6 +181,7 @@ export default function App({ search }: { search?: string } = {}) {
       unsubDecorMode();
       unsubCabinLayout();
       unsubCabinVisit();
+      unsubBiome();
       if (toastTimer) clearTimeout(toastTimer);
     };
   }, []);
@@ -204,12 +216,30 @@ export default function App({ search }: { search?: string } = {}) {
     return () => clearInterval(id);
   }, [prefs.timeOfDay]);
 
+  useEffect(() => {
+    if (prefs.weather !== 'auto') return;
+    setAutoWeatherPhase(evaluateWeather('auto', currentBiome, false).phase);
+    const id = setInterval(() => {
+      setAutoWeatherPhase(evaluateWeather('auto', currentBiome, false).phase);
+    }, 2000);
+    return () => clearInterval(id);
+  }, [prefs.weather, currentBiome]);
+
   const handleCycleTimeOfDay = () => {
     const next = nextTimeOfDaySetting(prefs.timeOfDay);
     if (gameEngine?.setTimeOfDay) {
       gameEngine.setTimeOfDay(next);
     } else {
       StorageManager.update({ timeOfDay: next });
+    }
+  };
+
+  const handleCycleWeather = () => {
+    const next = nextWeatherSetting(prefs.weather);
+    if (gameEngine?.setWeather) {
+      gameEngine.setWeather(next);
+    } else {
+      StorageManager.update({ weather: next });
     }
   };
 
@@ -390,6 +420,24 @@ export default function App({ search }: { search?: string } = {}) {
           }}
         >
           Time: {prefs.timeOfDay === 'auto' ? `Auto (${TIME_OF_DAY_LABELS[autoPhase]})` : TIME_OF_DAY_LABELS[prefs.timeOfDay]}
+        </button>
+        <button
+          type="button"
+          className="hud-weather-btn"
+          onClick={handleCycleWeather}
+          aria-label="Cycle Weather"
+          style={{
+            padding: '4px 8px',
+            fontFamily: 'monospace',
+            fontSize: '12px',
+            cursor: 'pointer',
+            backgroundColor: 'rgba(20, 25, 20, 0.85)',
+            color: '#e0eee0',
+            border: '1px solid #334433',
+            borderRadius: '4px',
+          }}
+        >
+          Weather: {prefs.weather === 'auto' ? `Auto (${WEATHER_LABELS[autoWeatherPhase]})` : WEATHER_LABELS[prefs.weather]}
         </button>
         <button
           type="button"

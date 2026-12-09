@@ -1,7 +1,8 @@
 import { ART_PALETTE, sanitizeName, type Outfit } from '@lofi/shared';
 import { useSyncExternalStore } from 'react';
 import { isTimeOfDaySetting, type TimeOfDaySetting } from '../engine/dayNight';
-export type { TimeOfDaySetting };
+import { isValidWeatherSetting, type WeatherSetting } from '../engine/weather';
+export type { TimeOfDaySetting, WeatherSetting };
 
 export const STORAGE_KEY = 'lofi-forest:v1';
 
@@ -14,6 +15,7 @@ export interface VolumePrefs {
   master: number;
   music: number;
   rain: number;
+  wind: number;
   campfire: number;
   ambience: number;
   chatter: number;
@@ -23,6 +25,7 @@ const VOLUME_KEYS: (keyof VolumePrefs)[] = [
   'master',
   'music',
   'rain',
+  'wind',
   'campfire',
   'ambience',
   'chatter',
@@ -47,6 +50,7 @@ export interface StoragePrefs {
   zoom: ZoomSetting;
   showNames: boolean;
   timeOfDay: TimeOfDaySetting;
+  weather: WeatherSetting;
 }
 
 export function deepFreeze<T>(obj: T): T {
@@ -79,6 +83,7 @@ export const DEFAULT_PREFERENCES: StoragePrefs = deepFreeze({
     master: 0.8,
     music: 0.6,
     rain: 0.5,
+    wind: 0.5,
     campfire: 0.5,
     ambience: 0.5,
     chatter: 0.5,
@@ -91,6 +96,7 @@ export const DEFAULT_PREFERENCES: StoragePrefs = deepFreeze({
   zoom: 'auto',
   showNames: true,
   timeOfDay: 'auto',
+  weather: 'auto',
 });
 
 export function clonePrefs(prefs: StoragePrefs): StoragePrefs {
@@ -105,6 +111,7 @@ export function clonePrefs(prefs: StoragePrefs): StoragePrefs {
     zoom: prefs.zoom,
     showNames: prefs.showNames,
     timeOfDay: prefs.timeOfDay,
+    weather: prefs.weather,
   };
 }
 
@@ -354,6 +361,16 @@ export class StorageManager {
       }
     }
 
+    // 8. weather
+    let weather: WeatherSetting = DEFAULT_PREFERENCES.weather;
+    if (p.weather !== undefined) {
+      if (isValidWeatherSetting(p.weather)) {
+        weather = p.weather;
+      } else {
+        hasWrongType = true;
+      }
+    }
+
     if (hasWrongType) {
       console.warn(
         `[StorageManager] Invalid or wrong types in preferences for key "${this.key}"; falling back to defaults field by field.`
@@ -372,6 +389,7 @@ export class StorageManager {
       zoom,
       showNames,
       timeOfDay,
+      weather,
     });
   }
 
@@ -462,6 +480,10 @@ export class StorageManager {
       ? patch.timeOfDay
       : current.timeOfDay;
 
+    const weather: WeatherSetting = isValidWeatherSetting(patch.weather)
+      ? patch.weather
+      : current.weather;
+
     return deepFreeze({
       profile: {
         name,
@@ -473,6 +495,7 @@ export class StorageManager {
       zoom,
       showNames,
       timeOfDay,
+      weather,
     });
   }
 

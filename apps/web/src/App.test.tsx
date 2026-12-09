@@ -921,4 +921,26 @@ describe('apps/web HUD and Audio UI', () => {
       localStorage.clear();
     }
   });
+
+  it('renders Cycle Weather HUD button (without Wind in weather category) and cycles Auto -> Clear -> Rain -> Auto', async () => {
+    const { StorageManager } = await import('./systems/StorageManager');
+    localStorage.clear();
+    StorageManager.reset();
+
+    render(<App />);
+    const weatherBtn = screen.getByRole('button', { name: 'Cycle Weather' });
+    expect(weatherBtn.textContent).toMatch(/Weather: Auto \((Clear|Rain)\)/);
+
+    fireEvent.click(weatherBtn);
+    expect(weatherBtn.textContent).toBe('Weather: Clear');
+    expect(StorageManager.get().weather).toBe('clear');
+
+    fireEvent.click(weatherBtn);
+    expect(weatherBtn.textContent).toBe('Weather: Rain');
+    expect(StorageManager.get().weather).toBe('rain');
+
+    fireEvent.click(weatherBtn);
+    expect(weatherBtn.textContent).toMatch(/Weather: Auto \((Clear|Rain)\)/);
+    expect(StorageManager.get().weather).toBe('auto');
+  });
 });

@@ -7,6 +7,7 @@ import { ART_PALETTE } from '@lofi/shared';
 import { Graphics, type Container } from 'pixi.js';
 import type { CanopyAnchor } from './ambientFx';
 import type { DayNightState } from './dayNight';
+import { DEFAULT_WIND_PROFILE, type WindProfile } from './wind';
 import {
   collectMeadowSeedAnchors,
   GroundFootstepSystem,
@@ -23,6 +24,7 @@ const STONE_HI_HEX = parseInt(ART_PALETTE.stone.highlight.slice(1), 16);
 export interface GroundFxUpdateContext {
   dayNight: DayNightState;
   isRaining: boolean;
+  windProfile?: WindProfile;
   isInterior: boolean;
   view: GroundViewRect;
   nowMs: number;
@@ -103,7 +105,8 @@ export class GroundFxLayer {
       ctx.isInterior,
       ctx.view,
       ctx.nowMs,
-      this.reducedMotion
+      this.reducedMotion,
+      ctx.windProfile ?? DEFAULT_WIND_PROFILE
     );
 
     for (const lf of leaves) {

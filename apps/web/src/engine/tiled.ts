@@ -42,6 +42,7 @@ import type { ProjectedSilhouette, SilhouetteCaster } from './castShadows';
 import { WaterGrid, type TileCoord, type WaterReflector } from './waterFx';
 import { WaterSurfaceLayer, type WaterUpdateContext } from './waterLayer';
 import { GroundFxLayer, type GroundFxUpdateContext } from './groundLayer';
+import { DEFAULT_WIND_PROFILE, evaluateWind, type WindProfile } from './wind';
 import { art } from './art/artTextures';
 import { COTTAGE_CHIMNEY, COTTAGE_EAVE, COTTAGE_H, COTTAGE_WINDOWS } from './art/house';
 import { applyAssetCollision, trunkSize } from '../systems/assetCollision';
@@ -720,6 +721,8 @@ export interface TreeInstance {
   look: TreeLook;
   trunk: Sprite;
   canopy: Sprite | null;
+  baseCanopyX: number;
+  phaseAcc: number;
   textures: TreeTextureSet;
   /** The sway frame and wind level currently shown. */
   frame: number;
@@ -818,7 +821,7 @@ export interface TiledMapRenderer {
   waterReflectionContainer: Container;
   waterNpcContainer: Container;
   waterReflectors: WaterReflector<Sprite>[];
-  update(nowMs?: number): void;
+  update(nowMs?: number, windProfile?: WindProfile, isInterior?: boolean): void;
   /** Shake whatever foliage stands on a tile. */
   rustle(tileX: number, tileY: number, nowMs?: number): void;
   stand(tile: { x: number; y: number } | null, nowMs?: number): void;
@@ -1018,7 +1021,18 @@ export function renderTiledMap(
     trunk.zIndex = Math.round(footY);
     targetContainer.addChild(trunk);
     mark(trunk, def, true, TRUNK_COVERED_ALPHA);
-    const tree: TreeInstance = { tileX: x, tileY: y, look, trunk, canopy: null, textures, frame: 0, wind: 0 };
+    const tree: TreeInstance = {
+      tileX: x,
+      tileY: y,
+      look,
+      trunk,
+      canopy: null,
+      baseCanopyX: trunk.x,
+      phaseAcc: look.phase,
+      textures,
+      frame: 0,
+      wind: 0,
+    };
     trees.push(tree);
     treeAt.set(`${x},${y}`, tree);
     if (def ? def.castsShadow : true) {
@@ -1047,11 +1061,13 @@ export function renderTiledMap(
     // the canopy is drawn in the trunk's own frame: its ground row sits on the bottom of the trunk's tile
     sprite.anchor.set(0.5, canopySize.ground / canopySize.h);
     // (x, y) is the canopy tile, one above the trunk
-    sprite.position.set(x * map.tileWidth + map.tileWidth / 2, (y + 2) * map.tileHeight);
+    const baseCanopyX = x * map.tileWidth + map.tileWidth / 2;
+    sprite.position.set(baseCanopyX, (y + 2) * map.tileHeight);
     targetContainer.addChild(sprite);
     const canopyDef = loader.getAssetDefByGid(map.canopy[y * map.width + x]!);
     mark(sprite, canopyDef, true, COVERED_ALPHA);
     tree.canopy = sprite;
+    tree.baseCanopyX = baseCanopyX;
     if (canopyDef ? canopyDef.castsShadow : true) {
       shadowCasters.push({
         source: sprite,
@@ -1340,6 +1356,7 @@ export function renderTiledMap(
   );
   let viewer: { x: number; y: number } | null = null;
   let fadedAt: number | null = null;
+  let lastTreeMs: number | null = null;
   const stepFades = (nowMs: number) => {
     const elapsed = fadedAt === null ? 0 : nowMs - fadedAt;
     fadedAt = nowMs;
@@ -1427,23 +1444,48 @@ export function renderTiledMap(
         castShadowPool[i]!.visible = false;
       }
     },
-    update(nowMs = Date.now()) {
-      // Trees sway on wall-clock time: each is offset in the cycle, and gusts pass through west to east
+    update(nowMs = Date.now(), windProfile: WindProfile = DEFAULT_WIND_PROFILE, isInterior = false) {
+      const rawDt = lastTreeMs === null ? 0 : nowMs - lastTreeMs;
+      lastTreeMs = nowMs;
+      const validDt = rawDt > 0 && rawDt <= 2000;
+      const tw = map.tileWidth || TILE_SIZE;
+
+      // Trees sway on wall-clock time: occasional gusts sweep west to east, bending crowns & accelerating leaf flutter
       for (const tree of trees) {
         if (!tree.canopy) continue;
-        const frame = reducedMotion ? tree.look.phase % SWAY_FRAMES : swayFrameAt(nowMs, tree.look.phase);
-        const wind = reducedMotion ? 0 : windAt(nowMs, tree.tileX);
+        if (reducedMotion || isInterior) {
+          const stillFrame = tree.look.phase % SWAY_FRAMES;
+          if (stillFrame !== tree.frame || tree.wind !== 0) {
+            tree.frame = stillFrame;
+            tree.wind = 0;
+            tree.canopy.texture = tree.textures.canopy[0][stillFrame];
+          }
+          tree.canopy.x = tree.baseCanopyX;
+          continue;
+        }
+
+        const w = evaluateWind(nowMs, tree.tileX * tw, windProfile, false);
+        const wind: WindLevel = w.level;
+        const frameMs = wind === 2 ? 290 : wind === 1 ? 335 : 380;
+        if (validDt) {
+          tree.phaseAcc = (tree.phaseAcc + rawDt / frameMs) % SWAY_FRAMES;
+        } else {
+          tree.phaseAcc = swayFrameAt(nowMs, tree.look.phase);
+        }
+        const frame = Math.floor(tree.phaseAcc) % SWAY_FRAMES;
         if (frame !== tree.frame || wind !== tree.wind) {
           tree.frame = frame;
           tree.wind = wind;
           tree.canopy.texture = tree.textures.canopy[wind][frame];
         }
+        // Subtle, non-jittery 1px crown lean only at the soft crest of a gust (no sine oscillation)
+        tree.canopy.x = tree.baseCanopyX + (wind === 2 ? 1 : 0);
       }
 
       stepFades(nowMs);
 
-      // Water, foam, fire, flowers and grass: all on wall-clock time
-      worldArt.update(nowMs);
+      // Water, foam, fire, flowers, bushes and grass: all on wall-clock time
+      worldArt.update(nowMs, windProfile, isInterior);
       if (!reducedMotion) stepPixelSprites(pixelSprites, nowMs);
 
       // Update entity layer z-indices

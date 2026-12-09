@@ -4,6 +4,7 @@ import {
   createCrackleBuffer,
   createRustleBuffer,
   createWallaBuffer,
+  createWindBuffer,
 } from './synths';
 
 function measureBufferStats(buf: AudioBuffer) {
@@ -103,5 +104,21 @@ describe('createRustleBuffer', () => {
 
     expect(data.some((v) => v !== 0)).toBe(true);
     expect(data.every((v) => Math.abs(v) <= 1)).toBe(true);
+  });
+});
+
+describe('createWindBuffer', () => {
+  it('produces a non-silent, gust-modulated wind loop bounded within [-1, 1]', () => {
+    const ctx = createMockAudioContext();
+    const buf = createWindBuffer(ctx, 4);
+    expect(buf.length).toBe(Math.floor(ctx.sampleRate * 4));
+    const stats = measureBufferStats(buf);
+    expect(stats.maxAbs).toBeGreaterThan(0.05);
+    expect(stats.maxAbs).toBeLessThanOrEqual(1);
+    expect(stats.rms).toBeGreaterThan(0.01);
+
+    const chunkSamples = Math.floor(ctx.sampleRate * 0.25);
+    const modDepth = measureModulationDepth(buf, chunkSamples);
+    expect(modDepth).toBeGreaterThan(0.25);
   });
 });

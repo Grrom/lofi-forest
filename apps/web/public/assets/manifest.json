@@ -90,6 +90,9 @@
       },
       "pub": {
         "src": "/assets/audio/ambience/pub.ogg"
+      },
+      "wind": {
+        "src": "/assets/audio/ambience/wind.ogg"
       }
     },
     "sfx": {
