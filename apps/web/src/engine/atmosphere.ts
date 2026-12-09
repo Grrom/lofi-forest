@@ -25,12 +25,25 @@ import {
   type TimeOfDaySetting,
 } from './dayNight';
 import {
+  computeCharacterLightTint,
+  computeLampActivation,
   computeShadowStyle,
   sampleCanopySunbeams,
+  sampleChimneySmoke,
+  sampleCloudShadows,
   sampleEmbers,
+  sampleLanternMoths,
+  sampleMistWisps,
+  sampleSunbeamMotes,
+  sampleWaterReflections,
   type CanopyAnchor,
+  type ChimneyAnchor,
   type EmberSource,
+  type LanternMothSource,
+  type MistAnchor,
+  type ReflectionLightInput,
   type ShadowStyle,
+  type WaterTileAnchor,
 } from './ambientFx';
 import type { PointLightShadowSource } from './castShadows';
 import type { MapLightSource, ParsedCampfire } from './tiled';
@@ -125,6 +138,11 @@ export interface RainParticle {
 export interface AtmosphereOptions {
   lights?: MapLightSource[];
   canopies?: CanopyAnchor[];
+  waterTiles?: WaterTileAnchor[];
+  mistAnchors?: MistAnchor[];
+  chimneys?: ChimneyAnchor[];
+  /** Optional container (e.g. in groundDecorLayer) so water reflections stay under piers & players. */
+  waterReflectionContainer?: Container;
   isInterior?: boolean;
   timeOfDay?: TimeOfDaySetting;
   interiorCenter?: { x: number; y: number };
@@ -162,6 +180,7 @@ interface HaloLightRig {
   intensity: number;
   flicker: number;
   shadowWeight: number;
+  seed: number;
   phase: number;
 }
 
@@ -200,10 +219,18 @@ export class Atmosphere {
   private transientLightsCache: readonly NpcPointLight[] = [];
   private lightmapStage: Container;
   private lightmapBg: Sprite;
+  private lightmapCloudContainer: Container;
+  private lightmapCloudPool: Sprite[] = [];
+  private lightmapSpotsContainer: Container;
   private lightmapPool: Sprite[] = [];
   private lightmapTexture: RenderTexture | null = null;
   public lastLightmapCount = 0;
+  private mistContainer: Container;
+  private mistPool: Sprite[] = [];
+  private smokeGraphics: Graphics;
+  private waterReflectionGraphics: Graphics;
   private emberGraphics: Graphics;
+  private moteGraphics: Graphics;
   private staticBeamSources: MapLightSource[] = [];
   private dynamicBeamSources: MapLightSource[] = [];
   private staticEmberSources: EmberSource[] = [];
@@ -212,11 +239,16 @@ export class Atmosphere {
   private dynamicRigs: LightRig[] = [];
   private interiorGlowSprite: Sprite | null = null;
   private canopies: CanopyAnchor[] = [];
+  private waterTiles: WaterTileAnchor[] = [];
+  private mistAnchors: MistAnchor[] = [];
+  private chimneys: ChimneyAnchor[] = [];
   private rainGraphics: Graphics;
   private vignetteSprite: Sprite;
   public currentShadowStyle: ShadowStyle = { offsetX: 0, offsetY: 0, alpha: 1 };
   public currentWeatherDarkness = 0;
   public currentPointLightSources: PointLightShadowSource[] = [];
+  public currentActiveLights: ReflectionLightInput[] = [];
+  private lastDayNightState: DayNightState | null = null;
 
   // Rain particles pool
   public rainParticles: RainParticle[] = [];
@@ -232,8 +264,11 @@ export class Atmosphere {
     this.isInterior = Boolean(options.isInterior);
     this.timeOfDay = options.timeOfDay ?? 'auto';
     this.canopies = options.canopies ? [...options.canopies] : [];
+    this.waterTiles = options.waterTiles ? [...options.waterTiles] : [];
+    this.mistAnchors = options.mistAnchors ? [...options.mistAnchors] : [];
+    this.chimneys = options.chimneys ? [...options.chimneys] : [];
 
-    // 1. True 2D Lightmap (ambient sky/night color + additive light illumination cutouts, multiplied over world)
+    // 1. True 2D Lightmap (ambient sky/night color + drifting cloud shadows + additive light cutouts)
     this.lightmapStage = new Container();
     this.lightmapStage.label = 'lightmapStage';
     this.lightmapBg = new Sprite(Texture.WHITE);
@@ -241,6 +276,14 @@ export class Atmosphere {
     this.lightmapBg.height = LIGHTMAP_H;
     this.lightmapBg.tint = 0xffffff;
     this.lightmapStage.addChild(this.lightmapBg);
+
+    this.lightmapCloudContainer = new Container();
+    this.lightmapCloudContainer.label = 'lightmapClouds';
+    this.lightmapStage.addChild(this.lightmapCloudContainer);
+
+    this.lightmapSpotsContainer = new Container();
+    this.lightmapSpotsContainer.label = 'lightmapSpots';
+    this.lightmapStage.addChild(this.lightmapSpotsContainer);
 
     this.ambientMultiplySprite = new Sprite(Texture.WHITE);
     this.ambientMultiplySprite.label = 'ambientMultiply';
@@ -264,9 +307,23 @@ export class Atmosphere {
     this.windowBeamContainer.label = 'windowBeams';
     this.container.addChild(this.windowBeamContainer);
 
+    // Rippling water reflections (in groundDecorLayer when provided so piers/players stay above, else above ambient)
+    this.waterReflectionGraphics = new Graphics();
+    this.waterReflectionGraphics.label = 'waterReflections';
+    this.waterReflectionGraphics.blendMode = 'add';
+    (options.waterReflectionContainer ?? this.container).addChild(this.waterReflectionGraphics);
+
+    this.mistContainer = new Container();
+    this.mistContainer.label = 'riverMist';
+    this.container.addChild(this.mistContainer);
+
     this.sunbeamContainer = new Container();
     this.sunbeamContainer.label = 'forestSunbeams';
     this.container.addChild(this.sunbeamContainer);
+
+    this.smokeGraphics = new Graphics();
+    this.smokeGraphics.label = 'chimneySmoke';
+    this.container.addChild(this.smokeGraphics);
 
     // 4. Static & dynamic asset-driven warm light containers (above ambient darkness)
     this.staticLightsContainer = new Container();
@@ -313,11 +370,16 @@ export class Atmosphere {
       this.staticEmberSources
     );
 
-    // 4b. Rising fire embers (above warm light pools)
+    // 4b. Rising fire embers + sunbeam dust motes & lantern moths (above warm light pools)
     this.emberGraphics = new Graphics();
     this.emberGraphics.label = 'fireEmbers';
     this.emberGraphics.blendMode = 'add';
     this.container.addChild(this.emberGraphics);
+
+    this.moteGraphics = new Graphics();
+    this.moteGraphics.label = 'sunbeamMotesAndMoths';
+    this.moteGraphics.blendMode = 'add';
+    this.container.addChild(this.moteGraphics);
 
     // 5. Cozy cabin interior hearth glow
     if (this.isInterior && options.interiorCenter) {
@@ -455,6 +517,7 @@ export class Atmosphere {
         intensity,
         flicker: light.flicker ?? (light.kind === 'window' ? 0.2 : 0.1),
         shadowWeight: light.shadowWeight ?? 1.0,
+        seed: light.duskSeed ?? (Math.round(light.x) * 31 + Math.round(light.y)),
         phase: idx * 2.13,
       });
     });
@@ -633,10 +696,13 @@ export class Atmosphere {
   private updateLightRigs(
     rigs: LightRig[],
     nowMs: number,
+    dayNight: DayNightState,
     fireScale: number,
     fireAlpha: number,
     boost: number,
-    shadowSourcesOut: PointLightShadowSource[]
+    shadowSourcesOut: PointLightShadowSource[],
+    activeLightsOut: ReflectionLightInput[],
+    activeLanternsOut: LanternMothSource[]
   ): void {
     for (const rig of rigs) {
       if (rig.kind === 'fire') {
@@ -665,25 +731,51 @@ export class Atmosphere {
           shadowWeight: rig.shadowWeight,
           flickerScale: s,
         });
+        activeLightsOut.push({
+          x: rig.x,
+          y: rig.y,
+          radius: rig.radius,
+          color: ART_PALETTE.light.inner,
+          intensity: rig.intensity,
+        });
         continue;
       }
 
+      // Staggered dusk/dawn activation so street lamps & cottage windows switch off by day and light up at dusk
+      const act = computeLampActivation(dayNight, rig.seed, this.isInterior, nowMs);
       const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.16 * rig.flicker;
-      const haloBase = rig.kind === 'window' ? 0.04 + boost * 0.16 : 0.08 + boost * 0.18;
-      rig.halo.alpha = Math.min(0.32, haloBase * rig.intensity * shimmer);
+      const haloBase = rig.kind === 'window' ? 0.06 + boost * 0.16 : 0.09 + boost * 0.18;
+      rig.halo.alpha = act <= 0.01 ? 0 : Math.min(0.32, haloBase * rig.intensity * shimmer * act);
       if (rig.spill) {
-        const spillBase = rig.kind === 'window' ? 0.03 + boost * 0.14 : 0.05 + boost * 0.15;
-        rig.spill.alpha = Math.min(0.26, spillBase * rig.intensity * shimmer);
+        const spillBase = rig.kind === 'window' ? 0.04 + boost * 0.14 : 0.06 + boost * 0.15;
+        rig.spill.alpha = act <= 0.01 ? 0 : Math.min(0.26, spillBase * rig.intensity * shimmer * act);
       }
-      if (rig.kind === 'point') {
-        shadowSourcesOut.push({
-          x: rig.spillX ?? rig.x,
-          y: rig.spillY ?? rig.y,
+      if (act > 0.05) {
+        const gx = rig.spillX ?? rig.x;
+        const gy = rig.spillY ?? rig.y;
+        activeLightsOut.push({
+          x: gx,
+          y: gy,
           radius: rig.radius,
-          strength: rig.intensity * (0.25 + 0.7 * boost),
-          shadowWeight: rig.shadowWeight,
-          flickerScale: shimmer,
+          color: rig.color,
+          intensity: rig.intensity * act,
         });
+        if (rig.kind === 'point') {
+          shadowSourcesOut.push({
+            x: gx,
+            y: gy,
+            radius: rig.radius,
+            strength: rig.intensity * act * (0.3 + 0.65 * boost),
+            shadowWeight: rig.shadowWeight,
+            flickerScale: shimmer,
+          });
+          activeLanternsOut.push({
+            x: rig.x,
+            y: rig.y,
+            activation: act,
+            seed: rig.seed,
+          });
+        }
       }
     }
   }
@@ -699,12 +791,42 @@ export class Atmosphere {
     viewW: number,
     viewH: number,
     ambientTint: number,
+    dayNight: DayNightState,
+    weatherDarkness: number,
     nowMs: number,
     fireScale: number
   ): boolean {
     const sx = LIGHTMAP_W / Math.max(1, viewW);
     const sy = LIGHTMAP_H / Math.max(1, viewH);
     this.lightmapBg.tint = ambientTint;
+
+    // 1. Drifting cloud shadows across sunlit meadows (stamped before additive lights so lamps cut through)
+    const clouds = sampleCloudShadows(
+      dayNight,
+      weatherDarkness,
+      this.isInterior,
+      { x: camX, y: camY, w: viewW, h: viewH },
+      nowMs
+    );
+    const cloudTex = createRadialTexture(GLOW_SIZE_PX, ART_PALETTE.stone.deep, 1.35);
+    for (let i = 0; i < clouds.length; i++) {
+      const c = clouds[i]!;
+      let sp = this.lightmapCloudPool[i];
+      if (!sp) {
+        sp = new Sprite(cloudTex);
+        sp.anchor.set(0.5, 0.5);
+        this.lightmapCloudContainer.addChild(sp);
+        this.lightmapCloudPool.push(sp);
+      }
+      sp.visible = true;
+      sp.position.set((c.x - camX) * sx, (c.y - camY) * sy);
+      sp.width = c.width * sx;
+      sp.height = c.height * sy;
+      sp.alpha = c.alpha;
+    }
+    for (let i = clouds.length; i < this.lightmapCloudPool.length; i++) {
+      this.lightmapCloudPool[i]!.visible = false;
+    }
 
     let count = 0;
     const addSpot = (
@@ -727,7 +849,7 @@ export class Atmosphere {
         sp = new Sprite(tex);
         sp.anchor.set(0.5, 0.5);
         sp.blendMode = 'add';
-        this.lightmapStage.addChild(sp);
+        this.lightmapSpotsContainer.addChild(sp);
         this.lightmapPool.push(sp);
       } else if (sp.texture !== tex) {
         sp.texture = tex;
@@ -751,9 +873,11 @@ export class Atmosphere {
         // Bright crisp warm center right around logs & nearby chairs
         addSpot(rig.spillX, rig.spillY, d * 0.62, d * 0.48, ART_PALETTE.light.core, 0.72 * rig.intensity, 1.8);
       } else if (rig.kind === 'window') {
+        const act = computeLampActivation(dayNight, rig.seed, this.isInterior, nowMs);
+        if (act <= 0.02) continue;
         const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.1 * rig.flicker;
         const d = rig.baseDiameter * 1.45;
-        addSpot(rig.x, rig.y, d, d, ART_PALETTE.light.inner, 0.78 * rig.intensity * shimmer, 1.6);
+        addSpot(rig.x, rig.y, d, d, ART_PALETTE.light.inner, 0.78 * rig.intensity * shimmer * act, 1.6);
         if (rig.spillX !== undefined || rig.spillY !== undefined) {
           addSpot(
             rig.spillX ?? rig.x,
@@ -761,17 +885,19 @@ export class Atmosphere {
             d * 1.25,
             d * 0.68,
             ART_PALETTE.light.core,
-            0.85 * rig.intensity * shimmer,
+            0.85 * rig.intensity * shimmer * act,
             1.55
           );
         }
       } else {
-        // Point lamp / lantern
+        // Point lamp / lantern (dusk-activated)
+        const act = computeLampActivation(dayNight, rig.seed, this.isInterior, nowMs);
+        if (act <= 0.02) continue;
         const shimmer = 1 + Math.sin(nowMs * 0.0024 + rig.phase) * 0.1 * rig.flicker;
         const d = rig.baseDiameter * 1.25;
-        addSpot(rig.x, rig.y, d, d * 0.92, rig.color, 0.9 * rig.intensity * shimmer, 1.55);
+        addSpot(rig.x, rig.y, d, d * 0.92, rig.color, 0.9 * rig.intensity * shimmer * act, 1.55);
         if (rig.spillX !== undefined || rig.spillY !== undefined) {
-          addSpot(rig.spillX ?? rig.x, rig.spillY ?? rig.y + rig.radius * 0.8, d * 0.9, d * 0.55, ART_PALETTE.light.core, 0.65 * rig.intensity * shimmer, 1.7);
+          addSpot(rig.spillX ?? rig.x, rig.spillY ?? rig.y + rig.radius * 0.8, d * 0.9, d * 0.55, ART_PALETTE.light.core, 0.65 * rig.intensity * shimmer * act, 1.7);
         }
       }
     }
@@ -825,7 +951,16 @@ export class Atmosphere {
       this.lightmapTexture.destroy(true);
       this.lightmapTexture = null;
     }
+    if (!this.waterReflectionGraphics.destroyed) {
+      this.waterReflectionGraphics.destroy();
+    }
     this.lightmapStage.destroy({ children: true });
+  }
+
+  /** Subtle warm/cool 0xRRGGBB light tint for characters standing in lamp pools vs deep forest night shade. */
+  public getCharacterLightTint(x: number, y: number, nowMs = Date.now()): number {
+    const dayNight = this.lastDayNightState ?? this.getDayNightState(nowMs);
+    return computeCharacterLightTint(x, y, this.currentActiveLights, dayNight, this.isInterior);
   }
 
   public update(camera: Camera, nowMs = Date.now(), renderer?: Renderer): void {
@@ -844,6 +979,7 @@ export class Atmosphere {
     const weatherDarkness = this.stepTint(dt);
     this.currentWeatherDarkness = weatherDarkness;
     const dayNight = this.getDayNightState(nowMs);
+    this.lastDayNightState = dayNight;
     const composed = composeLighting({
       dayNight,
       biome: this.currentBiome,
@@ -862,6 +998,8 @@ export class Atmosphere {
       viewW,
       viewH,
       composed.ambientTint,
+      dayNight,
+      weatherDarkness,
       nowMs,
       scale
     );
@@ -957,13 +1095,111 @@ export class Atmosphere {
       this.sunbeamPool[i]!.visible = false;
     }
 
-    // 3. Static & dynamic asset lights (fires, windows, point lamps)
+    const viewRect = { x: camX, y: camY, w: viewW, h: viewH };
+
+    // 2c. Dawn & riverbank mist ribbons
+    const mistWisps = sampleMistWisps(
+      this.mistAnchors,
+      dayNight,
+      weatherDarkness,
+      this.isInterior,
+      viewRect,
+      nowMs
+    );
+    for (let i = 0; i < mistWisps.length; i++) {
+      const w = mistWisps[i]!;
+      const tex = createRadialTexture(GLOW_SIZE_PX, w.color, 1.45);
+      let sp = this.mistPool[i];
+      if (!sp) {
+        sp = new Sprite(tex);
+        sp.label = 'mistWisp';
+        sp.anchor.set(0.5, 0.5);
+        this.mistContainer.addChild(sp);
+        this.mistPool.push(sp);
+      } else if (sp.texture !== tex) {
+        sp.texture = tex;
+      }
+      sp.visible = true;
+      sp.position.set(w.x, w.y);
+      sp.width = w.width;
+      sp.height = w.height;
+      sp.alpha = w.alpha;
+    }
+    for (let i = mistWisps.length; i < this.mistPool.length; i++) {
+      this.mistPool[i]!.visible = false;
+    }
+
+    // 2d. Cozy cottage chimney smoke puffs (pixel-clustered soft silhouettes)
+    this.smokeGraphics.clear();
+    if (this.chimneys.length > 0) {
+      const puffs = sampleChimneySmoke(this.chimneys, dayNight, this.isRaining(), this.isInterior, nowMs);
+      for (const p of puffs) {
+        if (p.x < camX - 24 || p.x > camX + viewW + 24 || p.y < camY - 24 || p.y > camY + viewH + 24) continue;
+        const r = Math.max(2, Math.round(p.radius));
+        this.smokeGraphics.rect(p.x - r, p.y - Math.max(1, r - 1), r * 2, Math.max(2, (r - 1) * 2)).fill({ color: p.color, alpha: p.alpha * 0.72 });
+        this.smokeGraphics.rect(p.x - Math.max(1, r - 1), p.y - r, Math.max(2, (r - 1) * 2), r * 2).fill({ color: p.color, alpha: p.alpha * 0.55 });
+      }
+    }
+
+    // 3. Static & dynamic asset lights (fires, dusk-activated windows & street lamps)
     const pointSources: PointLightShadowSource[] = [];
-    this.updateLightRigs(this.staticRigs, nowMs, scale, alpha, composed.warmLightBoost, pointSources);
+    const activeLights: ReflectionLightInput[] = [];
+    const activeLanterns: LanternMothSource[] = [];
+    this.updateLightRigs(
+      this.staticRigs,
+      nowMs,
+      dayNight,
+      scale,
+      alpha,
+      composed.warmLightBoost,
+      pointSources,
+      activeLights,
+      activeLanterns
+    );
     if (this.dynamicRigs.length > 0) {
-      this.updateLightRigs(this.dynamicRigs, nowMs, scale, alpha, composed.warmLightBoost, pointSources);
+      this.updateLightRigs(
+        this.dynamicRigs,
+        nowMs,
+        dayNight,
+        scale,
+        alpha,
+        composed.warmLightBoost,
+        pointSources,
+        activeLights,
+        activeLanterns
+      );
+    }
+    for (const fl of this.transientLightsCache) {
+      if (fl.alpha > 0.05) {
+        activeLights.push({
+          x: fl.x,
+          y: fl.y,
+          radius: Math.max(28, fl.radius * 1.4),
+          color: fl.color,
+          intensity: fl.alpha * 0.7,
+        });
+      }
     }
     this.currentPointLightSources = pointSources;
+    this.currentActiveLights = activeLights;
+
+    // 3a. Rippling river / water reflections under lamps, campfires, windows, and sunset/moonlight
+    this.waterReflectionGraphics.clear();
+    if (this.waterTiles.length > 0 && !this.isInterior) {
+      const refs = sampleWaterReflections(
+        this.waterTiles,
+        activeLights,
+        dayNight,
+        viewRect,
+        nowMs,
+        this.isInterior
+      );
+      for (const r of refs) {
+        this.waterReflectionGraphics
+          .rect(r.x - Math.floor(r.width / 2), r.y, r.width, r.height)
+          .fill({ color: r.color, alpha: r.alpha });
+      }
+    }
 
     // 3b. Rising campfire embers (1x1 crisp sparks + subtle additive halo)
     this.emberGraphics.clear();
@@ -977,6 +1213,22 @@ export class Atmosphere {
         if (e.x < camX - 16 || e.x > camX + viewW + 16 || e.y < camY - 16 || e.y > camY + viewH + 16) continue;
         this.emberGraphics.rect(e.x - 1, e.y - 1, 3, 3).fill({ color: e.color, alpha: e.alpha * 0.2 });
         this.emberGraphics.rect(e.x, e.y, 1, 1).fill({ color: e.color, alpha: e.alpha });
+      }
+    }
+
+    // 3c. Sunbeam dust motes (day/golden) & tiny pixel lantern moths (dusk/night)
+    this.moteGraphics.clear();
+    if (sunBeams.length > 0) {
+      const motes = sampleSunbeamMotes(sunBeams, nowMs);
+      for (const m of motes) {
+        this.moteGraphics.rect(m.x - 1, m.y - 1, m.size + 2, m.size + 2).fill({ color: m.color, alpha: m.alpha * 0.2 });
+        this.moteGraphics.rect(m.x, m.y, m.size, m.size).fill({ color: m.color, alpha: m.alpha });
+      }
+    }
+    if (activeLanterns.length > 0) {
+      const moths = sampleLanternMoths(activeLanterns, this.isRaining(), this.isInterior, nowMs);
+      for (const m of moths) {
+        this.moteGraphics.rect(m.x, m.y, m.size, 1).fill({ color: m.color, alpha: m.alpha });
       }
     }
 

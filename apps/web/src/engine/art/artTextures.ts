@@ -56,7 +56,7 @@ export const art = {
   woodWall: (kind: WoodWallKind, look: WallLook = 'front') =>
     textureOf(`${kind}:${look}`, () => woodWall(kind, look)),
   boulder: (size: BoulderSize, v: number) => textureOf(`boulder_${size}:${v}`, () => boulder(size, v)),
-  cottage: () => textureOf('cottage', () => cottage()),
+  cottage: (lit = true) => textureOf(lit ? 'cottage' : 'cottage:day', () => cottage(lit)),
   steppingStone: (v: number) => textureOf(`stone:${v}`, () => tiles.steppingStone(v)),
   grassPatch: (mask: number) => textureOf(`grassPatch:${mask}`, () => tiles.grassPatch(mask)),
   dirtPatch: (mask: number) => textureOf(`dirtPatch:${mask}`, () => tiles.dirtPatch(mask)),
@@ -76,7 +76,7 @@ export const art = {
   campfire: (f: number) => textureOf(`campfire:${f}`, () => props.campfire(f)),
   /** The campfire's base alone, 32 x 32, for places that need a plain tile. */
   campfireTile: () => textureOf('campfire:tile', () => props.campfire(0).crop(0, props.CAMPFIRE_H - tiles.TILE, tiles.TILE, tiles.TILE)),
-  lanternPost: () => textureOf('lantern_post', () => props.lanternPost()),
+  lanternPost: (lit = true) => textureOf(lit ? 'lantern_post' : 'lantern_post:day', () => props.lanternPost(lit)),
   flower: (kind: number, f: number) => textureOf(`flower:${kind}:${f}`, () => props.flower(kind, f)),
   tuft: (v: number, f: number) => textureOf(`tuft:${v}:${f}`, () => props.tuft(v, f)),
 };

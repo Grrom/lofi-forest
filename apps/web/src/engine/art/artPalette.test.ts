@@ -4,6 +4,7 @@ import type { Pix } from './pix';
 import * as tiles from './tiles';
 import * as props from './props';
 import * as icons from './icons';
+import { cottage } from './house';
 import { SHAPES_PER_VARIANT, SWAY_FRAMES, TREE_VARIANTS, WIND_LEVELS, renderCanopy, renderTrunk, type WindLevel } from '../trees/treeArt';
 import { renderPose } from '../character/rig';
 import { CLIPS, poseFor, viewOf } from '../character/poses';
@@ -39,7 +40,9 @@ describe('generated art is fully opaque and follows the shared palette', () => {
       props.logSeat(),
       props.stool(),
       props.bench(),
-      props.lanternPost(),
+      props.lanternPost(true),
+      props.lanternPost(false),
+      cottage(false),
       ...range(props.CAMPFIRE_FRAMES).map(props.campfire),
       ...range(props.SWAY_FRAMES_SMALL).flatMap((f) => [
         ...range(props.FLOWER_KINDS).map((k) => props.flower(k, f)),

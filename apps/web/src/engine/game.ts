@@ -217,6 +217,10 @@ export class GameEngine {
     const atmosphere = new Atmosphere(this.layers.atmosphereLayer, parsed.campfires, {
       lights: this.mapRenderer?.lights ?? [],
       canopies: this.mapRenderer?.canopyAnchors ?? [],
+      waterTiles: this.mapRenderer?.waterTiles ?? [],
+      mistAnchors: this.mapRenderer?.mistAnchors ?? [],
+      chimneys: this.mapRenderer?.chimneys ?? [],
+      waterReflectionContainer: this.mapRenderer?.waterReflectionContainer,
       isInterior,
       interiorCenter,
       timeOfDay: StorageManager.get().timeOfDay,
@@ -1269,12 +1273,19 @@ export class GameEngine {
     this.mapRenderer?.update(now);
     this.stepCabinPixels(now);
 
-    // Update atmosphere (true 2D lightmap illumination, sunbeams, bloom, embers, rain, vignette)
+    // Update atmosphere (true 2D lightmap illumination, cloud shadows, mist, smoke, reflections, motes, moths)
     this.atmosphere?.update(this.camera, now, this.app?.renderer);
     if (this.atmosphere) {
+      const dayNightNow = this.atmosphere.getDayNightState(now);
       const shadow = this.atmosphere.currentShadowStyle;
       this.mapRenderer?.setShadowStyle?.(shadow);
-      this.player?.avatar?.setShadowStyle?.(shadow);
+      this.mapRenderer?.updateDuskSprites?.(dayNightNow, this.atmosphere.isInterior, now);
+      if (this.player?.avatar) {
+        this.player.avatar.setShadowStyle?.(shadow);
+        this.player.avatar.setLightTint?.(
+          this.atmosphere.getCharacterLightTint(this.player.x, this.player.y, now)
+        );
+      }
 
       // Project live directional sun shadows + 360° campfire/point-light shadows for chairs, props, trees & players
       if (this.mapRenderer?.updateCastShadows) {
@@ -1303,6 +1314,7 @@ export class GameEngine {
           for (const rp of this.netSync.remotePlayers.values()) {
             if (!rp.destroyed) {
               rp.setShadowStyle?.(shadow);
+              rp.setLightTint?.(this.atmosphere.getCharacterLightTint(rp.x, rp.y, now));
               const rpBase = rp.baseSprite;
               if (rpBase) {
                 casters.push({
@@ -1331,7 +1343,10 @@ export class GameEngine {
         this.mapRenderer.updateCastShadows(shadows);
       } else if (this.netSync?.remotePlayers) {
         for (const rp of this.netSync.remotePlayers.values()) {
-          if (!rp.destroyed) rp.setShadowStyle?.(shadow);
+          if (!rp.destroyed) {
+            rp.setShadowStyle?.(shadow);
+            rp.setLightTint?.(this.atmosphere.getCharacterLightTint(rp.x, rp.y, now));
+          }
         }
       }
     }

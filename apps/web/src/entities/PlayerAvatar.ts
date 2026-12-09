@@ -345,6 +345,12 @@ export class PlayerAvatar extends Container {
     this.shadow.alpha = style.alpha;
   }
 
+  /** Applies subtle warm/cool environmental light tinting to the character body & hat. */
+  public setLightTint(tint: number): void {
+    this.baseSprite.tint = tint;
+    this.hatLayer.tint = tint;
+  }
+
   public setShowNames(show: boolean): void {
     this.showNames = show;
     this.nameplate.visible = Boolean(this.playerName && this.showNames);

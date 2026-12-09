@@ -2,6 +2,7 @@
 // tiles (flat tones, light from the top left, a dark outline), and the living ones move: flowers and tufts sway, the fire
 // flickers and throws sparks. Pure: no Pixi.
 
+import { selOut } from './selout';
 import { PAL } from './palette';
 import { Pix, hash3, type Rgb } from './pix';
 
@@ -34,7 +35,7 @@ export function logSeat(): Pix {
       p.set(x, y, c);
     }
   }
-  return p.outline(B.darkest);
+  return selOut(p, true);
 }
 
 /** A round-topped stool on three legs. */
@@ -46,7 +47,7 @@ export function stool(): Pix {
   p.hline(9, 23, 14, B.base).hline(9, 24, 14, B.dark);
   p.ball(16, 14, 11, 4, [PW.mid, PW.shadow, PW.shadow, PW.deep]);
   p.ball(16, 12, 11, 5.5, [PW.highlight, PW.highlight, PW.mid, PW.shadow]);
-  return p.outline(B.darkest);
+  return selOut(p, true);
 }
 
 /** A bench: a backrest of two slats, a plank seat, two legs. */
@@ -59,7 +60,7 @@ export function bench(): Pix {
   slat(13);
   p.hline(2, 18, 28, B.dark).hline(2, 19, 28, B.base);
   for (let x = 3; x < 29; x++) if (hash3(x >> 2, 1, 910) < 0.25) p.set(x, 15, B.base);
-  return p.outline(B.darkest);
+  return selOut(p, false);
 }
 
 // ---- flowers and grass (they sway)
@@ -214,7 +215,7 @@ export const LANTERN_POST_H = 64;
  * wrought-iron scroll brackets, peaked iron hood, and a warm glowing glass lantern.
  * Base rests near the bottom of the 32x64 frame (baseY = 62) so it stands cleanly two tiles tall.
  */
-export function lanternPost(): Pix {
+export function lanternPost(lit = true): Pix {
   const p = new Pix(LANTERN_POST_W, LANTERN_POST_H);
 
   // ---- Stone plinth base (y = 54..61)
@@ -242,8 +243,10 @@ export function lanternPost(): Pix {
     .vline(14, 26, 27, B.pale)
     .vline(16, 26, 27, B.base)
     .vline(17, 26, 27, B.dark);
-  // Warm golden down-light bounce on upper timber post beneath the lantern
-  p.vline(14, 26, 8, PW.highlight).vline(15, 26, 7, PW.mid).vline(16, 26, 5, PW.shadow);
+  // Warm golden down-light bounce on upper timber post beneath the lantern when lit
+  if (lit) {
+    p.vline(14, 26, 8, PW.highlight).vline(15, 26, 7, PW.mid).vline(16, 26, 5, PW.shadow);
+  }
   // Subtle bark grain ticks
   p.set(15, 38, B.base).set(14, 42, B.mid).set(16, 49, B.dark);
   // Wrought-iron post bands at y = 33..34 and y = 46..47
@@ -266,17 +269,27 @@ export function lanternPost(): Pix {
   // Right decorative scroll arm
   p.set(20, 24, S.mid).set(21, 25, S.mid).set(21, 26, S.dark).set(20, 27, S.dark).set(19, 27, S.dark).set(18, 26, S.dark);
 
-  // ---- Glowing glass lantern chamber (y = 11..21, x = 11..20)
-  // Outer glass glow
-  p.rect(12, 12, 8, 10, LT.outer);
-  // Mid warm golden pane
-  p.rect(12, 13, 8, 8, LT.inner);
-  p.rect(13, 12, 6, 10, LT.inner);
-  // Bright luminous candle/filament core
-  p.rect(14, 14, 4, 6, LT.core);
-  p.rect(15, 13, 2, 8, LT.core);
-  // Subtle glass reflection glint top-left
-  p.set(13, 13, LT.core);
+  // ---- Glass lantern chamber (y = 11..21, x = 11..20)
+  if (lit) {
+    // Outer glass glow
+    p.rect(12, 12, 8, 10, LT.outer);
+    // Mid warm golden pane
+    p.rect(12, 13, 8, 8, LT.inner);
+    p.rect(13, 12, 6, 10, LT.inner);
+    // Bright luminous candle/filament core
+    p.rect(14, 14, 4, 6, LT.core);
+    p.rect(15, 13, 2, 8, LT.core);
+    // Subtle glass reflection glint top-left
+    p.set(13, 13, LT.core);
+  } else {
+    // Unlit daytime reflective sky glass
+    p.rect(12, 12, 8, 10, WA.deep);
+    p.rect(12, 12, 7, 8, WA.mid);
+    p.rect(13, 13, 4, 5, WA.shallow);
+    p.rect(13, 13, 2, 2, WA.shimmer);
+    // Unlit brass wick inside center
+    p.rect(15, 18, 2, 3, B.base);
+  }
   // Wrought-iron corner stiles & top/bottom sills framing the panes
   p.vline(11, 11, 11, S.light).set(11, 11, S.pale).set(11, 21, S.mid);
   p.vline(20, 11, 11, S.dark).set(20, 11, S.mid);
@@ -294,5 +307,5 @@ export function lanternPost(): Pix {
   // Finial spike
   p.set(15, 5, S.pale).set(16, 5, S.mid).set(15, 4, S.light).set(16, 4, S.dark);
 
-  return p.outline(S.dark);
+  return selOut(p, true);
 }

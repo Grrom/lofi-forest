@@ -1,6 +1,7 @@
 // Boulders in three sizes: knee high, waist high, and taller than a character. Faceted, lit from the top left, with moss
 // on the upward faces. Ground shadows are drawn by the map, not here. Pure: no Pixi.
 
+import { selOut } from './selout';
 import { PAL } from './palette';
 import { Pix, hash3 } from './pix';
 
@@ -103,7 +104,7 @@ export function boulder(size: BoulderSize, variant = 0): Pix {
   const p = new Pix(w, h);
   const lumps = LUMPS[size][variant % BOULDER_VARIANTS]!;
   lumps.forEach((l, i) => lump(p, l, variant * 17 + i * 5 + w));
-  p.outline(ST.deep);
+  selOut(p, true);
   // grass growing against the foot
   const left = Math.min(...lumps.map(([cx, , rx]) => cx - rx));
   const right = Math.max(...lumps.map(([cx, , rx]) => cx + rx));

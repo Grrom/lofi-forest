@@ -190,3 +190,558 @@ export function computeShadowStyle(
   // Base contact shadow stays directly under the object's feet while projected cast shadows sweep with the sun
   return { offsetX: 0, offsetY: 0, alpha };
 }
+
+// ---------------------------------------------------------------------------
+// 4. Staggered Dusk / Dawn Lamp & Window Activation
+// ---------------------------------------------------------------------------
+
+/**
+ * Deterministic 0..1 activation factor for street lanterns & cottage windows.
+ * Off (0) at bright midday so glass reflects sky and sun shadows stay crisp;
+ * switches on one by one with a gentle warm-up flicker through Golden Hour -> Twilight -> Night.
+ */
+export function computeLampActivation(
+  dayNight: DayNightState,
+  seed: number,
+  isInterior: boolean,
+  nowMs = 0
+): number {
+  if (isInterior) return 1;
+  // Normalize warmLightBoost: Day=0.32 -> 0, Dawn=0.55 -> ~0.28, Golden=0.78 -> ~0.55, Twilight=1.15 -> 1
+  const drive = Math.max(0, Math.min(1, (dayNight.warmLightBoost - 0.34) / 0.72));
+  const threshold = 0.14 + hash(seed | 0, 17, 701) * 0.42; // 0.14..0.56 staggered across dusk
+  const raw = (drive - threshold) / 0.14;
+  if (raw <= 0) return 0;
+  if (raw >= 1) return 1;
+  // Gentle 2-beat warm-up flutter right as the filament/wick catches
+  const flutter = 0.84 + 0.16 * Math.sin(nowMs * 0.018 + seed * 3.7);
+  return Math.max(0, Math.min(1, raw * flutter));
+}
+
+// ---------------------------------------------------------------------------
+// 5. Water Reflections (nearby lamp/fire shimmer + sunset/moonlight glints)
+// ---------------------------------------------------------------------------
+
+export interface WaterTileAnchor {
+  /** World center X of the water tile (px). */
+  x: number;
+  /** World center Y of the water tile (px). */
+  y: number;
+  /** Stable integer seed (tile index). */
+  seed: number;
+}
+
+export interface ReflectionLightInput {
+  x: number;
+  y: number;
+  radius: number;
+  color: string;
+  intensity: number;
+}
+
+export interface WaterReflectionSample {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  alpha: number;
+  color: string;
+}
+
+/**
+ * Computes rippling horizontal pixel reflection bars on visible water tiles:
+ * warm golden reflections under nearby street lights, campfires, windows & fireflies,
+ * plus subtle sunset/moonlight glints across open water.
+ */
+export function sampleWaterReflections(
+  waterTiles: readonly WaterTileAnchor[],
+  lights: readonly ReflectionLightInput[],
+  dayNight: DayNightState,
+  view: ViewRect,
+  nowMs: number,
+  isInterior = false
+): WaterReflectionSample[] {
+  if (isInterior || waterTiles.length === 0) return [];
+  const pad = 48;
+  const minX = view.x - pad;
+  const maxX = view.x + view.w + pad;
+  const minY = view.y - pad;
+  const maxY = view.y + view.h + pad;
+
+  const nightStrength = Math.max(0, Math.min(1, (dayNight.warmLightBoost - 0.4) / 0.9));
+  const isGoldenOrDawn = dayNight.phase === 'golden' || dayNight.phase === 'dawn';
+  const skyGlintStrength =
+    dayNight.phase === 'night'
+      ? 0.24
+      : dayNight.phase === 'twilight'
+        ? 0.18
+        : isGoldenOrDawn
+          ? 0.22
+          : 0.09;
+  const skyGlintColor = isGoldenOrDawn
+    ? ART_PALETTE.light.inner
+    : dayNight.phase === 'night' || dayNight.phase === 'twilight'
+      ? ART_PALETTE.light.raindrop
+      : ART_PALETTE.water.shimmer;
+
+  const out: WaterReflectionSample[] = [];
+  const t = nowMs * 0.0026;
+
+  for (const tile of waterTiles) {
+    if (tile.x < minX || tile.x > maxX || tile.y < minY || tile.y > maxY) continue;
+
+    // 1. Reflections from nearby glowing lights (street lanterns, campfires, windows, fireflies)
+    let bestLight: ReflectionLightInput | null = null;
+    let bestWeight = 0;
+    for (const light of lights) {
+      if (light.intensity <= 0.05) continue;
+      const reach = Math.max(72, light.radius * 1.45);
+      const dx = tile.x - light.x;
+      const dy = tile.y - light.y;
+      // Reflections stretch a bit further downward (south) on the water surface
+      const dist = Math.hypot(dx * 1.12, dy < 0 ? dy * 1.25 : dy * 0.88);
+      if (dist >= reach) continue;
+      const w = (1 - dist / reach) * light.intensity;
+      if (w > bestWeight) {
+        bestWeight = w;
+        bestLight = light;
+      }
+    }
+
+    if (bestLight && bestWeight > 0.08) {
+      const bars = bestWeight > 0.35 ? 3 : 2;
+      for (let b = 0; b < bars; b++) {
+        const phase = tile.seed * 0.73 + b * 2.1;
+        const sway = Math.sin(t * 1.3 + phase) * 2.8;
+        const pulse = 0.72 + 0.28 * Math.sin(t * 1.9 + phase * 1.4);
+        const width = Math.max(6, Math.round((9 + bestWeight * 11 - b * 2) * pulse));
+        const ry = Math.round(tile.y - 8 + b * 8 + Math.sin(t + phase) * 1.2);
+        const rx = Math.round(tile.x + sway);
+        const alpha = Math.min(0.46, bestWeight * (0.28 + 0.34 * nightStrength) * pulse);
+        if (alpha > 0.03) {
+          out.push({ x: rx, y: ry, width, height: 2, alpha, color: bestLight.color });
+        }
+      }
+      continue;
+    }
+
+    // 2. Ambient sky / sunset / moonlight shimmer on sparse open water tiles
+    if (hash(tile.seed, 3, 733) > 0.42) continue;
+    const phase = hash(tile.seed, 4, 739) * Math.PI * 2;
+    const shimmer = 0.5 + 0.5 * Math.sin(t * 0.9 + phase);
+    if (shimmer < 0.35) continue;
+    const sway = Math.sin(t * 1.1 + phase) * 2.2;
+    const width = Math.round(6 + shimmer * 8);
+    const rx = Math.round(tile.x + (hash(tile.seed, 5, 743) - 0.5) * 10 + sway);
+    const ry = Math.round(tile.y + (hash(tile.seed, 6, 751) - 0.5) * 14);
+    out.push({
+      x: rx,
+      y: ry,
+      width,
+      height: 2,
+      alpha: skyGlintStrength * shimmer,
+      color: skyGlintColor,
+    });
+  }
+
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 6. Drifting Cloud Shadows (Day / Dawn / Golden meadow depth)
+// ---------------------------------------------------------------------------
+
+export interface CloudShadowSample {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  alpha: number;
+}
+
+const CLOUD_CELL_W = 460;
+const CLOUD_CELL_H = 340;
+
+/**
+ * Slow-drifting broad cloud shadow patches sweeping diagonally downwind across the sunlit meadow.
+ * Rendered into the offscreen multiply lightmap before additive lights so bright lamps cut cleanly through.
+ */
+export function sampleCloudShadows(
+  dayNight: DayNightState,
+  weatherDarkness: number,
+  isInterior: boolean,
+  view: ViewRect,
+  nowMs: number
+): CloudShadowSample[] {
+  if (isInterior || !dayNight.sun.aboveHorizon) return [];
+  const overcast = Math.max(0, Math.min(1, weatherDarkness));
+  // Strongest in bright Day/Golden, softer in Dawn, fades out under full overcast rain
+  const strength = dayNight.sun.shadowStrength * (1 - overcast * 0.72);
+  if (strength <= 0.08) return [];
+
+  const driftX = (nowMs * 0.011) % (CLOUD_CELL_W * 16);
+  const driftY = (nowMs * 0.0038) % (CLOUD_CELL_H * 16);
+
+  const startCx = Math.floor((view.x - driftX - CLOUD_CELL_W) / CLOUD_CELL_W);
+  const endCx = Math.ceil((view.x + view.w - driftX + CLOUD_CELL_W) / CLOUD_CELL_W);
+  const startCy = Math.floor((view.y - driftY - CLOUD_CELL_H) / CLOUD_CELL_H);
+  const endCy = Math.ceil((view.y + view.h - driftY + CLOUD_CELL_H) / CLOUD_CELL_H);
+
+  const out: CloudShadowSample[] = [];
+  for (let cy = startCy; cy <= endCy; cy++) {
+    for (let cx = startCx; cx <= endCx; cx++) {
+      if (hash(cx, cy, 809) < 0.42) continue;
+      const ox = hash(cx, cy, 811) * CLOUD_CELL_W;
+      const oy = hash(cx, cy, 821) * CLOUD_CELL_H;
+      const x = cx * CLOUD_CELL_W + ox + driftX;
+      const y = cy * CLOUD_CELL_H + oy + driftY;
+      const width = 220 + hash(cx, cy, 823) * 190;
+      const height = 110 + hash(cx, cy, 827) * 95;
+      if (
+        x + width * 0.6 < view.x ||
+        x - width * 0.6 > view.x + view.w ||
+        y + height * 0.6 < view.y ||
+        y - height * 0.6 > view.y + view.h
+      ) {
+        continue;
+      }
+      const alpha = Math.min(0.16, (0.08 + hash(cx, cy, 829) * 0.06) * strength);
+      out.push({ x, y, width, height, alpha });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 7. Dawn & Riverbank Mist Ribbons
+// ---------------------------------------------------------------------------
+
+export interface MistAnchor {
+  x: number;
+  y: number;
+  seed: number;
+}
+
+export interface MistWispSample {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  alpha: number;
+  color: string;
+}
+
+/**
+ * Low translucent mist wisps hugging riverbanks and damp clearings at Dawn, Twilight/Night, and in Rain.
+ * Burns off cleanly during bright midday sun.
+ */
+export function sampleMistWisps(
+  anchors: readonly MistAnchor[],
+  dayNight: DayNightState,
+  weatherDarkness: number,
+  isInterior: boolean,
+  view: ViewRect,
+  nowMs: number
+): MistWispSample[] {
+  if (isInterior || anchors.length === 0) return [];
+  const overcast = Math.max(0, Math.min(1, weatherDarkness));
+  const phaseFactor =
+    dayNight.phase === 'dawn'
+      ? 0.95
+      : dayNight.phase === 'twilight'
+        ? 0.58
+        : dayNight.phase === 'night'
+          ? 0.68
+          : dayNight.phase === 'golden'
+            ? 0.18
+            : 0.0;
+  const density = Math.min(1, Math.max(phaseFactor, overcast * 0.85));
+  if (density <= 0.05) return [];
+
+  const pad = 160;
+  const minX = view.x - pad;
+  const maxX = view.x + view.w + pad;
+  const minY = view.y - pad;
+  const maxY = view.y + view.h + pad;
+
+  const color =
+    dayNight.phase === 'dawn'
+      ? ART_PALETTE.swatch.cream
+      : ART_PALETTE.light.raindrop;
+
+  const out: MistWispSample[] = [];
+  for (const a of anchors) {
+    if (a.x < minX || a.x > maxX || a.y < minY || a.y > maxY) continue;
+    const p1 = hash(a.seed, 1, 853);
+    const p2 = hash(a.seed, 2, 857);
+    const drift = Math.sin(nowMs * (0.00028 + p1 * 0.00018) + p2 * Math.PI * 2) * 28;
+    const bob = Math.cos(nowMs * 0.00035 + p1 * 6.28) * 5;
+    const breathe = 0.65 + 0.35 * Math.sin(nowMs * 0.00042 + p2 * 5.1);
+
+    const width = 120 + p1 * 90;
+    const height = 34 + p2 * 20;
+    const alpha = Math.min(0.18, (0.075 + p1 * 0.055) * density * breathe);
+    if (alpha <= 0.015) continue;
+
+    out.push({
+      x: a.x + drift,
+      y: a.y + bob,
+      width,
+      height,
+      alpha,
+      color,
+    });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 8. Cottage Chimney Smoke
+// ---------------------------------------------------------------------------
+
+export interface ChimneyAnchor {
+  x: number;
+  y: number;
+  seed: number;
+}
+
+export interface SmokePuffSample {
+  x: number;
+  y: number;
+  radius: number;
+  alpha: number;
+  color: string;
+}
+
+const SMOKE_PUFFS_PER_CHIMNEY = 9;
+
+/**
+ * Cozy drifting pixel smoke puffs rising from cottage chimneys.
+ * Always gently active, thickening slightly at Dawn, Twilight, Night, and in Rain.
+ */
+export function sampleChimneySmoke(
+  chimneys: readonly ChimneyAnchor[],
+  dayNight: DayNightState,
+  isRaining: boolean,
+  isInterior: boolean,
+  nowMs: number
+): SmokePuffSample[] {
+  if (isInterior || chimneys.length === 0) return [];
+  const cozyBoost =
+    dayNight.phase === 'night' || dayNight.phase === 'twilight'
+      ? 1.0
+      : dayNight.phase === 'dawn' || isRaining
+        ? 0.9
+        : dayNight.phase === 'golden'
+          ? 0.72
+          : 0.48;
+  const color =
+    dayNight.phase === 'night' || dayNight.phase === 'twilight'
+      ? ART_PALETTE.stone.highlight
+      : ART_PALETTE.swatch.cream;
+
+  const out: SmokePuffSample[] = [];
+  for (let cIdx = 0; cIdx < chimneys.length; cIdx++) {
+    const c = chimneys[cIdx]!;
+    for (let i = 0; i < SMOKE_PUFFS_PER_CHIMNEY; i++) {
+      const sA = hash(c.seed, i, 877);
+      const sB = hash(c.seed, i, 881);
+      const lifeMs = 3600 + sA * 1800;
+      const offsetMs = (i / SMOKE_PUFFS_PER_CHIMNEY) * lifeMs + sB * 400;
+      const age = (((nowMs + offsetMs) % lifeMs) + lifeMs) % lifeMs;
+      const u = age / lifeMs; // 0 at flue -> 1 aloft
+
+      const rise = 46 + sA * 24;
+      const windX = (isRaining ? 28 : 18) * Math.pow(u, 1.15);
+      const curl = Math.sin(u * Math.PI * 2.4 + sB * 6.28) * (3 + u * 5);
+
+      const x = Math.round(c.x + (sB - 0.5) * 4 + windX + curl);
+      const y = Math.round(c.y - 2 - u * rise);
+      const radius = 3.2 + u * 5.8;
+
+      const fadeIn = Math.min(1, u / 0.16);
+      const fadeOut = Math.max(0, 1 - Math.max(0, (u - 0.35) / 0.65));
+      const alpha = Math.min(0.42, fadeIn * fadeOut * 0.38 * cozyBoost);
+      if (alpha <= 0.025) continue;
+
+      out.push({ x, y, radius, alpha, color });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 9. Sunbeam Dust / Pollen Motes
+// ---------------------------------------------------------------------------
+
+export interface DustMoteSample {
+  x: number;
+  y: number;
+  size: number;
+  alpha: number;
+  color: string;
+}
+
+const MOTES_PER_BEAM = 5;
+
+/**
+ * Tiny golden pollen/dust motes drifting lazily strictly inside active canopy sunbeam shafts.
+ */
+export function sampleSunbeamMotes(
+  sunbeams: readonly SunbeamSample[],
+  nowMs: number
+): DustMoteSample[] {
+  if (sunbeams.length === 0) return [];
+  const out: DustMoteSample[] = [];
+
+  for (let bIdx = 0; bIdx < sunbeams.length; bIdx++) {
+    const beam = sunbeams[bIdx]!;
+    if (beam.alpha <= 0.02) continue;
+    // Direction along the beam axis (matches sun.beamRotation = atan2(-dx, dy))
+    const axisX = -Math.sin(beam.rotation);
+    const axisY = Math.cos(beam.rotation);
+    const perpX = axisY;
+    const perpY = -axisX;
+
+    for (let i = 0; i < MOTES_PER_BEAM; i++) {
+      const sA = hash(bIdx, i, 907);
+      const sB = hash(bIdx, i, 911);
+      const sC = hash(bIdx, i, 919);
+
+      const cycleMs = 5200 + sA * 3400;
+      const u = ((((nowMs + sB * cycleMs) % cycleMs) + cycleMs) % cycleMs) / cycleMs;
+      const along = (0.14 + u * 0.74) * beam.length;
+      const across =
+        (sC - 0.5) * beam.width * 0.68 +
+        Math.sin(nowMs * 0.0014 + sA * 6.28 + i) * 4.5;
+
+      const x = Math.round(beam.x + axisX * along + perpX * across);
+      const y = Math.round(beam.y + axisY * along + perpY * across);
+
+      const fade = Math.sin(u * Math.PI);
+      const twinkle = 0.62 + 0.38 * Math.sin(nowMs * 0.0042 + sB * 12.5);
+      const alpha = Math.min(0.85, fade * twinkle * (beam.alpha * 3.8));
+      if (alpha <= 0.04) continue;
+
+      out.push({
+        x,
+        y,
+        size: sC > 0.72 ? 2 : 1,
+        alpha,
+        color: sA > 0.4 ? ART_PALETTE.light.core : ART_PALETTE.light.inner,
+      });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 10. Lantern Moths (tiny pixel orbiters around lit street lamps at dusk/night)
+// ---------------------------------------------------------------------------
+
+export interface LanternMothSource {
+  x: number;
+  y: number;
+  activation: number;
+  seed: number;
+}
+
+export interface LanternMothSample {
+  x: number;
+  y: number;
+  size: number;
+  alpha: number;
+  color: string;
+}
+
+/**
+ * 2 tiny 1x1 / 2x1 warm-cream pixel moths fluttering around each lit street lantern head at dusk/night.
+ */
+export function sampleLanternMoths(
+  lanterns: readonly LanternMothSource[],
+  isRaining: boolean,
+  isInterior: boolean,
+  nowMs: number
+): LanternMothSample[] {
+  if (isInterior || isRaining || lanterns.length === 0) return [];
+  const out: LanternMothSample[] = [];
+
+  for (const lamp of lanterns) {
+    if (lamp.activation < 0.35) continue;
+    for (let i = 0; i < 2; i++) {
+      const sA = hash(lamp.seed, i, 941);
+      const sB = hash(lamp.seed, i, 947);
+      const speed = (0.0022 + sA * 0.0014) * (i === 0 ? 1 : -1);
+      const angle = nowMs * speed + sB * Math.PI * 2;
+      const rx = 7 + sA * 6;
+      const ry = 4 + sB * 4;
+      const x = Math.round(lamp.x + Math.cos(angle) * rx + Math.sin(angle * 2.1) * 2);
+      const y = Math.round(lamp.y + Math.sin(angle * 1.5) * ry);
+      const wing = 0.65 + 0.35 * Math.sin(nowMs * 0.022 + sA * 10);
+      const alpha = Math.min(0.9, lamp.activation * wing * 0.85);
+      out.push({
+        x,
+        y,
+        size: i === 0 ? 2 : 1,
+        alpha,
+        color: i === 0 ? ART_PALETTE.swatch.cream : ART_PALETTE.light.core,
+      });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------
+// 11. Warm / Cool Character Light Tinting
+// ---------------------------------------------------------------------------
+
+function lerpChannel(a: number, b: number, t: number): number {
+  return Math.max(0, Math.min(255, Math.round(a + (b - a) * t)));
+}
+
+/**
+ * Computes a subtle 0xRRGGBB tint for a character sprite based on nearby warm light pools
+ * vs deep forest twilight/night shade so avatars feel physically grounded in the lighting.
+ */
+export function computeCharacterLightTint(
+  x: number,
+  y: number,
+  lights: readonly ReflectionLightInput[],
+  dayNight: DayNightState,
+  isInterior: boolean
+): number {
+  let warmth = 0;
+  for (const light of lights) {
+    if (light.intensity <= 0.05) continue;
+    const reach = Math.max(48, light.radius * 1.15);
+    const dist = Math.hypot(x - light.x, y - light.y);
+    if (dist >= reach) continue;
+    const falloff = 1 - dist / reach;
+    warmth += falloff * falloff * light.intensity;
+  }
+  warmth = Math.min(1, warmth);
+
+  if (isInterior) {
+    const w = Math.min(1, 0.25 + warmth * 0.55);
+    const r = lerpChannel(255, 255, w);
+    const g = lerpChannel(255, 240, w);
+    const b = lerpChannel(255, 214, w);
+    return (r << 16) | (g << 8) | b;
+  }
+
+  // Night shade coolness when standing far from any warm light source
+  const nightness = Math.max(0, Math.min(1, (dayNight.warmLightBoost - 0.55) / 0.85));
+  const coolFactor = nightness * (1 - Math.min(1, warmth * 1.35));
+
+  // Start from pure neutral white, tint slightly warm amber in fire/lamp pools, cool moonlit blue in dark shade
+  let r = lerpChannel(255, 214, coolFactor * 0.65);
+  let g = lerpChannel(255, 224, coolFactor * 0.65);
+  let b = lerpChannel(255, 252, coolFactor * 0.65);
+
+  const warmBlend = warmth * (0.28 + 0.42 * nightness);
+  r = lerpChannel(r, 255, warmBlend);
+  g = lerpChannel(g, 232, warmBlend);
+  b = lerpChannel(b, 194, warmBlend);
+
+  return (r << 16) | (g << 8) | b;
+}

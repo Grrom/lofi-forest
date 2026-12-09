@@ -2,6 +2,7 @@
 // away, lit from the top left, under a mossy blue slate roof with a gable over the red door and a stone chimney.
 // Textures are broken pixel clusters; dark lines are kept for silhouettes, eaves and recesses. Pure: no Pixi.
 
+import { selOut } from './selout';
 import { PAL } from './palette';
 import { Pix, hash3 } from './pix';
 
@@ -11,6 +12,8 @@ export const COTTAGE_H = 208;
 export const COTTAGE_EAVE = 16;
 /** The doorway, in cottage pixels: it covers the third tile of the footprint. */
 export const COTTAGE_DOOR = { x: COTTAGE_EAVE + 64, y: COTTAGE_H - 58, w: 32, h: 46 };
+/** Chimney flue top center in cottage pixels, where cozy smoke puffs emerge. */
+export const COTTAGE_CHIMNEY = { x: 152, y: 13 } as const;
 
 export interface CottageWindow {
   readonly x: number;
@@ -159,7 +162,7 @@ function rake(p: Pix, top: Point, bottom: Point, width: number, lit: boolean) {
 }
 
 /** A lit window set into the wall: shadowed lintel and left reveal, a sill that catches the light. `lean` shears it. */
-function windowAt(p: Pix, x: number, y: number, w: number, h: number, lean = 0) {
+function windowAt(p: Pix, x: number, y: number, w: number, h: number, lean = 0, lit = true) {
   for (let i = -3; i < w + 3; i++) {
     const up = Math.round((i / w) * lean);
     for (let j = -3; j < h + 3; j++) {
@@ -168,13 +171,14 @@ function windowAt(p: Pix, x: number, y: number, w: number, h: number, lean = 0) 
       if (outside) c = j < 0 || i < 0 ? WD.deep : j >= h ? (j === h ? PW.highlight : PW.shadow) : PW.shadow;
       else if (i < 2 || j < 2) c = WD.shadow;
       else if (Math.abs(i - w / 2) < 1 || Math.abs(j - h / 2) < 1) c = PW.shadow;
-      else c = i < w / 2 && j < h / 2 ? LI.core : i > w / 2 && j > h / 2 ? LI.outer : LI.inner;
+      else if (lit) c = i < w / 2 && j < h / 2 ? LI.core : i > w / 2 && j > h / 2 ? LI.outer : LI.inner;
+      else c = i + j < (w + h) * 0.36 ? WA.shimmer : i < w * 0.62 && j < h * 0.62 ? WA.shallow : i > w * 0.72 || j > h * 0.72 ? WA.deep : WA.mid;
       p.set(x + i, y + j - up, c);
     }
   }
 }
 
-export function cottage(): Pix {
+export function cottage(lit = true): Pix {
   const p = new Pix(COTTAGE_W, COTTAGE_H);
   const bottom = COTTAGE_H - 1;
   const sideBase = (x: number) => bottom - recede(x - FRONT_R);
@@ -201,7 +205,7 @@ export function cottage(): Pix {
   p.vline(FRONT_R, WALL_TOP, bottom - WALL_TOP - FOOT_H, WD.deep);
 
   for (const win of COTTAGE_WINDOWS) {
-    windowAt(p, win.x, win.y, win.w, win.h, win.lean);
+    windowAt(p, win.x, win.y, win.w, win.h, win.lean, lit);
   }
 
   // the main roof: the front slope between its two rakes, with a level ridge
@@ -278,8 +282,9 @@ export function cottage(): Pix {
     for (let x = -12; x <= 12; x++) {
       const d = Math.hypot(x, y);
       if (d > 12) continue;
+      const pane = lit ? (x + y < 0 ? LI.core : LI.inner) : (x + y < -2 ? WA.shimmer : x + y < 2 ? WA.shallow : WA.mid);
       const c = d > 10 ? (x + y < 0 ? PW.highlight : PW.shadow) : d > 8 || (d > 6.5 && x + y < 0) ? WD.deep
-        : Math.abs(x) < 1 || Math.abs(y) < 1 ? PW.shadow : x + y < 0 ? LI.core : LI.inner;
+        : Math.abs(x) < 1 || Math.abs(y) < 1 ? PW.shadow : pane;
       p.set(cx + x, ay + y, c);
     }
   }
@@ -316,7 +321,7 @@ export function cottage(): Pix {
     p.rect(x, y, 3, 2, hash3(i, 5, 95) < 0.5 ? FO.mid : FO.shadow).set(x, y, FO.highlight);
   }
 
-  p.outline(WD.deep);
+  selOut(p, true);
 
   // where it meets the ground: one unbroken dark edge, then a few blades of grass over it
   p.hline(FRONT_L, bottom, FRONT_R - FRONT_L, ST.deep).hline(FRONT_L, bottom - 1, FRONT_R - FRONT_L, WD.deep);
