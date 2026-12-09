@@ -38,6 +38,8 @@ import {
 } from './ambientFx';
 import type { DayNightState } from './dayNight';
 import type { ProjectedSilhouette, SilhouetteCaster } from './castShadows';
+import { WaterGrid, type TileCoord, type WaterReflector } from './waterFx';
+import { WaterSurfaceLayer, type WaterUpdateContext } from './waterLayer';
 import { art } from './art/artTextures';
 import { COTTAGE_CHIMNEY, COTTAGE_EAVE, COTTAGE_H, COTTAGE_WINDOWS } from './art/house';
 import { applyAssetCollision, trunkSize } from '../systems/assetCollision';
@@ -812,6 +814,7 @@ export interface TiledMapRenderer {
   mistAnchors: MistAnchor[];
   chimneys: ChimneyAnchor[];
   waterReflectionContainer: Container;
+  waterReflectors: WaterReflector<Sprite>[];
   update(nowMs?: number): void;
   /** Shake whatever foliage stands on a tile. */
   rustle(tileX: number, tileY: number, nowMs?: number): void;
@@ -824,6 +827,8 @@ export interface TiledMapRenderer {
   updateCastShadows(shadows: readonly ProjectedSilhouette<Sprite>[]): void;
   /** Swap daytime unlit / dusk-lit sprite textures on street lamps & cottages in sync with Atmosphere. */
   updateDuskSprites(dayNight: DayNightState, isInterior: boolean, nowMs?: number): void;
+  /** Step lively water: rippled sprite reflections, bridge shadow/eddies, floating leaves, rain ripples, sparkles & fish. */
+  updateWater(ctx: Omit<WaterUpdateContext, 'reflectors'> & { dynamicReflectors?: readonly WaterReflector<Sprite>[] }): void;
 }
 
 type ShadowSpec = { rx: number; ry: number; y: number; dx?: number };
@@ -914,6 +919,7 @@ export function renderTiledMap(
   const mistAnchors: MistAnchor[] = [];
   const chimneys: ChimneyAnchor[] = [];
   const duskSprites: Array<{ sprite: Sprite; kind: 'lantern_post' | 'cottage'; seed: number; lit: boolean }> = [];
+  const lanternSprites = new Set<Sprite>();
   // Legacy no-catalog fallback only (when catalog AssetDefs are loaded, def.castsShadow is authoritative)
   const LEGACY_NON_CASTING_GIDS = new Set<number>([
     GID.CAMPFIRE, GID.TALL_GRASS, GID.FLOWER, GID.RUG, GID.DOOR, GID.STEPPING_STONE,
@@ -942,6 +948,7 @@ export function renderTiledMap(
     } else if (def?.id === 'lantern_post') {
       const seed = duskSeed ?? (Math.round(sprite.x) * 31 + Math.round(sprite.y));
       duskSprites.push({ sprite, kind: 'lantern_post', seed, lit: true });
+      lanternSprites.add(sprite);
     }
   };
   // Legacy fallbacks used only when no catalog AssetDef is present
@@ -1150,6 +1157,7 @@ export function renderTiledMap(
           if (isEntityLayer && gid === GID.COTTAGE) recordLegacyCottageLights(legacyDrawn, x, y);
           if (isEntityLayer && gid === GID.LANTERN_POST) {
             duskSprites.push({ sprite: legacyDrawn, kind: 'lantern_post', seed: y * map.width + x, lit: true });
+            lanternSprites.add(legacyDrawn);
           }
           if (isEntityLayer && gid === GID.WALL_WOOD_WINDOW) recordLegacyWindowBeam(x, y);
           if (isEntityLayer) recordSilhouetteCaster(legacyDrawn, undefined, gid);
@@ -1228,12 +1236,18 @@ export function renderTiledMap(
   }
   layers.entityLayer.sortChildren();
 
-  // Collect water tiles (for river/lake reflections) and riverbank/clearing anchors (for dawn & night mist)
+  // Collect water tiles, bridge/pier tiles, and riverbank/clearing anchors (for mist & lively water)
   const isWaterGid = (g: number) => {
     if (g === GID.WATER_0 || g === GID.WATER_1) return true;
     const d = loader.getAssetDefByGid(g);
     return d?.id === 'water_0' || d?.id === 'water_1';
   };
+  const isPierGid = (g: number) => {
+    if (g === GID.PIER_PLANKS) return true;
+    const d = loader.getAssetDefByGid(g);
+    return d?.id === 'pier_planks';
+  };
+  const pierTiles: TileCoord[] = [];
   for (let y = 0; y < map.height; y++) {
     for (let x = 0; x < map.width; x++) {
       const idx = y * map.width + x;
@@ -1249,6 +1263,8 @@ export function renderTiledMap(
         if (touchesLand && y % 3 === 0) {
           mistAnchors.push({ x: cx, y: cy, seed: idx });
         }
+      } else if (isPierGid(g)) {
+        pierTiles.push({ x, y });
       } else if (x % 8 === 2 && y % 6 === 3 && (g === GID.GRASS_0 || g === GID.GRASS_1)) {
         // Sparse clearing mist ribbons for Dawn morning haze
         mistAnchors.push({ x: cx, y: cy, seed: idx + 9000 });
@@ -1256,10 +1272,23 @@ export function renderTiledMap(
     }
   }
 
-  // Host container for rippling water reflections (below piers, players, castShadows & contactShadows)
-  const waterReflectionContainer = new Container();
-  waterReflectionContainer.label = 'waterReflectionsHost';
-  layers.groundDecorLayer.addChild(waterReflectionContainer);
+  // Strictly water-masked surface layer (fish, rippled sprite reflections, bridge shadow/eddies, leaves, rain ripples, sparkles)
+  const waterGrid = new WaterGrid(waterTiles, pierTiles, map.width, map.height, map.tileWidth);
+  const waterReflectors: WaterReflector<Sprite>[] = shadowCasters
+    .filter((c) =>
+      waterGrid.hasWaterNear(
+        c.footX,
+        c.footY,
+        c.kind === 'tree' || c.kind === 'building' ? 96 : 48,
+        c.kind === 'tree' || c.kind === 'building' ? 140 : 96
+      )
+    )
+    .map((c) => ({
+      ...c,
+      kind: lanternSprites.has(c.source) ? 'lantern' : c.kind,
+    }));
+  const waterLayer = new WaterSurfaceLayer(layers.groundDecorLayer, waterGrid);
+  const waterReflectionContainer = waterLayer.lightShimmerContainer;
 
   // Sprite-silhouette cast shadows sit right under contactShadows (so contactShadows stays top of groundDecorLayer).
   // A light 1.4px BlurFilter melts oblique skewX stair-steps into a soft penumbra while all world sprites stay crisp.
@@ -1328,6 +1357,14 @@ export function renderTiledMap(
     mistAnchors,
     chimneys,
     waterReflectionContainer,
+    waterReflectors,
+    updateWater(ctx: Omit<WaterUpdateContext, 'reflectors'> & { dynamicReflectors?: readonly WaterReflector<Sprite>[] }) {
+      const reflectors =
+        ctx.dynamicReflectors && ctx.dynamicReflectors.length > 0
+          ? [...waterReflectors, ...ctx.dynamicReflectors]
+          : waterReflectors;
+      waterLayer.update({ ...ctx, reflectors });
+    },
     updateDuskSprites(dayNight: DayNightState, isInterior: boolean, nowMs = Date.now()) {
       for (const item of duskSprites) {
         if (item.sprite.destroyed) continue;

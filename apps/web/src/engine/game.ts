@@ -18,6 +18,7 @@ import { isTileSolid } from '../systems/collision';
 import { applyAssetCollision } from '../systems/assetCollision';
 import { Atmosphere } from './atmosphere';
 import { projectDominantSilhouettes, type SilhouetteCaster } from './castShadows';
+import type { FishPlayerSample, WaterReflector } from './waterFx';
 import { NpcManager } from '../systems/npc/NpcManager';
 import type { NpcPlayerSample } from '../systems/npc/types';
 import { gameEvents } from './events';
@@ -1341,6 +1342,65 @@ export class GameEngine {
           view,
         });
         this.mapRenderer.updateCastShadows(shadows);
+
+        // Update lively river/lake layer: rippled upside-down reflections (riverside props + live players),
+        // bridge under-shadow & eddies, downstream leaves, rain ripples, sunlit sparkles & gliding fish
+        if (this.mapRenderer.updateWater) {
+          const dynamicReflectors: WaterReflector<Sprite>[] = [];
+          const fishPlayers: FishPlayerSample[] = [];
+          if (this.player?.avatar?.baseSprite) {
+            const base = this.player.avatar.baseSprite;
+            dynamicReflectors.push({
+              source: base,
+              footX: this.player.x,
+              footY: this.player.y,
+              anchorX: base.anchor.x,
+              anchorY: base.anchor.y,
+              flipX: base.scale.x < 0 ? -1 : 1,
+              liftPx: Math.max(0, -base.y),
+              kind: 'character',
+            });
+            fishPlayers.push({
+              x: this.player.x,
+              y: this.player.y,
+              speed: Math.hypot(this.player.velocity.x, this.player.velocity.y),
+              action: this.player.action,
+            });
+          }
+          if (this.netSync?.remotePlayers) {
+            for (const rp of this.netSync.remotePlayers.values()) {
+              if (!rp.destroyed && rp.baseSprite) {
+                const rpBase = rp.baseSprite;
+                dynamicReflectors.push({
+                  source: rpBase,
+                  footX: rp.x,
+                  footY: rp.y,
+                  anchorX: rpBase.anchor.x,
+                  anchorY: rpBase.anchor.y,
+                  flipX: rpBase.scale.x < 0 ? -1 : 1,
+                  liftPx: Math.max(0, -rpBase.y),
+                  kind: 'character',
+                });
+                fishPlayers.push({
+                  x: rp.x,
+                  y: rp.y,
+                  speed: rp.action === 'run' ? 95 : rp.action === 'walk' ? 40 : 0,
+                  action: rp.action,
+                });
+              }
+            }
+          }
+          this.mapRenderer.updateWater({
+            dayNight,
+            weatherDarkness: this.atmosphere.currentWeatherDarkness,
+            isRaining: this.atmosphere.isRaining(),
+            isInterior: this.atmosphere.isInterior,
+            view,
+            nowMs: now,
+            dynamicReflectors,
+            players: fishPlayers,
+          });
+        }
       } else if (this.netSync?.remotePlayers) {
         for (const rp of this.netSync.remotePlayers.values()) {
           if (!rp.destroyed) {
