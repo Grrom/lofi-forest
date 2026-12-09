@@ -26,7 +26,7 @@ import {
 } from './trees/treeArt';
 import { COVERED_ALPHA, TRUNK_COVERED_ALPHA, fadeToward, hides, type Cover } from './occlusion';
 import { getTreeTextures, type TreeTextureSet } from './trees/treeTextures';
-import { WorldArt, type TileLayerName } from './worldArt';
+import { WorldArt, isMossyLanternPost, type TileLayerName } from './worldArt';
 import { drawContactShadow, SHADOW_TINT } from './shadow';
 import {
   computeLampActivation,
@@ -40,6 +40,7 @@ import type { DayNightState } from './dayNight';
 import type { ProjectedSilhouette, SilhouetteCaster } from './castShadows';
 import { WaterGrid, type TileCoord, type WaterReflector } from './waterFx';
 import { WaterSurfaceLayer, type WaterUpdateContext } from './waterLayer';
+import { GroundFxLayer, type GroundFxUpdateContext } from './groundLayer';
 import { art } from './art/artTextures';
 import { COTTAGE_CHIMNEY, COTTAGE_EAVE, COTTAGE_H, COTTAGE_WINDOWS } from './art/house';
 import { applyAssetCollision, trunkSize } from '../systems/assetCollision';
@@ -814,6 +815,7 @@ export interface TiledMapRenderer {
   mistAnchors: MistAnchor[];
   chimneys: ChimneyAnchor[];
   waterReflectionContainer: Container;
+  waterNpcContainer: Container;
   waterReflectors: WaterReflector<Sprite>[];
   update(nowMs?: number): void;
   /** Shake whatever foliage stands on a tile. */
@@ -829,6 +831,8 @@ export interface TiledMapRenderer {
   updateDuskSprites(dayNight: DayNightState, isInterior: boolean, nowMs?: number): void;
   /** Step lively water: rippled sprite reflections, bridge shadow/eddies, floating leaves, rain ripples, sparkles & fish. */
   updateWater(ctx: Omit<WaterUpdateContext, 'reflectors'> & { dynamicReflectors?: readonly WaterReflector<Sprite>[] }): void;
+  /** Step ground-life FX: surface footsteps/footprints, falling canopy leaves & meadow dandelion seeds. */
+  updateGroundFx(ctx: GroundFxUpdateContext): void;
 }
 
 type ShadowSpec = { rx: number; ry: number; y: number; dx?: number };
@@ -918,7 +922,7 @@ export function renderTiledMap(
   const waterTiles: WaterTileAnchor[] = [];
   const mistAnchors: MistAnchor[] = [];
   const chimneys: ChimneyAnchor[] = [];
-  const duskSprites: Array<{ sprite: Sprite; kind: 'lantern_post' | 'cottage'; seed: number; lit: boolean }> = [];
+  const duskSprites: Array<{ sprite: Sprite; kind: 'lantern_post' | 'cottage'; seed: number; lit: boolean; mossy: boolean }> = [];
   const lanternSprites = new Set<Sprite>();
   // Legacy no-catalog fallback only (when catalog AssetDefs are loaded, def.castsShadow is authoritative)
   const LEGACY_NON_CASTING_GIDS = new Set<number>([
@@ -944,10 +948,12 @@ export function renderTiledMap(
         y: sprite.y + COTTAGE_CHIMNEY.y,
         seed,
       });
-      duskSprites.push({ sprite, kind: 'cottage', seed, lit: true });
+      duskSprites.push({ sprite, kind: 'cottage', seed, lit: true, mossy: false });
     } else if (def?.id === 'lantern_post') {
       const seed = duskSeed ?? (Math.round(sprite.x) * 31 + Math.round(sprite.y));
-      duskSprites.push({ sprite, kind: 'lantern_post', seed, lit: true });
+      const tx = Math.floor((sprite.x + map.tileWidth * 0.5) / map.tileWidth);
+      const ty = Math.floor((sprite.y + def.size.h - 1) / map.tileHeight);
+      duskSprites.push({ sprite, kind: 'lantern_post', seed, lit: true, mossy: isMossyLanternPost(map, tx, ty) });
       lanternSprites.add(sprite);
     }
   };
@@ -975,7 +981,7 @@ export function renderTiledMap(
       y: originY + COTTAGE_CHIMNEY.y,
       seed,
     });
-    duskSprites.push({ sprite, kind: 'cottage', seed, lit: true });
+    duskSprites.push({ sprite, kind: 'cottage', seed, lit: true, mossy: false });
   };
   const recordLegacyWindowBeam = (x: number, y: number) => {
     lights.push({
@@ -1156,7 +1162,7 @@ export function renderTiledMap(
         if (legacyDrawn) {
           if (isEntityLayer && gid === GID.COTTAGE) recordLegacyCottageLights(legacyDrawn, x, y);
           if (isEntityLayer && gid === GID.LANTERN_POST) {
-            duskSprites.push({ sprite: legacyDrawn, kind: 'lantern_post', seed: y * map.width + x, lit: true });
+            duskSprites.push({ sprite: legacyDrawn, kind: 'lantern_post', seed: y * map.width + x, lit: true, mossy: isMossyLanternPost(map, x, y) });
             lanternSprites.add(legacyDrawn);
           }
           if (isEntityLayer && gid === GID.WALL_WOOD_WINDOW) recordLegacyWindowBeam(x, y);
@@ -1288,14 +1294,15 @@ export function renderTiledMap(
       kind: lanternSprites.has(c.source) ? 'lantern' : c.kind,
     }));
   const waterLayer = new WaterSurfaceLayer(layers.groundDecorLayer, waterGrid);
+  const groundFxLayer = new GroundFxLayer(layers.groundDecorLayer, layers.entityLayer, map, canopyAnchors, reducedMotion);
   const waterReflectionContainer = waterLayer.lightShimmerContainer;
+  const waterNpcContainer = waterLayer.fishNpcContainer;
 
   // Sprite-silhouette cast shadows sit right under contactShadows (so contactShadows stays top of groundDecorLayer).
-  // A light 1.4px BlurFilter melts oblique skewX stair-steps into a soft penumbra while all world sprites stay crisp.
+  // Crisp 1:1 nearest-neighbor pixel-art silhouette shadows (no screen-space blur filter).
   const castShadows = new Container();
   castShadows.label = 'castShadows';
   castShadows.visible = false;
-  castShadows.filters = [new BlurFilter({ strength: 1.4, quality: 2, resolution: 1 })];
   const castShadowPool: Sprite[] = [];
   layers.groundDecorLayer.addChild(castShadows);
 
@@ -1357,6 +1364,7 @@ export function renderTiledMap(
     mistAnchors,
     chimneys,
     waterReflectionContainer,
+    waterNpcContainer,
     waterReflectors,
     updateWater(ctx: Omit<WaterUpdateContext, 'reflectors'> & { dynamicReflectors?: readonly WaterReflector<Sprite>[] }) {
       const reflectors =
@@ -1365,6 +1373,9 @@ export function renderTiledMap(
           : waterReflectors;
       waterLayer.update({ ...ctx, reflectors });
     },
+    updateGroundFx(ctx: GroundFxUpdateContext) {
+      groundFxLayer.update(ctx);
+    },
     updateDuskSprites(dayNight: DayNightState, isInterior: boolean, nowMs = Date.now()) {
       for (const item of duskSprites) {
         if (item.sprite.destroyed) continue;
@@ -1372,7 +1383,7 @@ export function renderTiledMap(
         if (shouldBeLit !== item.lit) {
           item.lit = shouldBeLit;
           item.sprite.texture =
-            item.kind === 'lantern_post' ? art.lanternPost(shouldBeLit) : art.cottage(shouldBeLit);
+            item.kind === 'lantern_post' ? art.lanternPost(shouldBeLit, item.mossy) : art.cottage(shouldBeLit);
         }
       }
     },
@@ -1405,7 +1416,7 @@ export function renderTiledMap(
         }
         sp.visible = true;
         sp.anchor.set(s.anchorX, s.anchorY);
-        sp.position.set(s.x, s.y);
+        sp.position.set(Math.round(s.x), Math.round(s.y));
         sp.scale.set(s.scaleX, s.scaleY);
         sp.skew.set(s.skewX, 0);
         sp.alpha = s.alpha;

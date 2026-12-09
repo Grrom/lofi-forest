@@ -7,13 +7,16 @@ import { GID } from './starterMapData';
 import type { ParsedTiledMap } from './tiled';
 import { art } from './art/artTextures';
 import { hash3 } from './art/pix';
-import { tileVariant } from './art/pixelArt';
+import { pictureOverride, tileVariant } from './art/pixelArt';
 import {
+  DIRT_SPAN,
   DIRT_VARIANTS,
   FLOOR_VARIANTS,
   GRASS_FLOWER_VARIANTS,
+  GRASS_SPAN,
   GRASS_VARIANTS,
   CORNER,
+  SAND_SPAN,
   SAND_VARIANTS,
   STONE_VARIANTS,
   SIDE,
@@ -37,16 +40,48 @@ import {
   FLOWER_KINDS,
   SWAY_FRAMES_SMALL,
   SWAY_FRAME_MS_SMALL,
+  LOG_SEAT_VARIANTS,
   TUFT_VARIANTS,
 } from './art/props';
+import {
+  MEADOW_SPRIG_VARIANTS,
+  PATH_ACCENT_VARIANTS,
+  WOODLAND_FLOOR_VARIANTS,
+} from './art/groundDecor';
 
 export const SEAT_SORT_LIFT_PX = 10;
+
+/** Deterministic mossy lantern post selection: riverside & woodland posts naturally grow moss and ivy. */
+export function isMossyLanternPost(
+  map: ParsedTiledMap,
+  x: number,
+  y: number
+): boolean {
+  const at = (layer: number[], tx: number, ty: number) =>
+    tx < 0 || ty < 0 || tx >= map.width || ty >= map.height ? 0 : layer[ty * map.width + tx] ?? 0;
+
+  // Keep lamps right beside a cottage frontage neat & tended
+  for (let dy = -3; dy <= 1; dy++) {
+    for (let dx = -3; dx <= 3; dx++) {
+      if (at(map.entities, x + dx, y + dy) === GID.COTTAGE) return false;
+    }
+  }
+  // Riverside / bridge-side lamps always gather lush damp moss
+  for (let dy = -2; dy <= 2; dy++) {
+    for (let dx = -2; dx <= 2; dx++) {
+      const g = at(map.ground, x + dx, y + dy);
+      if (g === GID.WATER_0 || g === GID.WATER_1 || g === GID.PIER_PLANKS) return true;
+    }
+  }
+  return hash3(x, y, 313) < 0.5;
+}
+
 
 export type TileLayerName = 'ground' | 'decor' | 'entities';
 
 interface Swayer {
   sprite: Sprite;
-  kind: 'flower' | 'tuft';
+  kind: 'flower' | 'tuft' | 'sprig';
   variant: number;
   phase: number;
   frame: number;
@@ -58,26 +93,37 @@ const PATCH_COVER = 0.32;
 const PATCH_GRAIN = 3;
 
 /** Smooth noise over tile corners, so patches are a few tiles across and the same on every load. */
-function inPatch(x: number, y: number, seed: number): boolean {
-  const gx = Math.floor(x / PATCH_GRAIN), gy = Math.floor(y / PATCH_GRAIN);
-  const u = x / PATCH_GRAIN - gx, v = y / PATCH_GRAIN - gy;
+function inPatch(x: number, y: number, seed: number, grain = PATCH_GRAIN, cover = PATCH_COVER): boolean {
+  const gx = Math.floor(x / grain), gy = Math.floor(y / grain);
+  const u = x / grain - gx, v = y / grain - gy;
   const n = (dx: number, dy: number) => hash3(gx + dx, gy + dy, seed);
   const value = (n(0, 0) * (1 - u) + n(1, 0) * u) * (1 - v) + (n(0, 1) * (1 - u) + n(1, 1) * u) * v;
-  return value < PATCH_COVER + (hash3(x, y, seed + 1) - 0.5) * 0.2;
+  return value < cover + (hash3(x, y, seed + 1) - 0.5) * 0.18;
 }
 
-/** Which corners of tile (x, y) lie in a patch. */
-export function patchMask(x: number, y: number, seed: number): number {
+/** Which corners of tile (x, y) lie in a patch (optional `allowCorner` keeps patches smoothly away from path edges). */
+export function patchMask(
+  x: number,
+  y: number,
+  seed: number,
+  grain = PATCH_GRAIN,
+  cover = PATCH_COVER,
+  allowCorner?: (cx: number, cy: number) => boolean
+): number {
+  const ok = (cx: number, cy: number) => (!allowCorner || allowCorner(cx, cy)) && inPatch(cx, cy, seed, grain, cover);
   return (
-    (inPatch(x, y, seed) ? CORNER.NW : 0) |
-    (inPatch(x + 1, y, seed) ? CORNER.NE : 0) |
-    (inPatch(x + 1, y + 1, seed) ? CORNER.SE : 0) |
-    (inPatch(x, y + 1, seed) ? CORNER.SW : 0)
+    (ok(x, y) ? CORNER.NW : 0) |
+    (ok(x + 1, y) ? CORNER.NE : 0) |
+    (ok(x + 1, y + 1) ? CORNER.SE : 0) |
+    (ok(x, y + 1) ? CORNER.SW : 0)
   );
 }
 
 /** Fraction of open meadow that gets a tuft of tall grass. */
-const TUFT_DENSITY = 0.045;
+const TUFT_DENSITY = 0.048;
+const MEADOW_SPRIG_DENSITY = 0.032;
+const WOODLAND_FLOOR_DENSITY = 0.62;
+const PATH_ACCENT_DENSITY = 0.3;
 
 /**
  * The map's generated art: picks the picture for each tile (grass that isn't a stamp, shorelines where water meets land, a
@@ -203,27 +249,98 @@ export class WorldArt {
     if (mask) this.place(texture(mask), x, y, this.overlay);
   }
 
-  /** Meadow tile with any deeper-grass patch over it. */
+  /** True only if all 4 tiles touching corner (cx, cy) are grass, so patches taper cleanly before path/water edges. */
+  private isGrassCorner(cx: number, cy: number): boolean {
+    const g = this.map.ground;
+    return (
+      isGrass(this.at(g, cx - 1, cy - 1)) &&
+      isGrass(this.at(g, cx, cy - 1)) &&
+      isGrass(this.at(g, cx - 1, cy)) &&
+      isGrass(this.at(g, cx, cy))
+    );
+  }
+
+  /** Meadow tile with 100%-opaque cel-shaded sunlit clearings and cool deeper-grass hollows. */
   private meadow(texture: Sprite['texture'], x: number, y: number, into: Container): Sprite {
     const sprite = this.place(texture, x, y, into);
-    this.patch(art.grassPatch, x, y, 1200);
+    const allow = (cx: number, cy: number) => this.isGrassCorner(cx, cy);
+    const sunMask = patchMask(x, y, 1250, 4, 0.22, allow);
+    if (sunMask) this.place(art.grassSunPatch(sunMask), x, y, this.overlay);
+    const shadeMask = patchMask(x, y, 1200, PATCH_GRAIN, PATCH_COVER, allow);
+    if (shadeMask) this.place(art.grassPatch(shadeMask), x, y, this.overlay);
     return sprite;
   }
 
-  /** Bare earth: its blotches, then whatever lies higher spilling over from the tiles round it. */
+  /** Continuous 4x4 seamless meadow turf so neighbouring grass tiles never show a straight 32px seam. */
+  private grassTexture(x: number, y: number): Sprite['texture'] {
+    const cell = (((x % GRASS_SPAN) + GRASS_SPAN) % GRASS_SPAN) + (((y % GRASS_SPAN) + GRASS_SPAN) % GRASS_SPAN) * GRASS_SPAN;
+    return art.grassField(cell);
+  }
+
+  /** True only if all 4 tiles touching corner (cx, cy) match `gid`, preventing 90° patch cutoffs at transitions. */
+  private isUniformGroundCorner(cx: number, cy: number, gid: number): boolean {
+    const g = this.map.ground;
+    return (
+      this.at(g, cx - 1, cy - 1) === gid &&
+      this.at(g, cx, cy - 1) === gid &&
+      this.at(g, cx - 1, cy) === gid &&
+      this.at(g, cx, cy) === gid
+    );
+  }
+
+  private dirtTexture(x: number, y: number): Sprite['texture'] {
+    const cell = (((x % DIRT_SPAN) + DIRT_SPAN) % DIRT_SPAN) + (((y % DIRT_SPAN) + DIRT_SPAN) % DIRT_SPAN) * DIRT_SPAN;
+    return art.dirtField(cell);
+  }
+
+  private sandTexture(x: number, y: number): Sprite['texture'] {
+    const cell = (((x % SAND_SPAN) + SAND_SPAN) % SAND_SPAN) + (((y % SAND_SPAN) + SAND_SPAN) % SAND_SPAN) * SAND_SPAN;
+    return art.sandField(cell);
+  }
+
+  /** Bare earth: soft seamless hollows, then whatever lies higher spilling smoothly over from neighbouring tiles. */
   private earth(texture: Sprite['texture'], x: number, y: number, into: Container): Sprite {
     const sprite = this.place(texture, x, y, into);
-    this.patch(art.dirtPatch, x, y, 1300);
     const { ground, width, height } = this.map;
+    const here = this.at(ground, x, y);
+    const earthMask = patchMask(x, y, 1300, PATCH_GRAIN, PATCH_COVER, (cx, cy) =>
+      this.isUniformGroundCorner(cx, cy, here)
+    );
+    if (earthMask) {
+      const patchTex = here === GID.SAND_PATH ? art.sandPatch(earthMask) : art.dirtPatch(earthMask);
+      this.place(patchTex, x, y, this.overlay);
+    }
     const variant = Math.floor(hash3(x, y, 4) * SPILL_VARIANTS);
     // sand lies lowest, then dirt, then meadow
     const higher: [SpillGround, (gid: number) => boolean][] = [['grass', isGrass]];
-    if (this.at(ground, x, y) === GID.SAND_PATH) higher.unshift(['dirt', (gid) => gid === GID.DIRT_PATH]);
+    if (here === GID.SAND_PATH) higher.unshift(['dirt', (gid) => gid === GID.DIRT_PATH]);
     for (const [kind, test] of higher) {
       const mask = neighbourMask(ground, width, height, x, y, test);
       if (mask) this.place(art.spill(mask, kind, variant), x, y, this.overlay);
     }
     return sprite;
+  }
+
+  /** Pick among the 3 cozy log seat variations when catalog variants are loaded (keeps starter-map fallback clean). */
+  private logSeatLook(x: number, y: number): number {
+    if (!pictureOverride('logSeat:1')) return 0;
+    return Math.floor(hash3(x, y, 120) * LOG_SEAT_VARIANTS);
+  }
+
+  /** Pick weathered & mossy wooden bridge tile variants (~62% lush mossy planks when catalog variants exist). */
+  private pierLook(mask: number, x: number, y: number): number {
+    if (!pictureOverride(`pier:${mask}:4`)) {
+      return tileVariant((v) => (v ? `pier:${mask}:${v}` : `pier:${mask}`), 1, x, y, 11);
+    }
+    const r = hash3(x, y, 114);
+    const mossyChoices = [2, 4, 5];
+    if (r < 0.62) {
+      return mossyChoices[(x * 2 + y * 3 + Math.floor(hash3(x, y, 115) * 2)) % mossyChoices.length]!;
+    }
+    if (r < 0.8) {
+      return hash3(x, y, 116) < 0.5 ? 1 : 3;
+    }
+    return 0;
   }
 
   /** Mask of the sides of (x, y) whose neighbour satisfies `test`. */
@@ -253,21 +370,20 @@ export class WorldArt {
     if (layer === 'ground') {
       switch (gen) {
         case 'proc:grass_0':
-          return this.meadow(art.grass(variant((v) => `grass:${v}`, GRASS_VARIANTS, 1)), x, y, into);
+          return this.meadow(this.grassTexture(x, y), x, y, into);
         case 'proc:grass_1':
           return this.meadow(art.grassFlowers(variant((v) => `grassFlowers:${v}`, GRASS_FLOWER_VARIANTS, 2)), x, y, into);
-        case 'proc:dirt_path': return this.earth(art.dirt(variant((v) => `dirt:${v}`, DIRT_VARIANTS, 3)), x, y, into);
+        case 'proc:dirt_path': return this.earth(this.dirtTexture(x, y), x, y, into);
         case 'proc:sand_path':
-          return this.earth(art.sand(variant((v) => `sand:${v}`, SAND_VARIANTS, 12)), x, y, into);
+          return this.earth(this.sandTexture(x, y), x, y, into);
         case 'proc:water_0':
         case 'proc:water_1':
           return this.waterTile(x, y, into);
         case 'proc:wooden_floor':
           return this.place(art.floor(variant((v) => `floor:${v}`, FLOOR_VARIANTS, 6)), x, y, into);
-        case 'proc:pier_planks':
-          {
+        case 'proc:pier_planks': {
           const mask = this.sides(m.ground, x, y, isWater);
-          const look = variant((v) => (v ? `pier:${mask}:${v}` : `pier:${mask}`), 1, 11);
+          const look = this.pierLook(mask, x, y);
           return this.place(art.pier(mask, look), x, y, into);
         }
         default:
@@ -330,7 +446,7 @@ export class WorldArt {
         sprite = this.place(art.door(), x, y, into);
         break;
       case 'proc:log_seat':
-        sprite = this.place(art.logSeat(), x, y, into);
+        sprite = this.place(art.logSeat(this.logSeatLook(x, y)), x, y, into);
         break;
       case 'proc:stool':
         sprite = this.place(art.stool(), x, y, into);
@@ -344,7 +460,7 @@ export class WorldArt {
         break;
       }
       case 'proc:lantern_post':
-        sprite = this.place(art.lanternPost(), x, y + 1 - def.size.h / m.tileHeight, into, false);
+        sprite = this.place(art.lanternPost(true, isMossyLanternPost(m, x, y)), x, y + 1 - def.size.h / m.tileHeight, into, false);
         break;
       default:
         return null;
@@ -369,21 +485,20 @@ export class WorldArt {
     if (layer === 'ground') {
       switch (gid) {
         case GID.GRASS_0:
-          return this.meadow(art.grass(variant((v) => `grass:${v}`, GRASS_VARIANTS, 1)), x, y, into);
+          return this.meadow(this.grassTexture(x, y), x, y, into);
         case GID.GRASS_1:
           return this.meadow(art.grassFlowers(variant((v) => `grassFlowers:${v}`, GRASS_FLOWER_VARIANTS, 2)), x, y, into);
         case GID.DIRT_PATH: return this.earth(art.dirt(variant((v) => `dirt:${v}`, DIRT_VARIANTS, 3)), x, y, into);
         case GID.SAND_PATH:
-          return this.earth(art.sand(variant((v) => `sand:${v}`, SAND_VARIANTS, 12)), x, y, into);
+          return this.earth(this.sandTexture(x, y), x, y, into);
         case GID.WATER_0:
         case GID.WATER_1:
           return this.waterTile(x, y, into);
         case GID.WOODEN_FLOOR:
           return this.place(art.floor(variant((v) => `floor:${v}`, FLOOR_VARIANTS, 6)), x, y, into);
-        case GID.PIER_PLANKS:
-          {
+        case GID.PIER_PLANKS: {
           const mask = this.sides(m.ground, x, y, isWater);
-          const look = variant((v) => (v ? `pier:${mask}:${v}` : `pier:${mask}`), 1, 11);
+          const look = this.pierLook(mask, x, y);
           return this.place(art.pier(mask, look), x, y, into);
         }
         default:
@@ -448,7 +563,7 @@ export class WorldArt {
         sprite = this.place(art.door(), x, y, into);
         break;
       case GID.LOG_SEAT:
-        sprite = this.place(art.logSeat(), x, y, into);
+        sprite = this.place(art.logSeat(this.logSeatLook(x, y)), x, y, into);
         break;
       case GID.STOOL:
         sprite = this.place(art.stool(), x, y, into);
@@ -463,7 +578,7 @@ export class WorldArt {
         break;
       }
       case GID.LANTERN_POST:
-        sprite = this.place(art.lanternPost(), x, y + 1 - LANTERN_POST_H / m.tileHeight, into, false);
+        sprite = this.place(art.lanternPost(true, isMossyLanternPost(m, x, y)), x, y + 1 - LANTERN_POST_H / m.tileHeight, into, false);
         break;
       default:
         return null;
@@ -476,17 +591,72 @@ export class WorldArt {
     return sprite;
   }
 
-  /** Tufts of tall grass on open meadow, so a field has something moving in it. */
+  /**
+   * Tufts of tall grass on open meadow, plus micro-biome woodland floor overlays around trees & boulders,
+   * swaying meadow sprigs (clover/dandelions), and subtle weathered accents along dirt & sand paths.
+   */
   scatterTufts(into: Container): void {
     const m = this.map;
+    const isWoodlandAnchor = (gid: number) =>
+      gid === GID.TREE_TRUNK ||
+      gid === GID.BOULDER_SMALL ||
+      gid === GID.BOULDER_MEDIUM ||
+      gid === GID.BOULDER_LARGE;
+
+    const nearWoodlandAnchor = (tx: number, ty: number): boolean => {
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          if (isWoodlandAnchor(this.at(m.entities, tx + dx, ty + dy))) return true;
+        }
+      }
+      return false;
+    };
+
     for (let y = 0; y < m.height; y++) {
       for (let x = 0; x < m.width; x++) {
         const i = y * m.width + x;
-        if (m.ground[i] !== GID.GRASS_0 || m.decor[i] > 0 || m.entities[i] > 0 || m.canopy[i] > 0) continue;
-        if (hash3(x, y, 555) >= TUFT_DENSITY) continue;
-        const variant = Math.floor(hash3(x, y, 556) * TUFT_VARIANTS), phase = Math.floor(hash3(x, y, 557) * SWAY_FRAMES_SMALL);
-        const sprite = this.place(art.tuft(variant, 0), x, y, into);
-        this.swayers.push({ sprite, kind: 'tuft', variant, phase, frame: 0 });
+        const g = m.ground[i];
+        const hasDecor = m.decor[i] > 0;
+        const hasEntity = m.entities[i] > 0;
+        const hasCanopy = m.canopy[i] > 0;
+
+        // 1. Dirt / sand path weathered accents (pebbles, stray grass blades, fallen twigs/leaves)
+        if ((g === GID.DIRT_PATH || g === GID.SAND_PATH) && !hasDecor && !hasEntity) {
+          if (hash3(x, y, 571) < PATH_ACCENT_DENSITY) {
+            const v = Math.floor(hash3(x, y, 572) * PATH_ACCENT_VARIANTS);
+            this.place(art.pathAccent(v), x, y, into);
+          }
+          continue;
+        }
+
+        if (!isGrass(g) || hasDecor) continue;
+
+        // 2. Woodland floor micro-biome around tree trunks & boulders (moss, fallen leaves, mushrooms, twigs)
+        const woodlandHere = !hasEntity && (hasCanopy || nearWoodlandAnchor(x, y));
+        if (woodlandHere) {
+          if (hash3(x, y, 561) < WOODLAND_FLOOR_DENSITY) {
+            const v = Math.floor(hash3(x, y, 562) * WOODLAND_FLOOR_VARIANTS);
+            this.place(art.woodlandFloor(v), x, y, into);
+          }
+          continue;
+        }
+
+        if (g !== GID.GRASS_0 || hasEntity || hasCanopy) continue;
+
+        // 3. Open meadow swaying tufts & clover/dandelion sprigs
+        const r = hash3(x, y, 555);
+        if (r < TUFT_DENSITY) {
+          const variant = Math.floor(hash3(x, y, 556) * TUFT_VARIANTS);
+          const phase = Math.floor(hash3(x, y, 557) * SWAY_FRAMES_SMALL);
+          const sprite = this.place(art.tuft(variant, 0), x, y, into);
+          this.swayers.push({ sprite, kind: 'tuft', variant, phase, frame: 0 });
+        } else if (r < TUFT_DENSITY + MEADOW_SPRIG_DENSITY) {
+          const variant = Math.floor(hash3(x, y, 558) * MEADOW_SPRIG_VARIANTS);
+          const phase = Math.floor(hash3(x, y, 559) * SWAY_FRAMES_SMALL);
+          const sprite = this.place(art.meadowSprig(variant, 0), x, y, into);
+          this.swayers.push({ sprite, kind: 'sprig', variant, phase, frame: 0 });
+        }
       }
     }
   }
@@ -546,7 +716,12 @@ export class WorldArt {
       const frame = (sway + s.phase) % SWAY_FRAMES_SMALL;
       if (frame !== s.frame) {
         s.frame = frame;
-        s.sprite.texture = s.kind === 'flower' ? art.flower(s.variant, frame) : art.tuft(s.variant, frame);
+        s.sprite.texture =
+          s.kind === 'flower'
+            ? art.flower(s.variant, frame)
+            : s.kind === 'sprig'
+              ? art.meadowSprig(s.variant, frame)
+              : art.tuft(s.variant, frame);
       }
     }
   }

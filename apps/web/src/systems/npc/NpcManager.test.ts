@@ -4,7 +4,9 @@ import { ART_PALETTE } from '@lofi/shared';
 import { evaluateDayNight } from '../../engine/dayNight';
 import { generateStarterMap } from '../../engine/starterMapData';
 import { parseTiledMap } from '../../engine/tiled';
+import { renderButterflyPixels } from '../../entities/ButterflyNpc';
 import { renderFireflyPixels } from '../../entities/FireflyNpc';
+import { renderFishPixels } from '../../entities/FishNpc';
 import { NpcManager } from './NpcManager';
 
 const PALETTE_SET = new Set(
@@ -13,55 +15,91 @@ const PALETTE_SET = new Set(
   )
 );
 
-describe('FireflyNpc pixel art & NpcManager', () => {
-  it('draws 100% opaque, palette-only pixels for both sizes and wing frames', () => {
+function expectOpaquePaletteArt(pix: { w: number; h: number; data: Uint8Array; alphaAt(x: number, y: number): number }) {
+  let solid = 0;
+  for (let y = 0; y < pix.h; y++) {
+    for (let x = 0; x < pix.w; x++) {
+      const a = pix.alphaAt(x, y);
+      expect([0, 255]).toContain(a);
+      if (a === 255) {
+        solid++;
+        const o = (y * pix.w + x) * 4;
+        const rgb = (pix.data[o]! << 16) | (pix.data[o + 1]! << 8) | pix.data[o + 2]!;
+        expect(PALETTE_SET.has(rgb)).toBe(true);
+      }
+    }
+  }
+  expect(solid).toBeGreaterThan(0);
+}
+
+describe('NPC pixel art & NpcManager (Fireflies, Butterflies, and Fish)', () => {
+  it('draws 100% opaque, palette-only pixels for fireflies (both sizes and wing frames)', () => {
     for (const size of ['small', 'large'] as const) {
       for (const frame of [0, 1] as const) {
         for (const bright of [false, true]) {
-          const pix = renderFireflyPixels(size, frame, bright);
-          let solid = 0;
-          for (let y = 0; y < pix.h; y++) {
-            for (let x = 0; x < pix.w; x++) {
-              const a = pix.alphaAt(x, y);
-              expect([0, 255]).toContain(a);
-              if (a === 255) {
-                solid++;
-                const o = (y * pix.w + x) * 4;
-                const rgb = (pix.data[o]! << 16) | (pix.data[o + 1]! << 8) | pix.data[o + 2]!;
-                expect(PALETTE_SET.has(rgb)).toBe(true);
-              }
-            }
-          }
-          expect(solid).toBeGreaterThan(0);
+          expectOpaquePaletteArt(renderFireflyPixels(size, frame, bright));
         }
       }
     }
   });
 
-  it('adds firefly sprites to entityLayer with Y-sorted footY, emits lights at night, and cleans up on destroy', () => {
+  it('draws 100% opaque, palette-only pixels for butterflies (all species, wing poses & facings)', () => {
+    for (const species of ['monarch', 'cream', 'azure', 'berry'] as const) {
+      for (const wingPose of [0, 1, 2] as const) {
+        for (const facing of ['left', 'right'] as const) {
+          expectOpaquePaletteArt(renderButterflyPixels(species, wingPose, facing));
+        }
+      }
+    }
+  });
+
+  it('draws 100% opaque, palette-only pixels for fish (all species, 8 octants & 3 tail poses)', () => {
+    for (const species of ['trout', 'minnow', 'koi'] as const) {
+      for (const octant of [0, 1, 2, 3, 4, 5, 6, 7] as const) {
+        for (const tailFrame of [0, 1, 2] as const) {
+          expectOpaquePaletteArt(renderFishPixels(species, octant, tailFrame));
+        }
+      }
+    }
+  });
+
+  it('manages fireflies & butterflies in entityLayer and fish in waterContainer, swaps day/night, and cleans up on destroy', () => {
     const entityLayer = new Container();
+    const waterContainer = new Container();
     const map = parseTiledMap(generateStarterMap());
-    const mgr = new NpcManager(entityLayer, map, { isInterior: false, nowMs: 1000 });
+    const mgr = new NpcManager(entityLayer, map, {
+      isInterior: false,
+      nowMs: 1000,
+      waterContainer,
+    });
 
     expect(mgr.fireflies.length).toBeGreaterThan(0);
-    expect(entityLayer.children.length).toBe(mgr.fireflies.length);
+    expect(mgr.butterflies.length).toBeGreaterThan(0);
+    expect(mgr.fishes.length).toBeGreaterThan(0);
+    expect(entityLayer.children.length).toBe(mgr.fireflies.length + mgr.butterflies.length);
+    expect(waterContainer.children.length).toBe(mgr.fishes.length);
 
-    // Daytime -> hidden, no lights
-    const dayLights = mgr.update({
-      nowMs: 1000,
-      dayNight: evaluateDayNight('day'),
-      isRaining: false,
-      isInterior: false,
-      players: [],
-    });
+    // Daytime -> fireflies hidden & no lights; butterflies & fish active
+    let dayLights: ReturnType<NpcManager['update']> = [];
+    for (let i = 0; i <= 25; i++) {
+      dayLights = mgr.update({
+        nowMs: 1000 + i * 100,
+        dayNight: evaluateDayNight('day'),
+        isRaining: false,
+        isInterior: false,
+        players: [],
+      });
+    }
     expect(dayLights).toEqual([]);
     expect(mgr.fireflies.every((f) => !f.sprite.visible)).toBe(true);
+    expect(mgr.butterflies[0]!.sprite.visible).toBe(true);
+    expect(mgr.fishes[0]!.container.visible).toBe(true);
 
-    // Night -> visible, Y-sorted by footY, emitting transient lights
+    // Night -> fireflies visible & emitting transient lights; butterflies tucked away; fish still swimming underwater
     let nightLights: ReturnType<NpcManager['update']> = [];
     for (let i = 1; i <= 30; i++) {
       nightLights = mgr.update({
-        nowMs: 1000 + i * 100,
+        nowMs: 4000 + i * 100,
         dayNight: evaluateDayNight('night'),
         isRaining: false,
         isInterior: false,
@@ -69,13 +107,15 @@ describe('FireflyNpc pixel art & NpcManager', () => {
       });
     }
     expect(nightLights.length).toBeGreaterThan(0);
-    const first = mgr.fireflies[0]!;
-    expect(first.sprite.visible).toBe(true);
-    expect((first.sprite as any).footY).toBe(Math.round(first.state.y));
-    expect(first.sprite.zIndex).toBe(Math.round(first.state.y));
+    expect(mgr.fireflies[0]!.sprite.visible).toBe(true);
+    expect(mgr.butterflies.every((b) => !b.sprite.visible)).toBe(true);
+    expect(mgr.fishes[0]!.container.visible).toBe(true);
 
     mgr.destroy();
     expect(entityLayer.children.length).toBe(0);
+    expect(waterContainer.children.length).toBe(0);
     expect(mgr.fireflies.length).toBe(0);
+    expect(mgr.butterflies.length).toBe(0);
+    expect(mgr.fishes.length).toBe(0);
   });
 });

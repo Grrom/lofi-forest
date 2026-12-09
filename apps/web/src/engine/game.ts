@@ -18,7 +18,8 @@ import { isTileSolid } from '../systems/collision';
 import { applyAssetCollision } from '../systems/assetCollision';
 import { Atmosphere } from './atmosphere';
 import { projectDominantSilhouettes, type SilhouetteCaster } from './castShadows';
-import type { FishPlayerSample, WaterReflector } from './waterFx';
+import type { WaterReflector } from './waterFx';
+import type { GroundPlayerSample } from './groundFx';
 import { NpcManager } from '../systems/npc/NpcManager';
 import type { NpcPlayerSample } from '../systems/npc/types';
 import { gameEvents } from './events';
@@ -694,6 +695,7 @@ export class GameEngine {
     this.atmosphere = this.createAtmosphereForMap(parsed);
     this.npcManager = new NpcManager(this.layers.entityLayer, parsed, {
       isInterior: this.currentMapId === 'cabin',
+      waterContainer: this.mapRenderer?.waterNpcContainer,
     });
 
     if (this.player?.container) {
@@ -1105,6 +1107,7 @@ export class GameEngine {
     this.npcManager?.destroy();
     this.npcManager = new NpcManager(this.layers.entityLayer, this.parsedMap, {
       isInterior: this.currentMapId === 'cabin',
+      waterContainer: this.mapRenderer?.waterNpcContainer,
     });
     this.unsubPrefs?.();
     this.unsubPrefs = StorageManager.subscribe((prefs) => {
@@ -1259,6 +1262,18 @@ export class GameEngine {
           action: this.player.action,
         });
       }
+      if (this.netSync?.remotePlayers) {
+        for (const rp of this.netSync.remotePlayers.values()) {
+          if (!rp.destroyed) {
+            players.push({
+              x: rp.x,
+              y: rp.y,
+              speed: rp.action === 'run' ? 95 : rp.action === 'walk' ? 40 : 0,
+              action: rp.action,
+            });
+          }
+        }
+      }
       const npcLights = this.npcManager.update({
         nowMs: now,
         dayNight: this.atmosphere.getDayNightState(now),
@@ -1347,7 +1362,6 @@ export class GameEngine {
         // bridge under-shadow & eddies, downstream leaves, rain ripples, sunlit sparkles & gliding fish
         if (this.mapRenderer.updateWater) {
           const dynamicReflectors: WaterReflector<Sprite>[] = [];
-          const fishPlayers: FishPlayerSample[] = [];
           if (this.player?.avatar?.baseSprite) {
             const base = this.player.avatar.baseSprite;
             dynamicReflectors.push({
@@ -1359,12 +1373,6 @@ export class GameEngine {
               flipX: base.scale.x < 0 ? -1 : 1,
               liftPx: Math.max(0, -base.y),
               kind: 'character',
-            });
-            fishPlayers.push({
-              x: this.player.x,
-              y: this.player.y,
-              speed: Math.hypot(this.player.velocity.x, this.player.velocity.y),
-              action: this.player.action,
             });
           }
           if (this.netSync?.remotePlayers) {
@@ -1381,12 +1389,6 @@ export class GameEngine {
                   liftPx: Math.max(0, -rpBase.y),
                   kind: 'character',
                 });
-                fishPlayers.push({
-                  x: rp.x,
-                  y: rp.y,
-                  speed: rp.action === 'run' ? 95 : rp.action === 'walk' ? 40 : 0,
-                  action: rp.action,
-                });
               }
             }
           }
@@ -1398,7 +1400,41 @@ export class GameEngine {
             view,
             nowMs: now,
             dynamicReflectors,
-            players: fishPlayers,
+          });
+        }
+
+        if (this.mapRenderer.updateGroundFx) {
+          const groundPlayers: GroundPlayerSample[] = [];
+          if (this.player) {
+            groundPlayers.push({
+              id: 'local',
+              x: this.player.x,
+              y: this.player.y,
+              speed: Math.hypot(this.player.velocity.x, this.player.velocity.y),
+              action: this.player.action,
+              jumpEndsAtMs: this.player.jumpEndsAtMs,
+            });
+          }
+          if (this.netSync?.remotePlayers) {
+            for (const [peerId, rp] of this.netSync.remotePlayers.entries()) {
+              if (!rp.destroyed) {
+                groundPlayers.push({
+                  id: `remote:${peerId}`,
+                  x: rp.x,
+                  y: rp.y,
+                  speed: rp.action === 'run' ? 95 : rp.action === 'walk' ? 40 : 0,
+                  action: rp.action,
+                });
+              }
+            }
+          }
+          this.mapRenderer.updateGroundFx({
+            dayNight,
+            isRaining: this.atmosphere.isRaining(),
+            isInterior: this.atmosphere.isInterior,
+            view,
+            nowMs: now,
+            players: groundPlayers,
           });
         }
       } else if (this.netSync?.remotePlayers) {

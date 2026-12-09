@@ -3,22 +3,17 @@
 // (DisplacementFilter + subtle soft AA), bridge under-shadow & foam eddies, light shimmer host,
 // expanding rain/fish ripples, downstream floating leaves & petals, and sunlit water sparkles.
 
-import { BlurFilter, Container, DisplacementFilter, Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, DisplacementFilter, Graphics, Sprite, Texture } from 'pixi.js';
 import { ART_PALETTE } from '@lofi/shared';
 import { createProceduralTexture } from './assets/placeholders';
 import { sampleCloudShadows, type ViewRect } from './ambientFx';
 import type { DayNightState } from './dayNight';
 import {
-  createFishSchool,
   projectWaterReflections,
   sampleBridgeEddies,
-  sampleFishRings,
   sampleFloatingLeaves,
   sampleRainWaterRipples,
   sampleWaterSparkles,
-  stepFishSchool,
-  type FishPlayerSample,
-  type FishSchoolState,
   type WaterGrid,
   type WaterReflector,
 } from './waterFx';
@@ -39,10 +34,42 @@ function getWaterWaveTexture(): Texture {
     const g = Math.max(0, Math.min(255, Math.round(128 + wy * 90)));
     return [r, g, 128, 255];
   });
-  tex.source.scaleMode = 'linear';
+  tex.source.scaleMode = 'nearest';
   tex.source.addressMode = 'repeat';
   cachedWaveTexture = tex;
   return tex;
+}
+
+/** Draw a crisp 1:1 art-pixel oval outline using integer-snapped 1px rects (zero vector mixels). */
+function drawPixelOvalRing(
+  g: Graphics,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  color: string | number,
+  alpha: number
+): void {
+  const icx = Math.round(cx);
+  const icy = Math.round(cy);
+  const irx = Math.max(1, Math.round(rx));
+  const iry = Math.max(1, Math.round(ry));
+  if (irx <= 1 && iry <= 1) {
+    g.rect(icx - 1, icy, 3, 1).fill({ color, alpha });
+    return;
+  }
+  const plotted = new Set<number>();
+  const steps = Math.max(12, (irx + iry) * 4);
+  for (let i = 0; i < steps; i++) {
+    const a = (i / steps) * Math.PI * 2;
+    const px = icx + Math.round(Math.cos(a) * irx);
+    const py = icy + Math.round(Math.sin(a) * iry);
+    const key = ((px + 4096) << 14) | ((py + 4096) & 0x3fff);
+    if (!plotted.has(key)) {
+      plotted.add(key);
+      g.rect(px, py, 1, 1).fill({ color, alpha });
+    }
+  }
 }
 
 export interface WaterUpdateContext {
@@ -53,17 +80,15 @@ export interface WaterUpdateContext {
   view: ViewRect;
   nowMs: number;
   reflectors: readonly WaterReflector<Sprite>[];
-  players: readonly FishPlayerSample[];
 }
 
 export class WaterSurfaceLayer {
   public readonly host: Container;
+  public readonly fishNpcContainer: Container;
   public readonly lightShimmerContainer: Container;
   public readonly waterGrid: WaterGrid;
-  public readonly fishSchool: FishSchoolState;
 
   private readonly waterMask: Graphics;
-  private readonly fishGraphics: Graphics;
   private readonly mirroredReflections: Container;
   private readonly reflectionPool: Sprite[] = [];
   private readonly displacementSprite: Sprite;
@@ -72,7 +97,6 @@ export class WaterSurfaceLayer {
 
   constructor(parent: Container, waterGrid: WaterGrid) {
     this.waterGrid = waterGrid;
-    this.fishSchool = createFishSchool(waterGrid, Date.now());
 
     this.host = new Container();
     this.host.label = 'waterSurfaceHost';
@@ -95,10 +119,10 @@ export class WaterSurfaceLayer {
       this.host.visible = false;
     }
 
-    // 2. Underwater gliding fish silhouettes (deepest layer inside water)
-    this.fishGraphics = new Graphics();
-    this.fishGraphics.label = 'waterFish';
-    this.host.addChild(this.fishGraphics);
+    // 2. Host container for underwater Fish NPCs managed by NpcManager (deepest layer inside water)
+    this.fishNpcContainer = new Container();
+    this.fishNpcContainer.label = 'waterFishNpcs';
+    this.host.addChild(this.fishNpcContainer);
 
     // 3. Upside-down mirrored riverside & character reflections with gentle wave displacement + soft AA
     this.displacementSprite = new Sprite(getWaterWaveTexture());
@@ -109,19 +133,15 @@ export class WaterSurfaceLayer {
     this.mirroredReflections = new Container();
     this.mirroredReflections.label = 'mirroredWaterReflections';
     this.mirroredReflections.visible = false;
-    const filters: Array<BlurFilter | DisplacementFilter> = [
-      new BlurFilter({ strength: 0.85, quality: 2, resolution: 1 }),
-    ];
     try {
       const disp = new DisplacementFilter({
         sprite: this.displacementSprite,
-        scale: { x: 4.5, y: 1.4 },
+        scale: { x: 3, y: 1 },
       });
-      filters.unshift(disp);
+      this.mirroredReflections.filters = [disp];
     } catch {
-      // Headless Node/jsdom without WebGL context: keep BlurFilter cleanly
+      // Headless Node/jsdom without WebGL context: skip displacement cleanly
     }
-    this.mirroredReflections.filters = filters;
     this.host.addChild(this.mirroredReflections);
 
     // 4. Bridge under-shadow & foaming piling eddies
@@ -147,41 +167,13 @@ export class WaterSurfaceLayer {
     }
     this.host.visible = true;
 
-    const { dayNight, weatherDarkness, isRaining, isInterior, view, nowMs, reflectors, players } = ctx;
+    const { dayNight, weatherDarkness, isRaining, isInterior, view, nowMs, reflectors } = ctx;
 
     // 1. Scroll wave displacement map gently downstream + sideways
     this.displacementSprite.position.set(
       Math.sin(nowMs * 0.0006) * 14,
       (nowMs * 0.012) % 64
     );
-
-    // 2. Step & draw underwater fish silhouettes
-    stepFishSchool(this.fishSchool, this.waterGrid, players, nowMs, isInterior);
-    this.fishGraphics.clear();
-    const fishColor = ART_PALETTE.outline.character;
-    const fishEdge = ART_PALETTE.water.deep;
-    for (const f of this.fishSchool.fish) {
-      if (f.x < view.x - 24 || f.x > view.x + view.w + 24 || f.y < view.y - 24 || f.y > view.y + view.h + 24) {
-        continue;
-      }
-      const cos = Math.cos(f.heading);
-      const sin = Math.sin(f.heading);
-      const px = -sin;
-      const py = cos;
-      const tailWag = Math.sin(f.tailPhase) * 1.4;
-
-      // Head + tapered body + wagging tail pixel silhouette
-      const hx = Math.round(f.x + cos * (f.size * 0.45));
-      const hy = Math.round(f.y + sin * (f.size * 0.45));
-      const mx = Math.round(f.x);
-      const my = Math.round(f.y);
-      const tx = Math.round(f.x - cos * (f.size * 0.65) + px * tailWag);
-      const ty = Math.round(f.y - sin * (f.size * 0.65) + py * tailWag);
-
-      this.fishGraphics.rect(hx - 1, hy - 1, 3, 2).fill({ color: fishColor, alpha: f.depthAlpha });
-      this.fishGraphics.rect(mx - 1, my - 1, 3, 3).fill({ color: fishEdge, alpha: f.depthAlpha * 0.9 });
-      this.fishGraphics.rect(tx - 1, ty, 2, 2).fill({ color: fishEdge, alpha: f.depthAlpha * 0.72 });
-    }
 
     // 3. Upside-down rippled sprite reflections (trees, street lights, benches, bushes, boulders, players)
     const projected = projectWaterReflections(
@@ -206,7 +198,7 @@ export class WaterSurfaceLayer {
       }
       sp.visible = true;
       sp.anchor.set(r.anchorX, r.anchorY);
-      sp.position.set(r.x, r.y);
+      sp.position.set(Math.round(r.x), Math.round(r.y));
       sp.scale.set(r.scaleX, r.scaleY);
       sp.alpha = r.alpha;
       sp.tint = r.tint;
@@ -252,29 +244,20 @@ export class WaterSurfaceLayer {
       isInterior
     );
     for (const r of rainRipples) {
-      this.surfaceFxGraphics
-        .ellipse(r.x, r.y, r.rx, r.ry)
-        .stroke({ color: r.color, alpha: r.alpha, width: 1 });
-    }
-
-    const fishRings = sampleFishRings(this.fishSchool, nowMs);
-    for (const r of fishRings) {
-      this.surfaceFxGraphics
-        .ellipse(r.x, r.y, r.rx, r.ry)
-        .stroke({ color: r.color, alpha: r.alpha, width: 1 });
+      drawPixelOvalRing(this.surfaceFxGraphics, r.x, r.y, r.rx, r.ry, r.color, r.alpha);
     }
 
     const leaves = sampleFloatingLeaves(this.waterGrid, view, nowMs, isInterior);
     for (const lf of leaves) {
       // Crisp 3x2 pixel leaf + tiny dark water contact shadow right beneath it
       this.surfaceFxGraphics
-        .rect(lf.x - 1, lf.y + 1, 3, 1)
+        .rect(Math.round(lf.x) - 1, Math.round(lf.y) + 1, 3, 1)
         .fill({ color: ART_PALETTE.water.deep, alpha: 0.35 });
       this.surfaceFxGraphics
-        .rect(lf.x - 1, lf.y, 2, 1)
+        .rect(Math.round(lf.x) - 1, Math.round(lf.y), 2, 1)
         .fill({ color: lf.color, alpha: lf.alpha });
       this.surfaceFxGraphics
-        .rect(lf.flip ? lf.x : lf.x - 1, lf.y - 1, 2, 1)
+        .rect(lf.flip ? Math.round(lf.x) : Math.round(lf.x) - 1, Math.round(lf.y) - 1, 2, 1)
         .fill({ color: lf.accent, alpha: lf.alpha });
     }
 

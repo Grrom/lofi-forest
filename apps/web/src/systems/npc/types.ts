@@ -1,7 +1,7 @@
 import type { PlayerAction } from '@lofi/shared';
 import type { DayNightState } from '../../engine/dayNight';
 
-export type NpcKind = 'firefly';
+export type NpcKind = 'firefly' | 'butterfly' | 'fish';
 
 export interface NpcPlayerSample {
   x: number;

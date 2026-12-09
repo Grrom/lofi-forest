@@ -2,14 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { evaluateDayNight } from './dayNight';
 import {
   WaterGrid,
-  createFishSchool,
   projectWaterReflections,
   sampleBridgeEddies,
-  sampleFishRings,
   sampleFloatingLeaves,
   sampleRainWaterRipples,
   sampleWaterSparkles,
-  stepFishSchool,
 } from './waterFx';
 
 function makeRiverGrid() {
@@ -111,35 +108,5 @@ describe('waterFx (reflections, bridge eddies, sparkles, floating leaves, rain r
     const ripples = sampleRainWaterRipples(grid.waterTiles, 1, view, 2000, false);
     expect(ripples.length).toBeGreaterThan(0);
     expect(ripples.every((r) => r.rx > r.ry && r.alpha > 0)).toBe(true);
-  });
-
-  it('keeps gliding fish inside water, darts away from jumping players, and emits surface rings', () => {
-    const grid = makeRiverGrid();
-    const school = createFishSchool(grid, 1000);
-    expect(school.fish.length).toBeGreaterThanOrEqual(2);
-
-    // Step calmly and confirm every fish stays strictly in water
-    for (let t = 1100; t <= 4000; t += 100) {
-      stepFishSchool(school, grid, [], t, false);
-      for (const f of school.fish) {
-        expect(grid.isWaterWorld(f.x, f.y)).toBe(true);
-      }
-    }
-
-    // Trigger a jump right next to fish[0] -> fish should dart and emit a splash ring
-    const target = school.fish[0]!;
-    stepFishSchool(
-      school,
-      grid,
-      [{ x: target.x + 12, y: target.y, speed: 0, action: 'jump' }],
-      4100,
-      false
-    );
-    expect(target.state).toBe('dart');
-    expect(school.rings.length).toBeGreaterThan(0);
-
-    const renderedRings = sampleFishRings(school, 4400);
-    expect(renderedRings.length).toBeGreaterThan(0);
-    expect(renderedRings[0]!.rx).toBeGreaterThan(1.5);
   });
 });

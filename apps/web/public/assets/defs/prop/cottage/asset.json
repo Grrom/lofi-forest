@@ -3,8 +3,6 @@
   "id": "cottage",
   "name": "Cottage",
   "category": "prop",
-  "translucent": false,
-  "castsShadow": true,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:cottage",
@@ -264,24 +262,36 @@
   "gid": 20,
   "collision": {
     "x": 16,
-    "y": 80,
+    "y": 174,
     "w": 196,
-    "h": 128,
+    "h": 34,
     "points": [
       [
         16,
-        80
+        187
+      ],
+      [
+        80,
+        187
+      ],
+      [
+        80,
+        174
+      ],
+      [
+        112,
+        174
+      ],
+      [
+        112,
+        187
       ],
       [
         212,
-        80
+        187
       ],
       [
         212,
-        194
-      ],
-      [
-        180,
         208
       ],
       [
@@ -306,6 +316,8 @@
       ]
     ]
   },
+  "translucent": false,
+  "castsShadow": true,
   "lights": [
     {
       "kind": "window",

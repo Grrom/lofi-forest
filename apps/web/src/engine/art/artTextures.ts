@@ -8,6 +8,7 @@ import type { Pix } from './pix';
 import { pictureOverride } from './pixelArt';
 import * as tiles from './tiles';
 import * as props from './props';
+import * as groundDecor from './groundDecor';
 import * as icons from './icons';
 
 const cache = new Map<string, Texture>();
@@ -45,11 +46,14 @@ export function clearArtTextures(): void {
 export const art = {
   zzzGlyph: () => textureOf('zzzGlyph', () => icons.zzzGlyph()),
   grass: (v: number) => textureOf(`grass:${v}`, () => tiles.grass(v)),
+  grassField: (cell: number) => textureOf(`grassField:${cell}`, () => tiles.grassField(cell)),
   grassFlowers: (v: number) => textureOf(`grassFlowers:${v}`, () => tiles.grassFlowers(v)),
   dirt: (v: number) => textureOf(`dirt:${v}`, () => tiles.dirt(v)),
+  dirtField: (cell: number) => textureOf(`dirtField:${cell}`, () => tiles.dirtField(cell)),
   spill: (mask: number, ground: tiles.SpillGround, v = 0) =>
     textureOf(`spill:${ground}:${mask}:${v}`, () => tiles.spill(mask, ground, v)),
   sand: (v: number) => textureOf(`sand:${v}`, () => tiles.sand(v)),
+  sandField: (cell: number) => textureOf(`sandField:${cell}`, () => tiles.sandField(cell)),
   bush: (v: number, f: number, size: BushSize = 'small') =>
     textureOf(`${size === 'small' ? 'bush' : `bush_${size}`}:${v}:${f}`, () => bush(v, f, size)),
   tallGrass: (v: number, f: number) => textureOf(`tall_grass:${v}:${f}`, () => tallGrass(v, f)),
@@ -59,7 +63,9 @@ export const art = {
   cottage: (lit = true) => textureOf(lit ? 'cottage' : 'cottage:day', () => cottage(lit)),
   steppingStone: (v: number) => textureOf(`stone:${v}`, () => tiles.steppingStone(v)),
   grassPatch: (mask: number) => textureOf(`grassPatch:${mask}`, () => tiles.grassPatch(mask)),
+  grassSunPatch: (mask: number) => textureOf(`grassSunPatch:${mask}`, () => tiles.grassSunPatch(mask)),
   dirtPatch: (mask: number) => textureOf(`dirtPatch:${mask}`, () => tiles.dirtPatch(mask)),
+  sandPatch: (mask: number) => textureOf(`sandPatch:${mask}`, () => tiles.sandPatch(mask)),
   water: (v: number, f: number) => textureOf(`water:${v}:${f}`, () => tiles.water(v, f)),
   bank: (mask: number, f: number, ground: tiles.BankGround) =>
     textureOf(`bank:${ground}:${mask}:${f}`, () => tiles.bank(mask, f, ground)),
@@ -70,15 +76,22 @@ export const art = {
   // accents (v > 0) exist only as asset pictures
   pier: (mask: number, v = 0) => textureOf(v ? `pier:${mask}:${v}` : `pier:${mask}`, () => tiles.pier(mask)),
   rug: (mask: number) => textureOf(`rug:${mask}`, () => tiles.rug(mask)),
-  logSeat: () => textureOf('logSeat', () => props.logSeat()),
+  logSeat: (v = 0) => textureOf(v ? `logSeat:${v}` : 'logSeat', () => props.logSeat(v)),
   stool: () => textureOf('stool', () => props.stool()),
   bench: () => textureOf('bench', () => props.bench()),
   campfire: (f: number) => textureOf(`campfire:${f}`, () => props.campfire(f)),
   /** The campfire's base alone, 32 x 32, for places that need a plain tile. */
   campfireTile: () => textureOf('campfire:tile', () => props.campfire(0).crop(0, props.CAMPFIRE_H - tiles.TILE, tiles.TILE, tiles.TILE)),
-  lanternPost: (lit = true) => textureOf(lit ? 'lantern_post' : 'lantern_post:day', () => props.lanternPost(lit)),
+  lanternPost: (lit = true, mossy = false) =>
+    textureOf(
+      mossy ? (lit ? 'lantern_post:mossy' : 'lantern_post:mossy:day') : lit ? 'lantern_post' : 'lantern_post:day',
+      () => props.lanternPost(lit, mossy)
+    ),
   flower: (kind: number, f: number) => textureOf(`flower:${kind}:${f}`, () => props.flower(kind, f)),
   tuft: (v: number, f: number) => textureOf(`tuft:${v}:${f}`, () => props.tuft(v, f)),
+  woodlandFloor: (v: number) => textureOf(`woodlandFloor:${v}`, () => groundDecor.woodlandFloor(v)),
+  pathAccent: (v: number) => textureOf(`pathAccent:${v}`, () => groundDecor.pathAccent(v)),
+  meadowSprig: (v: number, f: number) => textureOf(`meadowSprig:${v}:${f}`, () => groundDecor.meadowSprig(v, f)),
 };
 
 /** An icon's frames as textures, with the order and pace to show them in. */

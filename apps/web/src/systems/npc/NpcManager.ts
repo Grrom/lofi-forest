@@ -1,20 +1,28 @@
 import type { Container } from 'pixi.js';
 import type { ParsedTiledMap } from '../../engine/tiled';
+import { ButterflyNpcEntity } from '../../entities/ButterflyNpc';
 import { FireflyNpcEntity } from '../../entities/FireflyNpc';
+import { FishNpcEntity } from '../../entities/FishNpc';
+import { spawnButterfliesForMap } from './butterflyNpc';
 import { spawnFirefliesForMap } from './fireflyNpc';
+import { spawnFishForMap } from './fishNpc';
 import type { NpcPointLight, NpcWorldContext } from './types';
 
 export interface NpcManagerOptions {
   isInterior?: boolean;
   nowMs?: number;
+  /** Dedicated water-masked container inside WaterSurfaceLayer so fish NPCs swim cleanly beneath banks & bridges. */
+  waterContainer?: Container;
 }
 
 /**
- * Manages active NPC entities for the current map (spawning, Y-sorted entityLayer lifecycle,
- * per-frame AI stepping, and collecting transient NPC lights for Atmosphere).
+ * Manages active NPC entities for the current map (Fireflies, Butterflies, and Fish):
+ * spawning, layer lifecycle, per-frame AI stepping, and collecting transient NPC lights for Atmosphere.
  */
 export class NpcManager {
   public readonly fireflies: FireflyNpcEntity[] = [];
+  public readonly butterflies: ButterflyNpcEntity[] = [];
+  public readonly fishes: FishNpcEntity[] = [];
   private lastUpdateMs: number | null = null;
 
   constructor(
@@ -22,12 +30,29 @@ export class NpcManager {
     map: ParsedTiledMap,
     options: NpcManagerOptions = {}
   ) {
-    const states = spawnFirefliesForMap(map, {
+    const fireflyStates = spawnFirefliesForMap(map, {
       isInterior: options.isInterior,
       nowMs: options.nowMs,
     });
-    for (const state of states) {
+    for (const state of fireflyStates) {
       this.fireflies.push(new FireflyNpcEntity(state, entityLayer));
+    }
+
+    const butterflyStates = spawnButterfliesForMap(map, {
+      isInterior: options.isInterior,
+      nowMs: options.nowMs,
+    });
+    for (const state of butterflyStates) {
+      this.butterflies.push(new ButterflyNpcEntity(state, entityLayer));
+    }
+
+    const fishParent = options.waterContainer ?? entityLayer;
+    const fishStates = spawnFishForMap(map, {
+      isInterior: options.isInterior,
+      nowMs: options.nowMs,
+    });
+    for (const state of fishStates) {
+      this.fishes.push(new FishNpcEntity(state, fishParent));
     }
   }
 
@@ -44,13 +69,21 @@ export class NpcManager {
       const light = npc.update(fullCtx);
       if (light) lights.push(light);
     }
+    for (const npc of this.butterflies) {
+      npc.update(fullCtx);
+    }
+    for (const npc of this.fishes) {
+      npc.update(fullCtx);
+    }
     return lights;
   }
 
   public destroy(): void {
-    for (const npc of this.fireflies) {
-      npc.destroy();
-    }
+    for (const npc of this.fireflies) npc.destroy();
     this.fireflies.length = 0;
+    for (const npc of this.butterflies) npc.destroy();
+    this.butterflies.length = 0;
+    for (const npc of this.fishes) npc.destroy();
+    this.fishes.length = 0;
   }
 }

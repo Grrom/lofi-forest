@@ -3,8 +3,6 @@
   "id": "flower",
   "name": "Wildflowers",
   "category": "decor",
-  "translucent": false,
-  "castsShadow": false,
   "visual": {
     "kind": "pixels",
     "behavior": "proc:flower",
@@ -712,6 +710,8 @@
     "h": 32
   },
   "gid": 17,
+  "translucent": false,
+  "castsShadow": false,
   "biomeUnlockId": "forest",
   "cabinPlaceable": true
 }

@@ -6,23 +6,81 @@ import { selOut } from './selout';
 import { PAL } from './palette';
 import { Pix, hash3, type Rgb } from './pix';
 
-const { grass: GR, wood: WD, pubWood: PW, stone: ST, water: WA, brick: BR, swatch: SW, light: LT, outline: OL } = PAL;
+const { grass: GR, foliage: FO, wood: WD, pubWood: PW, stone: ST, water: WA, brick: BR, swatch: SW, light: LT, outline: OL } = PAL;
 const G = { sprout: GR.highlight, light: GR.highlight, mid: GR.shadow, dark: GR.deep };
 const B = { pale: WD.highlight, light: WD.mid, mid: WD.mid, base: WD.shadow, dark: WD.deep, darkest: WD.deep };
 const S = { dark: ST.deep, mid: ST.shadow, light: ST.mid, pale: ST.highlight };
 
 // ---- seats
-/** A stump seat: pale top with growth rings, a ridged bark side. */
-export function logSeat(): Pix {
+export const LOG_SEAT_VARIANTS = 3;
+
+/**
+ * Three cozy woodland log seats:
+ * - 0: Classic upright cut stump with growth rings and ridged bark
+ * - 1: Mossy weathered stump with a radial heartwood check crack & tiny bracket mushrooms
+ * - 2: Horizontal fallen campfire log with flat-hewn seat top & pale end-grain rings
+ */
+export function logSeat(variant = 0): Pix {
+  const v = ((variant % LOG_SEAT_VARIANTS) + LOG_SEAT_VARIANTS) % LOG_SEAT_VARIANTS;
   const p = new Pix(32, 32);
+
+  if (v === 2) {
+    // Horizontal fallen campfire log resting lengthwise across the tile
+    // Bark body cylinder (x = 7..27, y = 11..25)
+    for (let y = 11; y <= 25; y++) {
+      const ny = (y - 18) / 7.2;
+      if (Math.abs(ny) > 1) continue;
+      for (let x = 8; x <= 27; x++) {
+        // Taper the far right cut end into a rounded oval cap
+        const rightDx = (x - 24) / 4.2;
+        if (x > 24 && rightDx * rightDx + ny * ny > 1) continue;
+        const grain = hash3(x >> 2, y >> 1, 905);
+        let c: Rgb;
+        if (ny < -0.58) c = grain < 0.25 ? B.mid : B.pale;
+        else if (ny < -0.1) c = grain < 0.32 ? B.base : B.mid;
+        else if (ny < 0.45) c = grain < 0.35 ? B.dark : B.base;
+        else c = B.dark;
+        p.set(x, y, c);
+      }
+    }
+    // Flat-hewn warm sitting shelf along top of the log (x = 10..23, y = 11..15)
+    for (let y = 11; y <= 15; y++) {
+      for (let x = 10; x <= 23; x++) {
+        const edge = y === 11 || y === 15 || x === 10 || x === 23;
+        const streak = hash3(x >> 2, y, 906) < 0.22;
+        p.set(x, y, edge ? (y === 15 ? B.base : B.mid) : streak ? PW.mid : PW.highlight);
+      }
+    }
+    // Little sheared branch knot stub on upper-right flank
+    p.rect(22, 16, 3, 3, B.dark).set(23, 17, B.pale).set(22, 16, B.mid);
+    // Cut end-grain face on the left end (ellipse centered at x = 8, y = 18)
+    const ecx = 8.2, ecy = 18, erx = 4.2, ery = 6.8;
+    for (let y = 10; y <= 26; y++) {
+      for (let x = 3; x <= 14; x++) {
+        const dx = (x - ecx) / erx, dy = (y - ecy) / ery;
+        const d = Math.sqrt(dx * dx + dy * dy);
+        if (d > 1) continue;
+        let c: Rgb = B.pale;
+        if (d > 0.84) c = dx + dy < 0 ? B.mid : B.dark; // bark rim
+        else if (Math.abs(d - 0.56) < 0.09) c = B.mid; // growth ring
+        else if (d < 0.22) c = B.base; // pith
+        p.set(x, y, c);
+      }
+    }
+    // Tiny moss tuck on lower-right bark end
+    p.set(24, 21, GR.highlight).set(25, 21, GR.mid).set(24, 22, GR.shadow).set(25, 22, GR.deep);
+    return selOut(p, true);
+  }
+
+  // Variants 0 and 1: upright cut tree stump seat
   p.ball(16, 22, 12, 7, [B.mid, B.base, B.base, B.dark]);
   for (let y = 14; y <= 22; y++) {
     for (let x = 4; x <= 28; x++) {
-      const streak = hash3(x >> 1, y >> 3, 900) < 0.35;
+      const streak = hash3(x >> 1, y >> 3, v === 1 ? 902 : 900) < 0.35;
       p.set(x, y, x < 10 ? (streak ? B.mid : B.pale) : x > 22 ? (streak ? B.dark : B.base) : streak ? B.base : B.mid);
     }
   }
-  // the cut top
+  // Cut top with concentric growth rings
   const cx = 16, cy = 13, rx = 12.4, ry = 7.4;
   for (let y = 0; y < 32; y++) {
     for (let x = 0; x < 32; x++) {
@@ -35,6 +93,20 @@ export function logSeat(): Pix {
       p.set(x, y, c);
     }
   }
+
+  if (v === 1) {
+    // Weathered radial wood crack running from pith toward lower-right rim
+    p.set(17, 14, B.dark).set(18, 15, B.dark).set(19, 16, B.dark).set(20, 17, B.base).set(21, 18, B.dark);
+    // Velvety moss shoulder draped along the left bark lip & foot
+    p.hline(5, 15, 4, GR.highlight).set(6, 14, FO.highlight);
+    p.hline(4, 16, 5, GR.mid).set(5, 16, GR.highlight);
+    p.hline(4, 17, 5, GR.shadow).hline(5, 18, 3, GR.deep);
+    p.set(5, 25, GR.mid).set(6, 25, GR.highlight).set(6, 26, GR.shadow).set(7, 26, GR.deep);
+    // Pair of tiny cozy woodland shelf mushrooms tucked on the shaded right bark
+    p.hline(23, 21, 4, SW.cream).hline(24, 20, 3, SW.mustard).hline(24, 22, 3, BR.mid);
+    p.hline(25, 24, 3, SW.cream).set(26, 23, SW.mustard).hline(25, 25, 3, B.dark);
+  }
+
   return selOut(p, true);
 }
 
@@ -215,7 +287,7 @@ export const LANTERN_POST_H = 64;
  * wrought-iron scroll brackets, peaked iron hood, and a warm glowing glass lantern.
  * Base rests near the bottom of the 32x64 frame (baseY = 62) so it stands cleanly two tiles tall.
  */
-export function lanternPost(lit = true): Pix {
+export function lanternPost(lit = true, mossy = false): Pix {
   const p = new Pix(LANTERN_POST_W, LANTERN_POST_H);
 
   // ---- Stone plinth base (y = 54..61)
@@ -306,6 +378,62 @@ export function lanternPost(lit = true): Pix {
   p.hline(14, 6, 4, S.light).set(14, 6, S.pale).set(17, 6, S.dark);
   // Finial spike
   p.set(15, 5, S.pale).set(16, 5, S.mid).set(15, 4, S.light).set(16, 4, S.dark);
+
+  if (mossy) {
+    // ---- Mossy stone plinth cushions (left shoulder, right lip & front root)
+    p.rect(10, 52, 5, 3, GR.mid)
+      .hline(10, 52, 4, GR.highlight)
+      .set(11, 51, FO.highlight)
+      .set(12, 51, GR.highlight)
+      .hline(10, 54, 5, GR.shadow)
+      .rect(9, 54, 4, 3, GR.shadow)
+      .hline(9, 54, 3, GR.mid)
+      .set(10, 53, GR.highlight)
+      .hline(9, 57, 4, GR.deep)
+      .hline(10, 58, 3, GR.deep);
+    // Right plinth moss tuck + tiny base tuft
+    p.rect(18, 55, 4, 3, GR.shadow)
+      .hline(19, 55, 3, GR.mid)
+      .set(19, 54, GR.highlight)
+      .hline(18, 58, 4, GR.deep)
+      .set(22, 57, GR.shadow)
+      .set(22, 58, GR.deep);
+    p.set(14, 57, GR.mid).set(15, 57, GR.shadow).set(15, 58, GR.deep);
+
+    // ---- Climbing woodland ivy vine wrapping up the timber post (y = 26..51)
+    const vine: Array<[number, number, number]> = [
+      [13, 51, GR.shadow], [14, 50, GR.mid], [15, 49, GR.highlight], [16, 48, GR.mid],
+      [17, 47, GR.shadow], [18, 46, GR.deep], [17, 44, GR.mid], [16, 43, GR.highlight],
+      [15, 42, GR.mid], [14, 41, GR.shadow], [13, 40, GR.mid], [14, 38, GR.highlight],
+      [15, 37, GR.mid], [16, 36, GR.shadow], [17, 35, GR.mid], [16, 33, GR.highlight],
+      [15, 32, GR.mid], [14, 31, GR.shadow], [13, 29, GR.mid], [13, 28, GR.highlight],
+      [12, 27, GR.mid],
+    ];
+    for (const [vx, vy, col] of vine) p.set(vx, vy, col);
+    // Small ivy leaf buds branching off the vine
+    p.set(12, 49, GR.highlight).set(13, 49, GR.mid).set(12, 50, GR.deep);
+    p.set(18, 44, GR.mid).set(19, 44, GR.highlight).set(18, 45, GR.deep);
+    p.set(12, 39, FO.highlight).set(13, 39, GR.highlight).set(12, 40, GR.shadow);
+    p.set(18, 34, GR.highlight).set(18, 35, GR.shadow);
+    p.set(12, 30, GR.highlight).set(13, 30, GR.mid);
+    // Trailing moss wisp hanging from the left scroll bracket
+    p.set(10, 27, GR.highlight).set(10, 28, GR.mid).set(10, 29, GR.shadow).set(11, 28, GR.deep);
+
+    // ---- Velvety moss cap hugging the left roof slope & eave of the iron lantern hood
+    p.hline(11, 7, 4, GR.highlight)
+      .set(12, 6, FO.highlight)
+      .set(13, 6, GR.highlight)
+      .hline(10, 8, 5, GR.mid)
+      .set(10, 8, GR.highlight)
+      .hline(9, 9, 5, GR.shadow)
+      .set(10, 9, GR.mid)
+      .set(9, 10, GR.deep)
+      .set(10, 10, GR.shadow)
+      .set(11, 10, GR.deep)
+      .set(19, 9, GR.mid)
+      .set(20, 9, GR.shadow)
+      .set(20, 10, GR.deep);
+  }
 
   return selOut(p, true);
 }
