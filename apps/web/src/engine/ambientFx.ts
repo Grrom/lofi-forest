@@ -396,7 +396,7 @@ export function sampleWaterReflections(
 }
 
 // ---------------------------------------------------------------------------
-// 6. Drifting Cloud Shadows (Day / Dawn / Golden meadow depth)
+// 6. Drifting Cloud Shadows (the clouds themselves are too high to be seen)
 // ---------------------------------------------------------------------------
 
 export interface CloudShadowSample {
@@ -405,13 +405,81 @@ export interface CloudShadowSample {
   width: number;
   height: number;
   alpha: number;
+  /** Which of the cloud shapes cast it. */
+  variant: number;
 }
 
 const CLOUD_CELL_W = 460;
 const CLOUD_CELL_H = 340;
+/** Share of clouds thick enough to cast a shadow. */
+const SHADOW_SHARE = 0.4;
+
+export const CLOUD_VARIANTS = 3;
+export const CLOUD_MASK = { w: 128, h: 64 } as const;
+
+/** Round puffs (centre x, centre y, radius) that make up each cloud shape. */
+const PUFFS: ReadonlyArray<ReadonlyArray<readonly [number, number, number]>> = [
+  [[36, 36, 18], [52, 28, 22], [78, 26, 23], [96, 37, 18], [66, 40, 20]],
+  [[32, 39, 15], [47, 33, 18], [68, 28, 21], [90, 32, 20], [104, 41, 13]],
+  [[40, 33, 20], [62, 38, 19], [84, 30, 21], [101, 40, 15], [27, 41, 12]],
+];
+
+/** How thick one cloud shape is at each point, 0 to 1, thinning gently to nothing at its edges. Pure. */
+export function cloudMask(variant: number): Float32Array {
+  const { w, h } = CLOUD_MASK;
+  const mask = new Float32Array(w * h);
+  const puffs = PUFFS[variant % CLOUD_VARIANTS]!;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      let clear = 1;
+      for (const [cx, cy, r] of puffs) {
+        // solid out to half the radius, then fading out by one and a quarter radii
+        clear *= 1 - smooth01((1.25 - Math.hypot(x - cx, y - cy) / r) / 0.75);
+      }
+      // and always gone by the border of the picture
+      const border = smooth01(Math.min(x, y, w - 1 - x, h - 1 - y) / 8);
+      mask[y * w + x] = (1 - clear) * border;
+    }
+  }
+  return mask;
+}
+
+/** Every cloud whose shadow is in view, at its place on the ground, drifting on wall-clock time. */
+function cloudsInView(view: ViewRect, nowMs: number) {
+  const driftX = (nowMs * 0.011) % (CLOUD_CELL_W * 16);
+  const driftY = (nowMs * 0.0038) % (CLOUD_CELL_H * 16);
+
+  const startCx = Math.floor((view.x - driftX - CLOUD_CELL_W) / CLOUD_CELL_W);
+  const endCx = Math.ceil((view.x + view.w - driftX + CLOUD_CELL_W) / CLOUD_CELL_W);
+  const startCy = Math.floor((view.y - driftY - CLOUD_CELL_H) / CLOUD_CELL_H);
+  const endCy = Math.ceil((view.y + view.h - driftY + CLOUD_CELL_H) / CLOUD_CELL_H);
+
+  const out: Array<{ x: number; y: number; width: number; height: number; variant: number; wx: number; wy: number }> = [];
+  for (let cy = startCy; cy <= endCy; cy++) {
+    for (let cx = startCx; cx <= endCx; cx++) {
+      const wx = cx & 15, wy = cy & 15;
+      if (hash(wx, wy, 809) < 0.42) continue;
+      const x = cx * CLOUD_CELL_W + hash(wx, wy, 811) * CLOUD_CELL_W + driftX;
+      const y = cy * CLOUD_CELL_H + hash(wx, wy, 821) * CLOUD_CELL_H + driftY;
+      const width = 220 + hash(wx, wy, 823) * 190;
+      const height = width / 2;
+      if (
+        x + width * 0.6 < view.x ||
+        x - width * 0.6 > view.x + view.w ||
+        y + height * 0.6 < view.y ||
+        y - height * 0.6 > view.y + view.h
+      ) {
+        continue;
+      }
+      const variant = Math.floor(hash(wx, wy, 839) * CLOUD_VARIANTS);
+      out.push({ x, y, width, height, variant, wx, wy });
+    }
+  }
+  return out;
+}
 
 /**
- * Slow-drifting broad cloud shadow patches sweeping diagonally downwind across the sunlit meadow.
+ * The shadows on the ground: only the thicker clouds cast one, so a shadow passing over is an occasional thing.
  * Rendered into the offscreen multiply lightmap before additive lights so bright lamps cut cleanly through.
  */
 export function sampleCloudShadows(
@@ -427,38 +495,9 @@ export function sampleCloudShadows(
   const strength = dayNight.sun.shadowStrength * (1 - overcast * 0.72);
   if (strength <= 0.08) return [];
 
-  const driftX = (nowMs * 0.011) % (CLOUD_CELL_W * 16);
-  const driftY = (nowMs * 0.0038) % (CLOUD_CELL_H * 16);
-
-  const startCx = Math.floor((view.x - driftX - CLOUD_CELL_W) / CLOUD_CELL_W);
-  const endCx = Math.ceil((view.x + view.w - driftX + CLOUD_CELL_W) / CLOUD_CELL_W);
-  const startCy = Math.floor((view.y - driftY - CLOUD_CELL_H) / CLOUD_CELL_H);
-  const endCy = Math.ceil((view.y + view.h - driftY + CLOUD_CELL_H) / CLOUD_CELL_H);
-
-  const out: CloudShadowSample[] = [];
-  for (let cy = startCy; cy <= endCy; cy++) {
-    for (let cx = startCx; cx <= endCx; cx++) {
-      const wx = cx & 15, wy = cy & 15;
-      if (hash(wx, wy, 809) < 0.42) continue;
-      const ox = hash(wx, wy, 811) * CLOUD_CELL_W;
-      const oy = hash(wx, wy, 821) * CLOUD_CELL_H;
-      const x = cx * CLOUD_CELL_W + ox + driftX;
-      const y = cy * CLOUD_CELL_H + oy + driftY;
-      const width = 220 + hash(wx, wy, 823) * 190;
-      const height = 110 + hash(wx, wy, 827) * 95;
-      if (
-        x + width * 0.6 < view.x ||
-        x - width * 0.6 > view.x + view.w ||
-        y + height * 0.6 < view.y ||
-        y - height * 0.6 > view.y + view.h
-      ) {
-        continue;
-      }
-      const alpha = Math.min(0.16, (0.08 + hash(wx, wy, 829) * 0.06) * strength);
-      out.push({ x, y, width, height, alpha });
-    }
-  }
-  return out;
+  return cloudsInView(view, nowMs)
+    .filter((c) => hash(c.wx, c.wy, 829) < SHADOW_SHARE)
+    .map(({ x, y, width, height, variant }) => ({ x, y, width, height, variant, alpha: Math.min(0.32, 0.3 * strength) }));
 }
 
 // ---------------------------------------------------------------------------

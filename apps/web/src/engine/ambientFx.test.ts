@@ -10,6 +10,7 @@ import {
   sampleCanopySunbeams,
   sampleChimneySmoke,
   sampleCloudShadows,
+  cloudMask,
   sampleEmbers,
   sampleLanternMoths,
   sampleMistWisps,
@@ -247,4 +248,13 @@ describe('ambientFx (canopy sunbeams, embers & contact shadow style)', () => {
     }
   });
 
+  it('shapes each cloud shadow with soft edges that fade to nothing', () => {
+    const mask = cloudMask(0);
+    expect(Math.max(...mask)).toBeGreaterThan(0.95);
+    expect(mask[0]).toBe(0);
+    // no hard edge anywhere: neighbouring points differ only a little
+    for (let i = 1; i < mask.length; i++) {
+      if (i % 128) expect(Math.abs(mask[i]! - mask[i - 1]!)).toBeLessThan(0.2);
+    }
+  });
 });

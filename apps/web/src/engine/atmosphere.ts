@@ -36,6 +36,8 @@ import {
   sampleCanopySunbeams,
   sampleChimneySmoke,
   sampleCloudShadows,
+  cloudMask,
+  CLOUD_MASK,
   sampleEmbers,
   sampleLanternMoths,
   sampleMistWisps,
@@ -109,6 +111,22 @@ function createRadialTexture(
   const tex = createProceduralTexture(size, size, (x, y) => {
     const dist = Math.hypot(x - center, y - center) / (size / 2);
     const a = Math.pow(Math.max(0, 1 - dist), power);
+    return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, Math.round(255 * a)];
+  });
+  tex.source.scaleMode = 'linear';
+  radialTextureCache.set(key, tex);
+  return tex;
+}
+
+/** The shadow of one cloud shape, soft at the edges. */
+function createCloudShadowTexture(variant: number, hex: string): Texture {
+  const key = `cloud:${variant}:${hex}`;
+  const cached = radialTextureCache.get(key);
+  if (cached) return cached;
+  const mask = cloudMask(variant);
+  const rgb = parseInt(hex.slice(1), 16);
+  const tex = createProceduralTexture(CLOUD_MASK.w, CLOUD_MASK.h, (x, y) => {
+    const a = mask[y * CLOUD_MASK.w + x]!;
     return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255, Math.round(255 * a)];
   });
   tex.source.scaleMode = 'linear';
@@ -915,17 +933,17 @@ export class Atmosphere {
       { x: camX, y: camY, w: viewW, h: viewH },
       nowMs
     );
-    const cloudTex = createRadialTexture(GLOW_SIZE_PX, ART_PALETTE.stone.deep, 1.35);
     for (let i = 0; i < clouds.length; i++) {
       const c = clouds[i]!;
       let sp = this.lightmapCloudPool[i];
       if (!sp) {
-        sp = new Sprite(cloudTex);
+        sp = new Sprite();
         sp.anchor.set(0.5, 0.5);
         this.lightmapCloudContainer.addChild(sp);
         this.lightmapCloudPool.push(sp);
       }
       sp.visible = true;
+      sp.texture = createCloudShadowTexture(c.variant, ART_PALETTE.stone.deep);
       sp.position.set((c.x - camX) * sx, (c.y - camY) * sy);
       sp.width = c.width * sx;
       sp.height = c.height * sy;

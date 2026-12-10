@@ -74,7 +74,7 @@ describe('waterFx (reflections, bridge eddies, sparkles, floating leaves, rain r
     expect(clearSparkles.length).toBeGreaterThan(0);
 
     // A giant cloud directly over the river should lower average sparkle alpha
-    const bigCloud = [{ x: 11.5 * 32, y: 10 * 32, width: 600, height: 800, alpha: 0.14 }];
+    const bigCloud = [{ x: 11.5 * 32, y: 10 * 32, width: 600, height: 800, alpha: 0.14, variant: 0 }];
     const shadedSparkles = [500, 1200, 2100].flatMap((t) =>
       sampleWaterSparkles(grid.waterTiles, day, 0, bigCloud, view, t, false)
     );
