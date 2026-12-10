@@ -67,7 +67,9 @@ export const art = {
   woodWall: (kind: WoodWallKind, look: WallLook = 'front') =>
     textureOf(`${kind}:${look}`, () => woodWall(kind, look)),
   boulder: (size: BoulderSize, v: number) => textureOf(`boulder_${size}:${v}`, () => boulder(size, v)),
-  cottage: (lit = true) => textureOf(lit ? 'cottage' : 'cottage:day', () => cottage(lit)),
+  /** An asset with its own cottage picture but none for daytime shows that one around the clock. */
+  cottage: (lit = true) =>
+    textureOf(lit ? 'cottage' : 'cottage:day', () => (lit ? undefined : pictureOverride('cottage')) ?? cottage(lit)),
   steppingStone: (v: number) => textureOf(`stone:${v}`, () => tiles.steppingStone(v)),
   grassPatch: (mask: number) => textureOf(`grassPatch:${mask}`, () => tiles.grassPatch(mask)),
   grassSunPatch: (mask: number) => textureOf(`grassSunPatch:${mask}`, () => tiles.grassSunPatch(mask)),
