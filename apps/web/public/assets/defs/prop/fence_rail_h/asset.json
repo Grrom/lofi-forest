@@ -1,0 +1,73 @@
+{
+  "schemaVersion": 1,
+  "id": "fence_rail_h",
+  "name": "Wooden Fence (East-West)",
+  "category": "prop",
+  "translucent": false,
+  "castsShadow": true,
+  "visual": {
+    "kind": "pixels",
+    "colors": {
+      "a": "wood.deep",
+      "b": "wood.highlight",
+      "c": "wood.mid",
+      "d": "wood.shadow",
+      "e": "grass.mid",
+      "f": "grass.shadow"
+    },
+    "rows": [
+      "................................",
+      "................................",
+      "................................",
+      "................................",
+      "................................",
+      "aaaaaaaaaa......................",
+      "bbbbbbbbbba.....................",
+      "cbbbbbbbbda.....................",
+      "cccccccccda.....................",
+      "dddddddddda.....................",
+      "abcccdddda......................",
+      "abcccdddda......................",
+      "abbccdcddaaaaaaaaaaaaaaaaaaaaaaa",
+      "abbccdcddbbbbbbbbbbbbbbbbbbbbbbb",
+      "abbccccddccccccccccccccccccccccc",
+      "abbcaccddcccccccddddcccccccccccc",
+      "abcccdcddcccccccddddddddcccccccc",
+      "abcccdcddddddddddddddddddddddddd",
+      "abccdcdddddddddddddddddddddddddd",
+      "abccdcdddaaaaaaaaaaaaaaaaaaaaaaa",
+      "abccddcdda......................",
+      "abccddcdda......................",
+      "abcccdcdda......................",
+      "abcccdcdda......................",
+      "abcccccddaaaaaaaaaaaaaaaaaaaaaaa",
+      "abcccccddbbbbbbbbbbbbbbbbbbbbbbb",
+      "abcccccddccccccccccccccccccccccc",
+      "abccaccddcccccccccccccccddddcccc",
+      "abcccccddccccccccccccccccccccccc",
+      "abcccccddddddddddddddddddddddddd",
+      "abcccccddddddddddddddddddddddddd",
+      "abcccccddaaaaaaaaaaaaaaaaaaaaaaa",
+      "abbcdccdda......................",
+      "abbcdccdda......................",
+      "abcccccdda......................",
+      "abcccccdda......................",
+      "accddddddae.....................",
+      "addddddddf......................",
+      ".aaaaaaaae......................",
+      "................................"
+    ]
+  },
+  "baseY": 39,
+  "size": {
+    "w": 32,
+    "h": 40
+  },
+  "gid": 33,
+  "collision": {
+    "x": 0,
+    "y": 32,
+    "w": 32,
+    "h": 7
+  }
+}

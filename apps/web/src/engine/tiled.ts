@@ -46,12 +46,15 @@ import { GroundFxLayer, type GroundFxUpdateContext } from './groundLayer';
 import { DEFAULT_WIND_PROFILE, evaluateWind, type WindProfile } from './wind';
 import { foliageHeaviness, heavyFoliageTint, heavySwayFactor } from './storm';
 import { art } from './art/artTextures';
-import { COTTAGE_CHIMNEY, COTTAGE_EAVE, COTTAGE_H, COTTAGE_WINDOWS } from './art/house';
+import { COTTAGE_EAVE, COTTAGE_H, COTTAGE_WINDOWS } from './art/house';
 import { applyAssetCollision, trunkSize } from '../systems/assetCollision';
 
 // -------------------------------------------------------------
 // Pure parse types and step (No Pixi dependencies)
 // -------------------------------------------------------------
+
+/** Chimney top of the cottage's pixel art (prop/cottage/asset.json), where its smoke starts. */
+const COTTAGE_SMOKE = { x: 161, y: 34 } as const;
 
 export interface TiledRawProperty {
   name: string;
@@ -950,8 +953,8 @@ export function renderTiledMap(
     if (def?.id === 'cottage') {
       const seed = duskSeed ?? (Math.round(sprite.x) * 31 + Math.round(sprite.y));
       chimneys.push({
-        x: sprite.x + COTTAGE_CHIMNEY.x,
-        y: sprite.y + COTTAGE_CHIMNEY.y,
+        x: sprite.x + COTTAGE_SMOKE.x,
+        y: sprite.y + COTTAGE_SMOKE.y,
         seed,
       });
       duskSprites.push({ sprite, kind: 'cottage', seed, lit: true, mossy: false });
@@ -983,8 +986,8 @@ export function renderTiledMap(
       });
     }
     chimneys.push({
-      x: originX + COTTAGE_CHIMNEY.x,
-      y: originY + COTTAGE_CHIMNEY.y,
+      x: originX + COTTAGE_SMOKE.x,
+      y: originY + COTTAGE_SMOKE.y,
       seed,
     });
     duskSprites.push({ sprite, kind: 'cottage', seed, lit: true, mossy: false });

@@ -105,7 +105,7 @@ describe('Migrated procedural assets and starter map catalog integration', () =>
       }
     }
 
-    expect(assetCount).toBe(31);
+    expect(assetCount).toBe(37);
     expect(biomeCount).toBe(3);
 
     const catalog = buildCatalog(files);
@@ -123,9 +123,10 @@ describe('Migrated procedural assets and starter map catalog integration', () =>
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     for (const def of catalog.assets) {
-      // Pixel art keeps the built-in behaviour that chooses among its pictures
       expect(def.visual.kind).toBe('pixels');
-      expect(loader.hasGenerator(behaviorOf(def)!)).toBe(true);
+      // Pixel art keeps the built-in behaviour that chooses among its pictures; plain pictures (like the fences) have none
+      // and are drawn straight from their pixels
+      if (behaviorOf(def)) expect(loader.hasGenerator(behaviorOf(def)!)).toBe(true);
       const tex = await loader.getTexture(def.id);
       expect(tex).toBeInstanceOf(Texture);
     }

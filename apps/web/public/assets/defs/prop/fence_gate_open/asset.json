@@ -1,0 +1,111 @@
+{
+  "schemaVersion": 1,
+  "id": "fence_gate_open",
+  "name": "Wooden Fence Gate (Open)",
+  "category": "prop",
+  "translucent": false,
+  "castsShadow": true,
+  "visual": {
+    "kind": "pixels",
+    "colors": {
+      "a": "wood.deep",
+      "b": "wood.highlight",
+      "c": "wood.mid",
+      "d": "wood.shadow",
+      "e": "pubWood.highlight",
+      "f": "pubWood.mid",
+      "g": "pubWood.shadow",
+      "h": "grass.mid",
+      "i": "grass.highlight",
+      "j": "grass.shadow"
+    },
+    "rows": [
+      "................................",
+      "................................",
+      "aaaaaaaaaa............aaaaaaaaaa",
+      "bbbbbbbbbba..........abbbbbbbbbb",
+      "cbbbbbbbbda..........acbbbbbbbbd",
+      "cccccccccda..........acccccccccd",
+      "dddddddddda..........adddddddddd",
+      "abbccccdda............abcccccdda",
+      "abbcdccdda............abbcccddda",
+      "abbcdccddaaaa.........abbcccddda",
+      "abbccccddeffga........abcccccdda",
+      "abbccccddeffga........abcccccdda",
+      "abbccccddeffga........abccccddda",
+      "abbccccddecdga........abccccddda",
+      "abcccccddacdga........abbdcccdda",
+      "abcccccddecdga........abbdddcdda",
+      "abcccccddeffga........abccddcdda",
+      "abcccccddeffga........abcccccdda",
+      "abccdccddeffga........abcccccdda",
+      "abccddcddeffga........abcccccdda",
+      "abccddcddeffga........abbccccdda",
+      "abccdccddeffga........abbccccdda",
+      "abcccccddeffga........abcccccdda",
+      "abcccccddeffga........abcccccdda",
+      "abcccccddeffga........abcccccdda",
+      "abcccccddeffga........abcccccdda",
+      "abbccccddeffga........abcdcccdda",
+      "abbccccddecdga........abcdcccdda",
+      "abcccdcddacdga........abcccccdda",
+      "abcccdcddecdga........abcccccdda",
+      "abbccccddeffga........abcdcccdda",
+      "abbccccddeffga........abcdcccdda",
+      "abcccccddeffga........abbccccdda",
+      "abcccccddaaaa.........abbccccdda",
+      "abcccccdda............abbccccdda",
+      "abcccccdda............abbccccdda",
+      "accddddddah..........iaccdddddda",
+      "jddddddddj...........jaddddddddj",
+      "haaaaaaaah...........h.aaaaaaaah",
+      "................................"
+    ]
+  },
+  "baseY": 39,
+  "size": {
+    "w": 32,
+    "h": 40
+  },
+  "gid": 35,
+  "collision": {
+    "x": 1,
+    "y": 32,
+    "w": 30,
+    "h": 7,
+    "points": [
+      [
+        1,
+        32
+      ],
+      [
+        9,
+        32
+      ],
+      [
+        9,
+        39
+      ],
+      [
+        23,
+        39
+      ],
+      [
+        23,
+        32
+      ],
+      [
+        31,
+        32
+      ],
+      [
+        31,
+        39
+      ],
+      [
+        1,
+        39
+      ]
+    ]
+  }
+}

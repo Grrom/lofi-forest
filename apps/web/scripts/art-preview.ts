@@ -10,6 +10,9 @@ import { deflateSync } from 'node:zlib';
 import * as T from '../src/engine/art/tiles';
 import * as P from '../src/engine/art/props';
 import * as I from '../src/engine/art/icons';
+import { cottage, COTTAGE_H, COTTAGE_W } from '../src/engine/art/house';
+import { fence, FENCE_H, FENCE_V_H, FENCE_W } from '../src/engine/art/fences';
+import { yardProp } from '../src/engine/art/yardProps';
 import { renderFrogPixels } from '../src/entities/FrogNpc';
 import { renderSnailPixels } from '../src/entities/SnailNpc';
 import { TALL_GRASS_FRAMES, TALL_GRASS_H, TALL_GRASS_PARTED, TALL_GRASS_VARIANTS, TALL_GRASS_W, tallGrass } from '../src/engine/art/tallGrass';
@@ -109,6 +112,38 @@ function trees(): Sheet {
   return s;
 }
 
+function cottageSheet(): Sheet {
+  // the cottage lit and unlit beside an oak and a few props, so it can be judged against the rest of the forest
+  const s = new Sheet(COTTAGE_W * 2 + 200, COTTAGE_H + 20), base = COTTAGE_H + 10;
+  for (const [i, lit] of [true, false].entries()) {
+    const c = cottage(lit);
+    s.blit({ w: c.w, h: c.h, data: c.data }, i * COTTAGE_W, 10);
+  }
+  const v = TREE_VARIANTS[0]!, trunk = renderTrunk(v, 0), can = renderCanopy(v, 0, 0, 0), m = canopyMetrics(v, 0), x = COTTAGE_W * 2 + 90;
+  s.blit({ w: trunk.w, h: trunk.h, data: trunk.rgba }, x - trunk.w / 2, base - trunk.h);
+  s.blit({ w: can.w, h: can.h, data: can.rgba }, x - can.w / 2, base - m.ground);
+  for (const [i, pix] of [P.bench(), P.stool(), P.logSeat(0)].entries()) s.blit({ w: pix.w, h: pix.h, data: pix.data }, COTTAGE_W * 2 + 8 + i * 36, base - pix.h);
+  return s;
+}
+
+function fences(): Sheet {
+  // a run each way, a gate, and the cottage beside it so the fence can be judged against it
+  const s = new Sheet(FENCE_W * 9, FENCE_V_H + FENCE_H + 40), put = (k: Parameters<typeof fence>[0], x: number, y: number) => {
+    const f = fence(k);
+    s.blit({ w: f.w, h: f.h, data: f.data }, x, y);
+  };
+  const row = FENCE_V_H + 8;
+  (['rail_h', 'rail_h', 'gate_open', 'rail_h', 'rail_h', 'post'] as const).forEach((k, i) => put(k, i * FENCE_W, row));
+  // a north-south run: pieces stack up the screen, each a tile above the last, closed by a post at the far end
+  put('post', FENCE_W * 7, 0);
+  put('rail_v', FENCE_W * 7, 32);
+  for (const [i, k] of (['barrel', 'firewood'] as const).entries()) {
+    const y = yardProp(k);
+    s.blit({ w: y.w, h: y.h, data: y.data }, FENCE_W * (4 + i), 4);
+  }
+  return s;
+}
+
 function rigImage(pose: ReturnType<typeof poseFor>, look: ReturnType<typeof lookFor>, mirror: boolean): Img {
   const p = renderPose(pose, look, RIG_SCALE), data = new Uint8Array(FRAME_W * FRAME_H * 4);
   for (let j = 0; j < p.n; j++) {
@@ -161,7 +196,7 @@ function hats(): Sheet {
   return s;
 }
 
-const sheets: Record<string, () => Sheet> = { tiles, icons, trees, character, hats, grass, critters };
+const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, tiles, icons, trees, character, hats, grass, critters };
 const [name, out, zoom = '6'] = process.argv.slice(2);
 if (!name || !out || !sheets[name]) {
   console.error(`usage: art:preview <${Object.keys(sheets).join('|')}> <out.png> [zoom]`);
