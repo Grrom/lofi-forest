@@ -192,9 +192,12 @@ export function stepFireflyNpc(npc: FireflyNpcState, ctx: NpcWorldContext): void
   npc.glow = (npc.state === 'flee' ? Math.min(1, pulse + 0.25) : pulse) * npc.activity;
 
   if (npc.activity <= 0.01) {
+    // by day they sit unlit in the grass; the glow is all that fades, the bug stays
     npc.state = 'resting';
     npc.vx = 0;
     npc.vy = 0;
+    npc.wingFrame = 0;
+    npc.altitude += (1 - npc.altitude) * Math.min(1, dt * 3);
     return;
   }
 

@@ -32,7 +32,7 @@ function expectOpaquePaletteArt(pix: { w: number; h: number; data: Uint8Array; a
   expect(solid).toBeGreaterThan(0);
 }
 
-describe('NPC pixel art & NpcManager (Fireflies, Butterflies, and Fish)', () => {
+describe('NPC pixel art & NpcManager (Fireflies, Butterflies, Fish, Frogs and Snails)', () => {
   it('draws 100% opaque, palette-only pixels for fireflies (both sizes and wing frames)', () => {
     for (const size of ['small', 'large'] as const) {
       for (const frame of [0, 1] as const) {
@@ -76,10 +76,12 @@ describe('NPC pixel art & NpcManager (Fireflies, Butterflies, and Fish)', () => 
     expect(mgr.fireflies.length).toBeGreaterThan(0);
     expect(mgr.butterflies.length).toBeGreaterThan(0);
     expect(mgr.fishes.length).toBeGreaterThan(0);
-    expect(entityLayer.children.length).toBe(mgr.fireflies.length + mgr.butterflies.length);
+    expect(entityLayer.children.length).toBe(
+      mgr.fireflies.length + mgr.butterflies.length + mgr.frogs.length + mgr.snails.length
+    );
     expect(waterContainer.children.length).toBe(mgr.fishes.length);
 
-    // Daytime -> fireflies hidden & no lights; butterflies & fish active
+    // Daytime -> fireflies sit unlit (still there, just no glow & no lights); butterflies & fish active
     let dayLights: ReturnType<NpcManager['update']> = [];
     for (let i = 0; i <= 25; i++) {
       dayLights = mgr.update({
@@ -91,11 +93,11 @@ describe('NPC pixel art & NpcManager (Fireflies, Butterflies, and Fish)', () => 
       });
     }
     expect(dayLights).toEqual([]);
-    expect(mgr.fireflies.every((f) => !f.sprite.visible)).toBe(true);
+    expect(mgr.fireflies.every((f) => f.sprite.visible && f.sprite.alpha === 1 && f.state.glow === 0)).toBe(true);
     expect(mgr.butterflies[0]!.sprite.visible).toBe(true);
     expect(mgr.fishes[0]!.container.visible).toBe(true);
 
-    // Night -> fireflies visible & emitting transient lights; butterflies tucked away; fish still swimming underwater
+    // Night -> fireflies glowing & emitting transient lights; butterflies roosting on flowers (never vanishing); fish still swimming underwater
     let nightLights: ReturnType<NpcManager['update']> = [];
     for (let i = 1; i <= 30; i++) {
       nightLights = mgr.update({
@@ -108,7 +110,8 @@ describe('NPC pixel art & NpcManager (Fireflies, Butterflies, and Fish)', () => 
     }
     expect(nightLights.length).toBeGreaterThan(0);
     expect(mgr.fireflies[0]!.sprite.visible).toBe(true);
-    expect(mgr.butterflies.every((b) => !b.sprite.visible)).toBe(true);
+    expect(mgr.butterflies.every((b) => b.sprite.visible && b.sprite.alpha === 1)).toBe(true);
+    expect(mgr.butterflies.every((b) => b.state.state === 'resting' || b.state.state === 'flowerHop')).toBe(true);
     expect(mgr.fishes[0]!.container.visible).toBe(true);
 
     mgr.destroy();

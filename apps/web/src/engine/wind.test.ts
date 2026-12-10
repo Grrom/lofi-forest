@@ -2,9 +2,35 @@ import { describe, it, expect } from 'vitest';
 import {
   DEFAULT_WIND_PROFILE,
   GUST_WINDOW_MS,
+  WIND_MAX_DRIFT_PX_PER_SEC,
   WIND_TRAVEL_MS_PER_PX,
   evaluateWind,
+  windDriftAt,
 } from './wind';
+
+describe('wind drift for anything airborne (rain and the like)', () => {
+  it('reads the same wind field as the trees: strongest in a gust, rolling west to east, none indoors', () => {
+    let gustT = -1, calmT = -1;
+    for (let t = 0; t < 10 * 60 * 1000 && (gustT < 0 || calmT < 0); t += 250) {
+      const w = evaluateWind(t, 0, DEFAULT_WIND_PROFILE, false);
+      if (w.gust > 0.4 && gustT < 0) gustT = t;
+      if (w.gust === 0 && calmT < 0) calmT = t;
+    }
+    expect(gustT).toBeGreaterThanOrEqual(0);
+    expect(calmT).toBeGreaterThanOrEqual(0);
+    const inGust = windDriftAt(gustT, 0);
+    const inCalm = windDriftAt(calmT, 0);
+    expect(inGust).toBeGreaterThan(inCalm * 3);
+    expect(inGust).toBeLessThanOrEqual(WIND_MAX_DRIFT_PX_PER_SEC);
+    // exactly the trees' wind strength, scaled: no separate rain wind
+    expect(inGust).toBeCloseTo(evaluateWind(gustT, 0, DEFAULT_WIND_PROFILE, false).strength * WIND_MAX_DRIFT_PX_PER_SEC, 6);
+    // the gust reaches a point further east later: the same moment finds it weaker or stronger there
+    expect(windDriftAt(gustT, 2000)).not.toBe(inGust);
+    // heavier things are carried less, and nothing blows indoors
+    expect(windDriftAt(gustT, 0, DEFAULT_WIND_PROFILE, false, 0.5)).toBeCloseTo(inGust / 2, 6);
+    expect(windDriftAt(gustT, 0, DEFAULT_WIND_PROFILE, true)).toBe(0);
+  });
+});
 
 describe('wind base layer & occasional gentle gusts', () => {
   it('produces gentle occasional gusts separated by calm intervals on wall-clock time', () => {

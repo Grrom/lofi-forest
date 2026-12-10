@@ -3,6 +3,7 @@ import { createMockAudioContext } from './mockAudioContext';
 import {
   createCrackleBuffer,
   createRustleBuffer,
+  createThunderBuffer,
   createWallaBuffer,
   createWindBuffer,
 } from './synths';
@@ -120,5 +121,22 @@ describe('createWindBuffer', () => {
     const chunkSamples = Math.floor(ctx.sampleRate * 0.25);
     const modDepth = measureModulationDepth(buf, chunkSamples);
     expect(modDepth).toBeGreaterThan(0.25);
+  });
+});
+
+describe('createThunderBuffer', () => {
+  it('cracks loudly at the start, then rumbles away quietly and stays in range', () => {
+    const ctx = createMockAudioContext();
+    const buf = createThunderBuffer(ctx as unknown as AudioContext, 3);
+    const data = buf.getChannelData(0);
+    const peak = (from: number, to: number) => {
+      let m = 0;
+      for (let i = from; i < to; i++) m = Math.max(m, Math.abs(data[i]!));
+      return m;
+    };
+    const sr = buf.sampleRate;
+    expect(measureBufferStats(buf).maxAbs).toBeLessThanOrEqual(1);
+    expect(peak(0, Math.floor(sr * 0.5))).toBeGreaterThan(peak(Math.floor(sr * 2.5), data.length));
+    expect(peak(0, data.length)).toBeGreaterThan(0.1);
   });
 });

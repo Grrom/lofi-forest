@@ -196,11 +196,51 @@ function pickNextTarget(npc: ButterflyNpcState, preferPerch: boolean): { x: numb
  * tucked away at dusk/night, during rain, or indoors.
  */
 export function butterflyTargetActivity(ctx: NpcWorldContext): number {
-  if (ctx.isInterior || ctx.isRaining) return 0;
+  if (ctx.isInterior || ctx.isRaining || (ctx.soak ?? 0) > 0.2) return 0;
   if (!ctx.dayNight.sun.aboveHorizon) return 0;
   // Fade out gracefully as dusk/fireflies approach
   const raw = (1 - ctx.dayNight.fireflyAlpha * 1.8) * (0.45 + 0.55 * ctx.dayNight.sun.shadowStrength);
   return Math.max(0, Math.min(1, raw));
+}
+
+/**
+ * Out of season (night, rain, wet ground, indoors): a butterfly never vanishes, it flies to the nearest flower and
+ * settles there with its wings folded, until the weather turns again.
+ */
+function stepRoost(npc: ButterflyNpcState, ctx: NpcWorldContext, dt: number): void {
+  let perch = { x: npc.homeX, y: npc.homeY };
+  let best = Infinity;
+  for (const pt of npc.perches) {
+    const d = Math.hypot(pt.x - npc.x, pt.y - npc.y);
+    if (d < best) {
+      best = d;
+      perch = pt;
+    }
+  }
+  const dx = perch.x - npc.x, dy = perch.y - npc.y;
+  const dist = Math.hypot(dx, dy);
+  if (dist < 2.5) {
+    npc.state = 'resting';
+    npc.vx = 0;
+    npc.vy = 0;
+    npc.wingPose = 2;
+    npc.altitude += (5.5 - npc.altitude) * Math.min(1, dt * 6);
+    return;
+  }
+  npc.state = 'flowerHop';
+  npc.targetX = perch.x;
+  npc.targetY = perch.y;
+  const speed = Math.min(28, Math.max(8, dist * 1.5));
+  const blend = Math.min(1, dt * 5.2);
+  npc.vx += ((dx / dist) * speed - npc.vx) * blend;
+  npc.vy += ((dy / dist) * speed - npc.vy) * blend;
+  npc.x += npc.vx * dt;
+  npc.y += npc.vy * dt;
+  if (Math.abs(npc.vx) > 2.5) npc.facing = npc.vx >= 0 ? 'right' : 'left';
+  const seq: readonly ButterflyWingPose[] = [0, 1, 2, 1];
+  npc.wingPose = seq[Math.floor((ctx.nowMs + npc.seed * 89) / 105) % seq.length]!;
+  const targetAlt = dist < 14 ? 5.5 : 12;
+  npc.altitude += (targetAlt - npc.altitude) * Math.min(1, dt * 5);
 }
 
 /** Advance a single Butterfly NPC one step on wall-clock time. */
@@ -216,11 +256,8 @@ export function stepButterflyNpc(npc: ButterflyNpcState, ctx: NpcWorldContext): 
     npc.activity += Math.sign(targetActivity - npc.activity) * maxDelta;
   }
 
-  if (npc.activity <= 0.01) {
-    npc.state = 'resting';
-    npc.vx = 0;
-    npc.vy = 0;
-    npc.wingPose = 2;
+  if (targetActivity <= 0.01) {
+    stepRoost(npc, ctx, dt);
     return;
   }
 

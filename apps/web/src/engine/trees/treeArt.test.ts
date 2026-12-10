@@ -67,6 +67,23 @@ describe('tree art', () => {
     expect(sway(2)).toBeGreaterThan(sway(1));
   });
 
+  it('sways as a travelling wave: the crown top swings further than its base', () => {
+    const extent = (f: number, rows: (y: number, h: number) => boolean) => {
+      const p = renderCanopy('oak', 0, f, 0);
+      let sum = 0, n = 0;
+      for (let y = 0; y < p.h; y++) {
+        if (!rows(y, p.h)) continue;
+        for (let x = 0; x < p.w; x++) if (alphaAt(p, x, y)) { sum += x; n++; }
+      }
+      return sum / n;
+    };
+    const range = (rows: (y: number, h: number) => boolean) => {
+      const xs = Array.from({ length: SWAY_FRAMES }, (_, f) => extent(f, rows));
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    expect(range((y, h) => y < h * 0.4)).toBeGreaterThan(range((y, h) => y > h * 0.7));
+  });
+
   it('shapes of one variant are different trees', () => {
     for (const v of TREE_VARIANTS) {
       const keys = Array.from({ length: SHAPES_PER_VARIANT }, (_, s) => Array.from(renderCanopy(v, s, 0, 0).rgba).join(','));
@@ -175,11 +192,11 @@ describe('tree art', () => {
 });
 
 describe('tree placement, wind and timing', () => {
-  it('the same tile always grows the same tree, and a grove has more than one kind', () => {
+  it('the same tile always grows the same tree, and a grove is oak and willow only', () => {
     expect(treeLook(48, 22)).toEqual(treeLook(48, 22));
     const kinds = new Set<string>();
     for (let x = 40; x < 80; x += 3) for (let y = 18; y < 48; y += 3) kinds.add(treeLook(x, y).variant);
-    expect(kinds.size).toBe(TREE_VARIANTS.length);
+    expect([...kinds].sort()).toEqual(['oak', 'willow']);
     const look = treeLook(10, 10);
     expect(look.shape).toBeGreaterThanOrEqual(0);
     expect(look.shape).toBeLessThan(SHAPES_PER_VARIANT);
@@ -193,7 +210,7 @@ describe('tree placement, wind and timing', () => {
     expect(swayFrameAt(SWAY_FRAME_MS, 0)).toBe(1);
     expect(swayFrameAt(SWAY_FRAME_MS * SWAY_FRAMES, 0)).toBe(0);
     expect(swayFrameAt(0, 3)).toBe(3);
-    expect(swayFrameAt(SWAY_FRAME_MS * 6, 5)).toBe(3);
+    expect(swayFrameAt(SWAY_FRAME_MS * 6, 5)).toBe(11 % SWAY_FRAMES);
     for (let t = 0; t < 20000; t += 777) {
       const f = swayFrameAt(t, 7);
       expect(f).toBeGreaterThanOrEqual(0);

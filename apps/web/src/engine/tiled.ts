@@ -17,6 +17,7 @@ import { assetLoader, type AssetLoader } from './assets/AssetLoader';
 import { GID } from './starterMapData';
 import {
   SWAY_FRAMES,
+  SWAY_FRAME_MS,
   swayFrameAt,
   treeLook,
   windAt,
@@ -43,6 +44,7 @@ import { WaterGrid, type TileCoord, type WaterReflector } from './waterFx';
 import { WaterSurfaceLayer, type WaterUpdateContext } from './waterLayer';
 import { GroundFxLayer, type GroundFxUpdateContext } from './groundLayer';
 import { DEFAULT_WIND_PROFILE, evaluateWind, type WindProfile } from './wind';
+import { foliageHeaviness, heavyFoliageTint, heavySwayFactor } from './storm';
 import { art } from './art/artTextures';
 import { COTTAGE_CHIMNEY, COTTAGE_EAVE, COTTAGE_H, COTTAGE_WINDOWS } from './art/house';
 import { applyAssetCollision, trunkSize } from '../systems/assetCollision';
@@ -821,7 +823,7 @@ export interface TiledMapRenderer {
   waterReflectionContainer: Container;
   waterNpcContainer: Container;
   waterReflectors: WaterReflector<Sprite>[];
-  update(nowMs?: number, windProfile?: WindProfile, isInterior?: boolean): void;
+  update(nowMs?: number, windProfile?: WindProfile, isInterior?: boolean, soak?: number): void;
   /** Shake whatever foliage stands on a tile. */
   rustle(tileX: number, tileY: number, nowMs?: number): void;
   stand(tile: { x: number; y: number } | null, nowMs?: number): void;
@@ -832,7 +834,7 @@ export interface TiledMapRenderer {
   /** Update live sprite-silhouette cast shadows from the sun and nearby point/fire lights. */
   updateCastShadows(shadows: readonly ProjectedSilhouette<Sprite>[]): void;
   /** Swap daytime unlit / dusk-lit sprite textures on street lamps & cottages in sync with Atmosphere. */
-  updateDuskSprites(dayNight: DayNightState, isInterior: boolean, nowMs?: number): void;
+  updateDuskSprites(dayNight: DayNightState, isInterior: boolean, nowMs?: number, fireVitality?: number): void;
   /** Step lively water: rippled sprite reflections, bridge shadow/eddies, floating leaves, rain ripples, sparkles & fish. */
   updateWater(ctx: Omit<WaterUpdateContext, 'reflectors'> & { dynamicReflectors?: readonly WaterReflector<Sprite>[] }): void;
   /** Step ground-life FX: surface footsteps/footprints, falling canopy leaves & meadow dandelion seeds. */
@@ -1394,7 +1396,8 @@ export function renderTiledMap(
     updateGroundFx(ctx: GroundFxUpdateContext) {
       groundFxLayer.update(ctx);
     },
-    updateDuskSprites(dayNight: DayNightState, isInterior: boolean, nowMs = Date.now()) {
+    updateDuskSprites(dayNight: DayNightState, isInterior: boolean, nowMs = Date.now(), fireVitality = 1) {
+      worldArt.updateFires(dayNight, isInterior, nowMs, fireVitality);
       for (const item of duskSprites) {
         if (item.sprite.destroyed) continue;
         const act = computeLampActivation(dayNight, item.seed, isInterior, nowMs);
@@ -1444,11 +1447,15 @@ export function renderTiledMap(
         castShadowPool[i]!.visible = false;
       }
     },
-    update(nowMs = Date.now(), windProfile: WindProfile = DEFAULT_WIND_PROFILE, isInterior = false) {
+    update(nowMs = Date.now(), windProfile: WindProfile = DEFAULT_WIND_PROFILE, isInterior = false, soak = 0) {
       const rawDt = lastTreeMs === null ? 0 : nowMs - lastTreeMs;
       lastTreeMs = nowMs;
       const validDt = rawDt > 0 && rawDt <= 2000;
       const tw = map.tileWidth || TILE_SIZE;
+      // wet leaves hang heavy: they sway slower and look darker and cooler
+      const heavy = isInterior || reducedMotion ? 0 : foliageHeaviness(soak);
+      const leafTint = heavyFoliageTint(heavy);
+      const swayFactor = heavySwayFactor(heavy);
 
       // Trees sway on wall-clock time: occasional gusts sweep west to east, bending crowns & accelerating leaf flutter
       for (const tree of trees) {
@@ -1466,7 +1473,8 @@ export function renderTiledMap(
 
         const w = evaluateWind(nowMs, tree.tileX * tw, windProfile, false);
         const wind: WindLevel = w.level;
-        const frameMs = wind === 2 ? 290 : wind === 1 ? 335 : 380;
+        const frameMs = (wind === 2 ? 98 : wind === 1 ? 112 : SWAY_FRAME_MS) * swayFactor;
+        if (tree.canopy.tint !== leafTint) tree.canopy.tint = leafTint;
         if (validDt) {
           tree.phaseAcc = (tree.phaseAcc + rawDt / frameMs) % SWAY_FRAMES;
         } else {
@@ -1485,7 +1493,7 @@ export function renderTiledMap(
       stepFades(nowMs);
 
       // Water, foam, fire, flowers, bushes and grass: all on wall-clock time
-      worldArt.update(nowMs, windProfile, isInterior);
+      worldArt.update(nowMs, windProfile, isInterior, soak);
       if (!reducedMotion) stepPixelSprites(pixelSprites, nowMs);
 
       // Update entity layer z-indices

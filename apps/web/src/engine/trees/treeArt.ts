@@ -15,9 +15,9 @@ export const TREE_VARIANTS: readonly TreeVariant[] = ['oak', 'pine', 'willow', '
 export const SHAPES_PER_VARIANT = 2;
 
 /** Frames in one sway cycle, and how long each is held (wall-clock). */
-export const SWAY_FRAMES = 8;
-export const SWAY_FRAME_MS = 380;
-export const WINDY_SWAY_FRAME_MS = 210;
+export const SWAY_FRAMES = 16;
+export const SWAY_FRAME_MS = 125;
+export const WINDY_SWAY_FRAME_MS = 98;
 /** 0 = calm, 1 = light breeze, 2 = strong wind gust leaning downwind. */
 export type WindLevel = 0 | 1 | 2;
 export const WIND_LEVELS = 3;
@@ -194,10 +194,13 @@ export interface TreeLook {
   phase: number;
 }
 
-/** The same tile always grows the same tree. */
+/**
+ * The same tile always grows the same tree. The forest is oak and willow only, so it reads calm and uncluttered; pine,
+ * birch and cedar are still drawn (TREE_VARIANTS) but no map tile grows them.
+ */
 export function treeLook(tileX: number, tileY: number): TreeLook {
   const r = hash3(tileX, tileY, 17);
-  const variant: TreeVariant = r < 0.3 ? 'oak' : r < 0.6 ? 'pine' : r < 0.74 ? 'willow' : r < 0.88 ? 'birch' : 'cedar';
+  const variant: TreeVariant = r < 0.65 ? 'oak' : 'willow';
   return {
     variant,
     shape: Math.floor(hash3(tileX, tileY, 23) * SHAPES_PER_VARIANT),
@@ -668,7 +671,7 @@ function treeSelOut(rgba: Uint8Array, solid: Uint8Array, w: number, h: number, p
 }
 
 const PINE_SERRATION = [0, 0.35, 0.85, 1.35, 0.55] as const;
-const WILLOW_SERRATION = [0, 0.3, 0.9, 1.45, 1.05, 0.35] as const;
+const WILLOW_SERRATION = [0, 0.2, 0.55, 0.8, 0.55, 0.2] as const;
 
 /** One frame of a tree's canopy. */
 export function renderCanopy(variant: TreeVariant, shape: number, frame: number, wind: WindLevel): TreePixels {
@@ -677,33 +680,37 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
   const Z = new Float32Array(N).fill(-1e9), ID = new Int16Array(N).fill(-1);
   const V = new Float32Array(N), SH = new Float32Array(N);
   const amp = AMPLITUDE[wind], lean = DOWNWIND_LEAN[wind], ang = (Math.PI * 2 * frame) / SWAY_FRAMES;
-  const moved = (up: number, phase: number) => {
+  // Like the bushes: each part only slides sideways by a pixel or two on one shared swing, with a small lag so the crown
+  // ripples. The base stays pinned, there is no vertical bobbing, and leaf texture rides with its shape so nothing shimmers.
+  const moved = (up: number, phase: number, ax = 0) => {
     const clampedUp = Math.max(0, Math.min(1, up));
-    const wt = 0.25 + 0.75 * clampedUp;
+    const wt = 0.15 + 0.85 * clampedUp;
     // Concentrate downwind lean on upper crowns & hanging strands so lower wide boughs never crowd the canvas rim
     const leanWt = Math.pow(clampedUp, 0.8);
-    return {
-      dx: Math.round(lean * leanWt + amp * wt * Math.sin(ang - clampedUp * 0.85 + phase)),
-      dy: Math.round(amp * 0.38 * wt * Math.sin(2 * ang + phase) + lean * leanWt * 0.18),
-    };
+    const swing = Math.sin(ang - clampedUp * 0.9 - ax * 0.6 + phase * 0.25);
+    // Not rounded: leaf shapes are rasterised at fractional centres, so their edges creep a fraction of a pixel per
+    // frame (fluid) while the flat interior stays crisp.
+    const lagY = ang - clampedUp * 0.9 - ax * 0.6 + phase * 0.25 - 1.2;
+    return { dx: lean * leanWt + amp * 1.3 * wt * swing, dy: amp * 0.35 * wt * Math.sin(lagY) };
   };
 
   const paint = (x: number, y: number, z: number, group: number, value: number, lx: number, ly: number) => {
     if (x < 2 || y < 2 || x > w - 3 || y > h - 3) return;
     const i = y * w + x;
     if (z <= Z[i]!) return;
-    // little leaves: slanted, uneven dabs, each lit as a whole with a darker underside
-    const sy = ly + ((lx >> 1) & 3) - (lx & 1);
-    const row = sy >> 2, sx = lx + Math.floor(hash3(row, group, 5) * 4), col = sx >> 2;
-    const dab = hash3(col, row, group + 3), clumpy = hash3(lx >> 3, ly >> 3, group + 41);
+    // Smooth like the ground tiles: a canopy is broad flat cel bands that follow its form, with only a few sparse leaf
+    // clusters (a lighter one here, a darker one there) breaking them up. No per-pixel stipple.
+    const sy = ly + ((lx >> 2) & 1);
+    const row = sy >> 2, sx = lx + Math.floor(hash3(row, group, 5) * 6), col = sx >> 3;
+    const dab = hash3(col, row, group + 3), clumpy = hash3(lx >> 4, ly >> 4, group + 41);
     Z[i] = z;
     ID[i] = group;
-    V[i] = value + (dab - 0.5) * 0.55 + (clumpy - 0.5) * 0.25 - ((sy & 3) === 3 && (sx & 3) !== 0 ? 0.32 : 0);
+    V[i] = value + (dab > 0.88 ? 0.34 : dab < 0.1 ? -0.3 : 0) + (clumpy - 0.5) * 0.14;
     SH[i] = hash3(col * 7 + 3, row * 5 + 1, group + 31);
   };
 
   for (const b of L.leaves) {
-    const { dx, dy } = moved(b.up, b.phase);
+    const { dx, dy } = moved(b.up, b.phase, (b.x - w / 2) / w);
     if (b.x2 === undefined) {
       const cx = b.x + dx, cy = b.y + dy;
       // the leaf texture is anchored to the shape, so it travels with it
@@ -726,7 +733,7 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
     for (let s = 0; s <= steps; s++) {
       const t = s / steps;
       const mx = b.x + (b.x2 - b.x) * t + Math.round(dx * (variant === 'willow' ? t * 1.4 : 1));
-      const y = Math.round(b.y + dir * s) + dy;
+      const y = Math.round(b.y + dir * s) + Math.round(dy);
       const taper = variant === 'willow' ? Math.min(1, (1 - t) * 2.2 + 0.15) : Math.min(1, (1 - t) * 1.1 + 0.12);
       // organic needle & leaflet waves that ease in and out by 1px steps instead of 2px rectangular saw-teeth
       const notch = variant === 'willow' ? WILLOW_SERRATION[s % 6]! : PINE_SERRATION[s % 5]!;
@@ -740,7 +747,7 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
         const value = b.point
           ? 0.55 - u * 0.4 - (((s + Math.round(Math.abs(x - mx) * 0.7)) % 7) / 7) * 0.75 + Math.abs(u) * 0.2
           : variant === 'willow'
-            ? 0.66 - u * 0.5 - t * 0.28 - (u > 0.45 ? 0.55 : 0) - (leaflet === 0 ? 0.4 : leaflet === 2 ? -0.2 : 0)
+            ? 0.66 - u * 0.5 - t * 0.28 - (u > 0.45 ? 0.55 : 0) - (leaflet === 0 ? 0.12 : 0)
             : 0.02 - u * 0.4 + t * 0.85 - (u > 0.55 ? 0.35 : 0);
         paint(x, y, b.z + (1 - Math.abs(u)) * 1.5, b.group, value, x - Math.round(mx) + 64, s);
       }
@@ -750,10 +757,7 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
   const tone = new Int8Array(N).fill(-1);
   for (let i = 0; i < N; i++) {
     if (ID[i]! < 0) continue;
-    let t = toneOf(V[i]!);
-    // leaves catching the light as the crown moves: a few pixels per frame step up a tone
-    if (t >= 1 && Math.floor(SH[i]! * SWAY_FRAMES * 2) === frame) t -= 1;
-    tone[i] = t;
+    tone[i] = toneOf(V[i]!);
   }
   // where one group passes well in front of another, the one behind drops to its darkest tone
   for (let y = 0; y < h; y++) {
@@ -781,8 +785,8 @@ export function renderCanopy(variant: TreeVariant, shape: number, frame: number,
       const x = i % w, y = (i / w) | 0;
       const r = hash3((x + (y >> 1)) >> 1, y >> 1, 77 + shape);
       const high = y < h * 0.22;
-      if (tone[i] === 0 && r < (high ? 0.5 : 0.28)) put(rgba, w, x, y, r < (high ? 0.2 : 0.05) ? PAL.light.core : SW.mustard);
-      else if (r > 0.82) put(rgba, w, x, y, FO.highlight);
+      if (tone[i] === 0 && r < (high ? 0.3 : 0.14)) put(rgba, w, x, y, r < (high ? 0.08 : 0.02) ? PAL.light.core : SW.mustard);
+      else if (r > 0.92) put(rgba, w, x, y, FO.highlight);
     }
   }
 

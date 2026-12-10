@@ -304,6 +304,34 @@ export function createBushRustleBuffer(ctx: AudioContext, durationSec = 0.28): A
 }
 
 /**
+ * Thunder: a sharp crack that tears away, then a low rumble that rolls in swells and dies off. Brown-ish low-passed noise.
+ */
+export function createThunderBuffer(ctx: AudioContext, durationSec = 3.5): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  const size = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, size, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  const dt = 1 / sampleRate;
+  const alpha = (hz: number) => dt / (1 / (2 * Math.PI * hz) + dt);
+  const rumbleAlpha = alpha(140), crackAlpha = alpha(2400);
+  const swellA = 1 + Math.random() * 2, swellB = 3 + Math.random() * 3;
+  let rumble = 0, crack = 0;
+  for (let i = 0; i < size; i++) {
+    const t = i / sampleRate;
+    const white = Math.random() * 2 - 1;
+    rumble += rumbleAlpha * (white - rumble);
+    crack += crackAlpha * (white - crack);
+    const decay = Math.exp(-t * (1.1 / durationSec) * 3);
+    const swell = 0.65 + 0.35 * Math.sin(t * swellA * Math.PI + 1) * Math.sin(t * swellB + 0.5);
+    const crackEnv = Math.exp(-t * 28);
+    const attack = Math.min(1, t / 0.02);
+    data[i] = Math.max(-1, Math.min(1, (rumble * 9 * decay * swell + crack * 0.9 * crackEnv) * attack));
+  }
+  return buffer;
+}
+
+/**
  * Synthesizes a gentle sine/triangle wind-chime at scheduled time `when`.
  */
 export function synthesizeWindChime(

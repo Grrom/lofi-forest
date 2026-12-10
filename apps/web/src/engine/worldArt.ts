@@ -5,8 +5,11 @@ import { Sprite, type Container } from 'pixi.js';
 import type { AssetDef } from '@lofi/shared';
 import { GID } from './starterMapData';
 import { DEFAULT_WIND_PROFILE, evaluateWind, type GustLevel, type WindProfile } from './wind';
+import { foliageHeaviness, heavyFoliageTint, heavySwayFactor } from './storm';
 import type { ParsedTiledMap } from './tiled';
 import { art } from './art/artTextures';
+import { FIRE_LIGHT_SEED, computeLampActivation, fireLevelFor, shouldLampBeLit, type FireLevel } from './ambientFx';
+import type { DayNightState } from './dayNight';
 import { hash3 } from './art/pix';
 import { pictureOverride, tileVariant } from './art/pixelArt';
 import {
@@ -30,7 +33,7 @@ import {
   type SpillGround,
 } from './art/tiles';
 import { BUSH_FRAMES, BUSH_FRAME_MS, BUSH_SHAKE_FRAME_MS, BUSH_SHAKE_MS, BUSH_VARIANTS, BUSH_SIZES, type BushSize } from './art/bushes';
-import { TALL_GRASS_FRAMES, TALL_GRASS_H, TALL_GRASS_PARTED, TALL_GRASS_VARIANTS, TALL_GRASS_W, tallGrassFrame } from './art/tallGrass';
+import { TALL_GRASS_FRAMES, TALL_GRASS_FRAME_MS, TALL_GRASS_H, TALL_GRASS_PARTED, TALL_GRASS_VARIANTS, TALL_GRASS_W, tallGrassFrame } from './art/tallGrass';
 import { WOOD_WALL_SIZES, isWoodWall, wallLook, type WoodWallKind } from './art/woodWalls';
 import { bankAt, isWater, neighbourMask } from '../systems/shore';
 import {
@@ -142,6 +145,8 @@ export class WorldArt {
   private shores: { sprite: Sprite; mask: number }[] = [];
   private banks: { sprite: Sprite; mask: number; ground: BankGround }[] = [];
   private fires: { sprite: Sprite; phase: number; frame: number }[] = [];
+  private firesLit = true;
+  private fireLevel: FireLevel = 'full';
   private swayers: Swayer[] = [];
   private bushes: { sprite: Sprite; variant: number; phase: number; phaseAcc: number; frame: number; gust: GustLevel; size: BushSize; tiles: number[]; tileX: number; shakeUntil: number }[] = [];
 
@@ -683,7 +688,14 @@ export class WorldArt {
     this.stoodOn = at;
   }
 
-  update(nowMs: number, windProfile: WindProfile = DEFAULT_WIND_PROFILE, isInterior = false): void {
+  /** Light the campfires at dusk and bank them down by day, the same way (and with the same hysteresis) as the lamps. */
+  updateFires(dayNight: DayNightState, isInterior: boolean, nowMs: number, vitality = 1): void {
+    this.firesLit = shouldLampBeLit(computeLampActivation(dayNight, FIRE_LIGHT_SEED, isInterior, nowMs), this.firesLit);
+    // in the wet the fire gutters low, and goes out once the ground is soaked; it relights by itself as the ground dries
+    this.fireLevel = fireLevelFor(vitality, this.fireLevel);
+  }
+
+  update(nowMs: number, windProfile: WindProfile = DEFAULT_WIND_PROFILE, isInterior = false, soak = 0): void {
     if (this.still) {
       for (const g of this.grasses) g.sprite.texture = art.tallGrass(g.variant, g.tile === this.stoodOn ? TALL_GRASS_PARTED : 0);
       return;
@@ -702,10 +714,16 @@ export class WorldArt {
     this.lastUpdateMs = nowMs;
     const validDt = rawDt > 0 && rawDt <= 2000;
 
+    // wet bushes and grass hang heavy: slower sway, darker and cooler
+    const heavy = isInterior ? 0 : foliageHeaviness(soak);
+    const swayFactor = heavySwayFactor(heavy);
+    const leafTint = heavyFoliageTint(heavy);
+
     const shake = Math.floor(nowMs / BUSH_SHAKE_FRAME_MS);
     for (const b of this.bushes) {
+      if (b.sprite.tint !== leafTint) b.sprite.tint = leafTint;
       const gust: GustLevel = isInterior ? 0 : evaluateWind(nowMs, b.tileX * tw, windProfile, false).level;
-      const frameMs = gust === 2 ? 250 : gust === 1 ? 285 : BUSH_FRAME_MS;
+      const frameMs = (gust === 2 ? 250 : gust === 1 ? 285 : BUSH_FRAME_MS) * swayFactor;
       if (validDt) {
         b.phaseAcc = (b.phaseAcc + rawDt / frameMs) % BUSH_FRAMES;
       } else {
@@ -723,9 +741,10 @@ export class WorldArt {
     }
 
     for (const g of this.grasses) {
+      if (g.sprite.tint !== leafTint) g.sprite.tint = leafTint;
       const tileX = g.tile % Math.max(1, this.map.width);
       const gust: GustLevel = isInterior ? 0 : evaluateWind(nowMs, tileX * tw, windProfile, false).level;
-      const grassFrameMs = gust === 2 ? 230 : gust === 1 ? 265 : 300;
+      const grassFrameMs = (gust === 2 ? 115 : gust === 1 ? 132 : TALL_GRASS_FRAME_MS) * swayFactor;
       if (validDt) {
         g.phaseAcc = (g.phaseAcc + rawDt / grassFrameMs) % TALL_GRASS_FRAMES;
       } else {
@@ -740,10 +759,13 @@ export class WorldArt {
     }
 
     for (const f of this.fires) {
-      const frame = (Math.floor(nowMs / CAMPFIRE_FRAME_MS) + f.phase) % CAMPFIRE_FRAMES;
+      // by day, or drowned in the rain, the fire is out: one still picture of cold ash and logs
+      const level: FireLevel = this.firesLit ? this.fireLevel : 'out';
+      const tick = (Math.floor(nowMs / CAMPFIRE_FRAME_MS) + f.phase) % CAMPFIRE_FRAMES;
+      const frame = level === 'out' ? -2 : level === 'low' ? tick + 100 : tick;
       if (frame !== f.frame) {
         f.frame = frame;
-        f.sprite.texture = art.campfire(frame);
+        f.sprite.texture = level === 'out' ? art.campfireOut() : level === 'low' ? art.campfireLow(tick) : art.campfire(tick);
       }
     }
 

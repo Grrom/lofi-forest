@@ -218,7 +218,13 @@ export const CAMPFIRE_H = 60;
  * The campfire, 32 wide and tall enough for the flames: a ring of stones, two logs, embers, and a fire whose tongues
  * lick up and flicker with the frame, throwing sparks. Its base fills the bottom 32 rows (the tile).
  */
-export function campfire(frame: number): Pix {
+export const campfire = (frame: number): Pix => drawCampfire(frame, true, 1);
+/** The same fire drowning in the rain: a low, guttering flame and no sparks. */
+export const campfireLow = (frame: number): Pix => drawCampfire(frame, true, 0.4);
+/** The same campfire by day: stones, ash and logs with the fire out. */
+export const campfireOut = (): Pix => drawCampfire(0, false, 0);
+
+function drawCampfire(frame: number, lit: boolean, flame: number): Pix {
   const p = new Pix(CAMPFIRE_W, CAMPFIRE_H);
   const a = (Math.PI * 2 * frame) / CAMPFIRE_FRAMES;
   const cx = 16, cy = 46;
@@ -244,6 +250,9 @@ export function campfire(frame: number): Pix {
   log(8, cy + 4, 24, cy - 2);
   log(8, cy - 2, 24, cy + 4);
 
+  // banked down by day: cold ash and logs, no embers, flames or sparks
+  if (!lit) return p;
+
   // embers pulsing on the logs
   for (let k = 0; k < 9; k++) {
     const ex = 10 + Math.floor(hash3(k, 1, 940) * 12), ey = cy - 2 + Math.floor(hash3(k, 2, 940) * 6);
@@ -260,11 +269,11 @@ export function campfire(frame: number): Pix {
   ];
   const baseY = cy;
   for (const t of tongues) {
-    const H = t.h + Math.sin(a * 1 + t.ph) * 4.4 + Math.sin(a * 2 + t.ph * 2) * 2.4;
+    const H = Math.max(3, (t.h + Math.sin(a * 1 + t.ph) * 4.4 + Math.sin(a * 2 + t.ph * 2) * 2.4) * flame);
     for (let y = baseY; y > baseY - H - 1; y--) {
       const k = (baseY - y) / H;
       if (k < 0 || k > 1) continue;
-      const half = t.w * (1 - Math.pow(k, 1.45)) + 0.6;
+      const half = t.w * (0.55 + 0.45 * flame) * (1 - Math.pow(k, 1.45)) + 0.6;
       const wob = Math.sin(a + t.ph + k * 3.2) * 2.8 * k;
       for (let x = Math.floor(cx + t.dx + wob - half); x <= Math.ceil(cx + t.dx + wob + half); x++) {
         const u = Math.abs(x - (cx + t.dx + wob)) / half;
@@ -278,8 +287,8 @@ export function campfire(frame: number): Pix {
       }
     }
   }
-  // sparks rising and fading
-  for (let k = 0; k < 4; k++) {
+  // sparks rising and fading (a drowning fire throws none)
+  for (let k = 0; k < (flame > 0.9 ? 4 : 0); k++) {
     const age = ((frame + k * 2) % CAMPFIRE_FRAMES) / CAMPFIRE_FRAMES;
     const sx = cx + Math.sin(k * 2.3 + age * 3.4) * 9, sy = baseY - 22 - age * 20;
     p.rect(Math.round(sx), Math.round(sy), 2, 2, age < 0.5 ? LT.inner : LT.ember);

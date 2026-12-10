@@ -158,6 +158,24 @@ export function classifyGroundSurface(
   }
 }
 
+/**
+ * What the ground under a tile is made of for the purpose of wetting it: the tile itself, never what lies on top of it.
+ * (A stepping stone or flower sits on grass or dirt, and that tile soaks and darkens like its neighbours.)
+ */
+export function wetGroundKind(map: GroundMapData, tx: number, ty: number): 'grass' | 'dirt' | null {
+  if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return null;
+  switch (map.ground[ty * map.width + tx] ?? 0) {
+    case GID.GRASS_0:
+    case GID.GRASS_1:
+      return 'grass';
+    case GID.DIRT_PATH:
+    case GID.SAND_PATH:
+      return 'dirt';
+    default:
+      return null;
+  }
+}
+
 interface ActiveFootprint {
   x: number;
   y: number;

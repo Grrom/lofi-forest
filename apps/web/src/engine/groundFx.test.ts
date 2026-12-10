@@ -5,6 +5,7 @@ import {
   collectMeadowSeedAnchors,
   GroundFootstepSystem,
   sampleGroundDrift,
+  wetGroundKind,
   type GroundMapData,
 } from './groundFx';
 import { GID } from './starterMapData';
@@ -152,3 +153,21 @@ describe('groundFx', () => {
     expect(hop3.footprints.length).toBe(4);
   });
 });
+
+describe('wetGroundKind', () => {
+  it('soaks the tile itself, so a stepping stone on a path darkens like the path around it', () => {
+    let map = makeMap();
+    // a stone lying on the dirt tile (2,2) and on a grass tile (6,2)
+    const decor = [...map.decor];
+    decor[2 * map.width + 2] = GID.STEPPING_STONE;
+    map = { ...map, decor };
+    expect(classifyGroundSurface(map, 2 * 32 + 16, 2 * 32 + 16)).toBe('stone');
+    expect(wetGroundKind(map, 2, 2)).toBe('dirt');
+    expect(wetGroundKind(map, 6, 2)).toBe('grass');
+    expect(wetGroundKind(map, 3, 2)).toBe('dirt'); // sand path
+    expect(wetGroundKind(map, 5, 2)).toBe('grass'); // grass with flowers
+    expect(wetGroundKind(map, 4, 2)).toBeNull(); // pier planks stay dry-looking
+    expect(wetGroundKind(map, -1, 0)).toBeNull();
+  });
+});
+

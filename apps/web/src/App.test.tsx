@@ -922,7 +922,7 @@ describe('apps/web HUD and Audio UI', () => {
     }
   });
 
-  it('renders Cycle Weather HUD button (without Wind in weather category) and cycles Auto -> Clear -> Rain -> Auto', async () => {
+  it('renders Cycle Weather HUD button (without Wind in weather category) and cycles Auto -> Clear -> Drizzle -> Rain -> Downpour -> Auto', async () => {
     const { StorageManager } = await import('./systems/StorageManager');
     localStorage.clear();
     StorageManager.reset();
@@ -931,13 +931,16 @@ describe('apps/web HUD and Audio UI', () => {
     const weatherBtn = screen.getByRole('button', { name: 'Cycle Weather' });
     expect(weatherBtn.textContent).toMatch(/Weather: Auto \((Clear|Rain)\)/);
 
-    fireEvent.click(weatherBtn);
-    expect(weatherBtn.textContent).toBe('Weather: Clear');
-    expect(StorageManager.get().weather).toBe('clear');
-
-    fireEvent.click(weatherBtn);
-    expect(weatherBtn.textContent).toBe('Weather: Rain');
-    expect(StorageManager.get().weather).toBe('rain');
+    for (const [label, setting] of [
+      ['Clear', 'clear'],
+      ['Drizzle', 'drizzle'],
+      ['Rain', 'rain'],
+      ['Downpour', 'downpour'],
+    ] as const) {
+      fireEvent.click(weatherBtn);
+      expect(weatherBtn.textContent).toBe(`Weather: ${label}`);
+      expect(StorageManager.get().weather).toBe(setting);
+    }
 
     fireEvent.click(weatherBtn);
     expect(weatherBtn.textContent).toMatch(/Weather: Auto \((Clear|Rain)\)/);

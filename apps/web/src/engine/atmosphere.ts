@@ -28,6 +28,7 @@ import {
 } from './dayNight';
 import {
   computeCharacterLightTint,
+  computeFireGlow,
   computeLampActivation,
   computeLampGlowFactor,
   computeShadowStyle,
@@ -52,19 +53,24 @@ import type { PointLightShadowSource } from './castShadows';
 import type { MapLightSource, ParsedCampfire } from './tiled';
 import type { NpcPointLight } from '../systems/npc/types';
 import {
+  RAIN_INTENSITY,
   evaluateWeather,
   type WeatherPhase,
   type WeatherSetting,
   type WeatherState,
 } from './weather';
-import { type WindProfile, type WindSnapshot } from './wind';
+import { windDriftAt, type WindProfile, type WindSnapshot } from './wind';
+import { WetnessModel, fireVitality, groundWetness } from './wetness';
+import { lightningNow, mistStrength, rainbowStrength, thunderBetween, windowDrops, type ThunderEvent } from './storm';
+import { RAIN_LAYERS, createRain, splashFrame, stepRain, streakLength, streakOpacityBoost, activeDropCount, type RainSim } from './rain';
 
 export type WeatherType = WeatherSetting;
 export type { WeatherPhase, WeatherSetting, WeatherState };
 
 const GLOW_SIZE_PX = 128;
 const VIGNETTE_SIZE_PX = 64;
-const RAIN_LENGTH_PX = 3;
+/** Seconds for the rain to ramp up or die away when the weather changes. */
+const RAIN_FADE_SEC = 5;
 const LIGHTMAP_W = 320;
 const LIGHTMAP_H = 180;
 
@@ -137,13 +143,6 @@ function createVignetteTexture(): Texture {
   tex.source.scaleMode = 'linear';
   radialTextureCache.set(key, tex);
   return tex;
-}
-
-export interface RainParticle {
-  x: number;
-  y: number;
-  length: number;
-  speed: number;
 }
 
 export interface AtmosphereOptions {
@@ -255,6 +254,17 @@ export class Atmosphere {
   private mistAnchors: MistAnchor[] = [];
   private chimneys: ChimneyAnchor[] = [];
   private rainGraphics: Graphics;
+  /** Drifting ground mist, a rainbow after the rain, drops on cabin windows, and the lightning flash. */
+  private fogContainer: Container;
+  private fogSprites: Sprite[] = [];
+  private fogSx: number[] = [];
+  private rainbowGraphics: Graphics;
+  private rainbowFor = '';
+  private windowDropGraphics: Graphics;
+  private flashGraphics: Graphics;
+  private rainWasOn = false;
+  private rainEndedAtMs: number | null = null;
+  private lastThunderPollMs: number | null = null;
   private vignetteSprite: Sprite;
   public currentShadowStyle: ShadowStyle = { offsetX: 0, offsetY: 0, alpha: 1 };
   public currentWeatherDarkness = 0;
@@ -262,10 +272,12 @@ export class Atmosphere {
   public currentActiveLights: ReflectionLightInput[] = [];
   private lastDayNightState: DayNightState | null = null;
 
-  // Rain particles pool
-  public rainParticles: RainParticle[] = [];
+  // Rain (pure simulation in ./rain.ts) and how hard it is falling right now, eased so showers start and stop gradually
+  public readonly rain: RainSim = createRain(7);
+  public rainLevel = 0;
+  /** How soaked the ground is: rises in rain whether or not you are outdoors, and dries by itself afterwards. */
+  public readonly wetness = new WetnessModel();
   public lastUpdateMs: number | null = null;
-  private readonly MAX_RAIN_PARTICLES = 160;
 
   constructor(
     atmosphereLayer: Container,
@@ -408,11 +420,39 @@ export class Atmosphere {
       this.interiorGlowSprite = glow;
     }
 
+    // 5c. Rainbow and ground mist hang in the air behind the rain
+    this.rainbowGraphics = new Graphics();
+    this.rainbowGraphics.label = 'rainbow';
+    this.rainbowGraphics.alpha = 0;
+    this.container.addChild(this.rainbowGraphics);
+    this.fogContainer = new Container();
+    this.fogContainer.label = 'groundMist';
+    const mistTexture = createRadialTexture(128, ART_PALETTE.water.shimmer, 1.5);
+    for (let i = 0; i < 9; i++) {
+      const wisp = new Sprite(mistTexture);
+      wisp.anchor.set(0.5);
+      wisp.width = 190 + (i % 3) * 50;
+      wisp.height = 70 + (i % 4) * 14;
+      wisp.alpha = 0;
+      this.fogContainer.addChild(wisp);
+      this.fogSprites.push(wisp);
+      this.fogSx.push((i / 9) * 600 + (i % 3) * 37);
+    }
+    this.container.addChild(this.fogContainer);
+
     // 6. Rain particles (crisp 1x3 streaks, outdoors only)
     this.rainGraphics = new Graphics();
     this.rainGraphics.label = 'rainStreaks';
     this.container.addChild(this.rainGraphics);
-    this.initRainParticles();
+
+    // 6b. Drops on cabin windows, then the lightning flash above everything else but the focus vignette
+    this.windowDropGraphics = new Graphics();
+    this.windowDropGraphics.label = 'windowDrops';
+    this.container.addChild(this.windowDropGraphics);
+    this.flashGraphics = new Graphics();
+    this.flashGraphics.label = 'lightningFlash';
+    this.flashGraphics.blendMode = 'add';
+    this.container.addChild(this.flashGraphics);
 
     // 7. Pomodoro focus vignette, stretched over the viewport
     this.vignetteSprite = new Sprite(createVignetteTexture());
@@ -582,17 +622,6 @@ export class Atmosphere {
     }
   }
 
-  private initRainParticles(): void {
-    for (let i = 0; i < this.MAX_RAIN_PARTICLES; i++) {
-      this.rainParticles.push({
-        x: Math.random() * VIRTUAL_WIDTH_PX,
-        y: Math.random() * VIRTUAL_HEIGHT_PX,
-        length: RAIN_LENGTH_PX,
-        speed: 500 + Math.random() * 200,
-      });
-    }
-  }
-
   /** Smoothly approaches 1 while it rains or during focus, 0 otherwise. */
   public stepTint(dtSec: number): number {
     const target = this.isRaining() || this.vignetteOn ? 1 : 0;
@@ -640,6 +669,16 @@ export class Atmosphere {
 
   public getWeatherState(nowMs = Date.now(), worldX = 0): WeatherState {
     return evaluateWeather(this.weather, this.currentBiome, this.isInterior, nowMs, worldX);
+  }
+
+  /** How well a campfire burns in the current wet (1 dry, 0 drowned); indoor hearths are never wet. */
+  public getFireVitality(): number {
+    return this.isInterior ? 1 : fireVitality(this.wetness.soak);
+  }
+
+  /** Campfire glow now: lit by dusk and by day/night, and fading with the fire's own vitality in the wet. */
+  private fireGlowNow(dayNight: DayNightState, nowMs: number): number {
+    return computeFireGlow(dayNight, this.isInterior, nowMs) * this.getFireVitality();
   }
 
   public isRaining(nowMs = Date.now()): boolean {
@@ -691,31 +730,6 @@ export class Atmosphere {
     );
   }
 
-  public stepRain(
-    dtSec: number,
-    camX: number,
-    camY: number,
-    viewW: number,
-    viewH: number,
-    windGust = 0
-  ): void {
-    if (dtSec <= 0) return;
-    const windDriftPxPerSec = 60 + Math.max(0, Math.min(1, windGust)) * 55;
-    for (const p of this.rainParticles) {
-      p.y += p.speed * dtSec;
-      p.x += windDriftPxPerSec * dtSec; // Falls downwind, slanting further during gusts
-
-      // Wrap around camera view
-      if (p.y > camY + viewH) {
-        p.y = camY - p.length;
-        p.x = camX + Math.random() * viewW;
-      }
-      if (p.x > camX + viewW) {
-        p.x = camX;
-      }
-    }
-  }
-
   private updateLightRigs(
     rigs: LightRig[],
     nowMs: number,
@@ -729,6 +743,14 @@ export class Atmosphere {
   ): void {
     for (const rig of rigs) {
       if (rig.kind === 'fire') {
+        // Campfires are banked down by day like street lamps: no glow, shadows or reflections until dusk
+        const fireGlow = this.fireGlowNow(dayNight, nowMs);
+        if (fireGlow <= 0.005) {
+          rig.bounce.alpha = 0;
+          rig.spill.alpha = 0;
+          rig.core.alpha = 0;
+          continue;
+        }
         const localFlicker = Math.sin(nowMs * 0.009 + rig.phase) * 0.05 * rig.flicker;
         const s = 1 + (fireScale - 1) * (0.4 + 0.6 * rig.flicker) + localFlicker;
         const d = rig.baseDiameter;
@@ -736,21 +758,21 @@ export class Atmosphere {
         // Subtle atmospheric bloom on top (true surface illumination now happens inside the lightmap!)
         rig.bounce.width = d * s;
         rig.bounce.height = d * 0.9 * s;
-        rig.bounce.alpha = Math.min(0.32, fireAlpha * (0.2 + boost * 0.22) * rig.intensity);
+        rig.bounce.alpha = Math.min(0.32, fireAlpha * (0.2 + boost * 0.22) * rig.intensity) * fireGlow;
 
         rig.spill.width = d * 0.8 * (1 + (s - 1) * 0.75);
         rig.spill.height = d * 0.45 * (1 + (s - 1) * 0.75);
-        rig.spill.alpha = Math.min(0.28, fireAlpha * (0.18 + boost * 0.2) * rig.intensity);
+        rig.spill.alpha = Math.min(0.28, fireAlpha * (0.18 + boost * 0.2) * rig.intensity) * fireGlow;
 
         rig.core.width = d * 0.34 * (1 + (s - 1) * 0.6);
         rig.core.height = d * 0.32 * (1 + (s - 1) * 0.6);
-        rig.core.alpha = Math.min(0.45, fireAlpha * (0.34 + boost * 0.24) * rig.intensity);
+        rig.core.alpha = Math.min(0.45, fireAlpha * (0.34 + boost * 0.24) * rig.intensity) * fireGlow;
 
         shadowSourcesOut.push({
           x: rig.x,
           y: rig.y,
           radius: rig.radius,
-          strength: rig.intensity * 0.9,
+          strength: rig.intensity * 0.9 * fireGlow,
           shadowWeight: rig.shadowWeight,
           flickerScale: s,
         });
@@ -759,7 +781,7 @@ export class Atmosphere {
           y: rig.y,
           radius: rig.radius,
           color: ART_PALETTE.light.inner,
-          intensity: rig.intensity,
+          intensity: rig.intensity * fireGlow,
         });
         continue;
       }
@@ -892,10 +914,12 @@ export class Atmosphere {
         const localFlicker = Math.sin(nowMs * 0.009 + rig.phase) * 0.05 * rig.flicker;
         const s = 1 + (fireScale - 1) * (0.4 + 0.6 * rig.flicker) + localFlicker;
         const d = rig.baseDiameter * 1.28 * s;
+        const fireGlow = this.fireGlowNow(dayNight, nowMs);
+        if (fireGlow <= 0.005) continue;
         // Broad warm illumination lifting night shadows back up to vivid full albedo!
-        addSpot(rig.x, rig.y + 4, d, d * 0.88, ART_PALETTE.light.inner, 0.92 * rig.intensity, 1.5);
+        addSpot(rig.x, rig.y + 4, d, d * 0.88, ART_PALETTE.light.inner, 0.92 * rig.intensity * fireGlow, 1.5);
         // Bright crisp warm center right around logs & nearby chairs
-        addSpot(rig.spillX, rig.spillY, d * 0.62, d * 0.48, ART_PALETTE.light.core, 0.72 * rig.intensity, 1.8);
+        addSpot(rig.spillX, rig.spillY, d * 0.62, d * 0.48, ART_PALETTE.light.core, 0.72 * rig.intensity * fireGlow, 1.8);
       } else if (rig.kind === 'window') {
         const glow = computeLampGlowFactor(computeLampActivation(dayNight, rig.seed, this.isInterior, nowMs));
         if (glow <= 0.005) continue;
@@ -1233,12 +1257,13 @@ export class Atmosphere {
       this.dynamicEmberSources.length > 0
         ? [...this.staticEmberSources, ...this.dynamicEmberSources]
         : this.staticEmberSources;
-    if (allEmberSources.length > 0) {
+    const emberGlow = this.fireGlowNow(dayNight, nowMs);
+    if (allEmberSources.length > 0 && emberGlow > 0.02) {
       const embers = sampleEmbers(allEmberSources, nowMs, this.getWindProfile(nowMs));
       for (const e of embers) {
         if (e.x < camX - 16 || e.x > camX + viewW + 16 || e.y < camY - 16 || e.y > camY + viewH + 16) continue;
-        this.emberGraphics.rect(e.x - 1, e.y - 1, 3, 3).fill({ color: e.color, alpha: e.alpha * 0.2 });
-        this.emberGraphics.rect(e.x, e.y, 1, 1).fill({ color: e.color, alpha: e.alpha });
+        this.emberGraphics.rect(e.x - 1, e.y - 1, 3, 3).fill({ color: e.color, alpha: e.alpha * 0.2 * emberGlow });
+        this.emberGraphics.rect(e.x, e.y, 1, 1).fill({ color: e.color, alpha: e.alpha * emberGlow });
       }
     }
 
@@ -1274,19 +1299,163 @@ export class Atmosphere {
     this.vignetteSprite.width = viewW;
     this.vignetteSprite.height = viewH;
 
-    // 6. Rain: crisp 1x3 streaks (outdoors only)
-    this.rainGraphics.clear();
-    if (this.isRaining(nowMs)) {
-      const camWind = this.getWindSnapshot(nowMs, camX + viewW * 0.5);
-      this.stepRain(dt, camX, camY, viewW, viewH, camWind.gust);
+    // 5b. The ground soaks in rain wherever you are (the weather outside goes on while you are in the cabin)
+    this.wetness.step(nowMs, RAIN_INTENSITY[this.getWeatherState(nowMs).phase]);
 
-      for (const p of this.rainParticles) {
-        this.rainGraphics.rect(Math.round(p.x), Math.round(p.y), 1, p.length);
+    // 6. Rain: crisp pixel streaks in three depth layers, pushed by the same wind as everything else (outdoors only)
+    this.rainGraphics.clear();
+    const rainTarget = this.getWeatherState(nowMs).rainIntensity;
+    const fade = dt / RAIN_FADE_SEC;
+    this.rainLevel =
+      rainTarget > this.rainLevel ? Math.min(rainTarget, this.rainLevel + fade) : Math.max(rainTarget, this.rainLevel - fade);
+    if (this.rainLevel > 0.01) {
+      const windProfile = this.getWindProfile(nowMs);
+      stepRain(
+        this.rain,
+        dt,
+        { x: camX, y: camY, w: viewW, h: viewH },
+        this.rainLevel,
+        (worldX) => windDriftAt(nowMs, worldX, windProfile, this.isInterior),
+        nowMs
+      );
+      const active = activeDropCount(this.rainLevel);
+      const opacity = streakOpacityBoost(this.rainLevel);
+      for (let layer = 0; layer < RAIN_LAYERS.length; layer++) {
+        const len = streakLength(layer, this.rainLevel);
+        let any = false;
+        for (let i = 0; i < active; i++) {
+          const d = this.rain.drops[i]!;
+          if (d.layer !== layer || d.vy === 0) continue;
+          // the streak leans with the wind: a pixel per step back along the drop's path
+          const slant = d.vx / d.vy;
+          if (Math.abs(slant * len) < 0.5) {
+            this.rainGraphics.rect(Math.round(d.x), Math.round(d.y), 1, len);
+          } else {
+            for (let k = 0; k < len; k++) this.rainGraphics.rect(Math.round(d.x - slant * k), Math.round(d.y - k), 1, 1);
+          }
+          any = true;
+        }
+        if (any) {
+          this.rainGraphics.fill({
+            color: ART_PALETTE.light.raindrop,
+            alpha: Math.min(0.85, ((ATMOSPHERE_COLORS.raindropAlpha * RAIN_LAYERS[layer]!.alpha) / 0.9) * opacity),
+          });
+        }
       }
-      this.rainGraphics.fill({
-        color: ART_PALETTE.light.raindrop,
-        alpha: ATMOSPHERE_COLORS.raindropAlpha,
-      });
+      // little splashes where the nearer drops land: a dot, then a wider ring, then two fading specks
+      for (const sp of this.rain.splashes) {
+        const f = splashFrame(sp, nowMs);
+        if (f === 0) this.rainGraphics.rect(sp.x, sp.y, 1, 1);
+        else if (f === 1) this.rainGraphics.rect(sp.x - 1, sp.y, 1, 1).rect(sp.x + 1, sp.y, 1, 1).rect(sp.x, sp.y - 1, 1, 1);
+        else this.rainGraphics.rect(sp.x - 2, sp.y, 1, 1).rect(sp.x + 2, sp.y, 1, 1);
+      }
+      this.rainGraphics.fill({ color: ART_PALETTE.light.raindrop, alpha: ATMOSPHERE_COLORS.raindropAlpha });
     }
+
+    this.updateSkyFx(camX, camY, viewW, viewH, nowMs, dt, dayNight);
+  }
+
+  /** Outdoor rain strength at any moment, for the storm (the weather outside goes on while you are in the cabin). */
+  private outdoorRainAt = (ms: number): number => RAIN_INTENSITY[this.getWeatherState(ms).phase];
+
+  /** Thunder that has reached the listener since the last call. Call once per frame; the first call hears nothing. */
+  public consumeThunder(nowMs: number): ThunderEvent[] {
+    const from = this.lastThunderPollMs;
+    this.lastThunderPollMs = nowMs;
+    if (from === null || nowMs <= from || nowMs - from > 10_000) return [];
+    return thunderBetween(from, nowMs, this.outdoorRainAt);
+  }
+
+  private updateSkyFx(camX: number, camY: number, viewW: number, viewH: number, nowMs: number, dt: number, dayNight: DayNightState): void {
+    const soak = this.wetness.soak;
+    const interior = this.isInterior;
+
+    // The rainbow follows the rain: it needs to know how long ago the rain stopped
+    const raining = this.rainLevel > 0.05;
+    if (raining) this.rainEndedAtMs = null;
+    else if (this.rainWasOn) this.rainEndedAtMs = nowMs;
+    this.rainWasOn = raining;
+    const sunStrength = dayNight.sun.aboveHorizon ? dayNight.sun.shadowStrength : 0;
+    const rainbow = rainbowStrength({
+      soak,
+      rainLevel: this.rainLevel,
+      sinceRainEndedMs: this.rainEndedAtMs === null ? null : nowMs - this.rainEndedAtMs,
+      sunAboveHorizon: dayNight.sun.aboveHorizon,
+      sunStrength,
+      isInterior: interior,
+    });
+    const key = `${Math.round(viewW)}x${Math.round(viewH)}`;
+    if (rainbow > 0.01 && key !== this.rainbowFor) {
+      this.rainbowFor = key;
+      this.drawRainbow(viewW, viewH);
+    }
+    this.rainbowGraphics.position.set(camX, camY);
+    this.rainbowGraphics.alpha = rainbow * 0.34;
+
+    // Mist drifts on the same wind as everything else
+    const mist = mistStrength(soak, sunStrength, interior);
+    const windProfile = this.getWindProfile(nowMs);
+    this.fogContainer.visible = mist > 0.01;
+    if (mist > 0.01) {
+      for (let i = 0; i < this.fogSprites.length; i++) {
+        const wisp = this.fogSprites[i]!;
+        const span = viewW + wisp.width;
+        const drift = 3 + windDriftAt(nowMs, camX + (this.fogSx[i] ?? 0), windProfile, interior) * 0.18;
+        this.fogSx[i] = (((this.fogSx[i]! + drift * dt) % span) + span) % span;
+        wisp.position.set(camX + this.fogSx[i]! - wisp.width / 2, camY + viewH * (0.5 + 0.45 * ((i * 0.37) % 1)));
+        wisp.alpha = mist * 0.2 * (0.75 + 0.25 * Math.sin(nowMs / 3400 + i * 1.7));
+      }
+    }
+
+    // Drops creeping down cabin windows and falling from the eaves
+    const g = this.windowDropGraphics;
+    g.clear();
+    const wet = Math.max(this.rainLevel, groundWetness(soak) * 0.6);
+    if (wet > 0.05) {
+      for (const rig of [...this.staticRigs, ...this.dynamicRigs]) {
+        if (rig.kind !== 'window') continue;
+        if (rig.x < camX - 24 || rig.x > camX + viewW + 24 || rig.y < camY - 24 || rig.y > camY + viewH + 24) continue;
+        for (const d of windowDrops(rig.x, rig.y, rig.seed, wet, nowMs)) {
+          if (interior && d.kind === 'eave') continue;
+          g.rect(Math.round(d.x), Math.round(d.y), 1, d.kind === 'glass' ? 2 : 1).fill({ color: ART_PALETTE.water.shimmer, alpha: d.alpha });
+        }
+      }
+    }
+
+    // Lightning: just the flash, the whole sky lighting up (dimly through a window), followed later by thunder
+    const flash = this.flashGraphics;
+    flash.clear();
+    const strike = lightningNow(nowMs, this.outdoorRainAt);
+    if (strike.flash > 0.01) {
+      flash.rect(camX, camY, viewW, viewH).fill({ color: ART_PALETTE.light.raindrop, alpha: strike.flash * (interior ? 0.14 : 0.42) });
+    }
+  }
+
+  /** A rainbow's seven bands as a pixel arc, in screen-relative coordinates (drawn once per view size). */
+  private drawRainbow(viewW: number, viewH: number): void {
+    const g = this.rainbowGraphics;
+    g.clear();
+    const bands = [
+      ART_PALETTE.brick.highlight,
+      ART_PALETTE.swatch.rust,
+      ART_PALETTE.swatch.mustard,
+      ART_PALETTE.foliage.highlight,
+      ART_PALETTE.water.shimmer,
+      ART_PALETTE.water.mid,
+      ART_PALETTE.water.deep,
+    ].map((h) => parseInt(h.slice(1), 16));
+    const cx = viewW * 0.68, cy = viewH * 1.2, outer = Math.min(viewW * 0.56, viewH * 1.05);
+    const thickness = 3;
+    bands.forEach((color, b) => {
+      const r = outer - b * thickness;
+      const yAt = (x: number) => cy - Math.sqrt(Math.max(0, r * r - (x - cx) * (x - cx)));
+      for (let x = Math.max(0, Math.floor(cx - r)); x <= Math.min(viewW, Math.ceil(cx + r)); x++) {
+        const y0 = yAt(x), y1 = yAt(x + 1);
+        const top = Math.round(Math.min(y0, y1));
+        if (top > viewH) continue;
+        g.rect(x, top, 1, Math.max(1, Math.round(Math.abs(y1 - y0)) + 1));
+      }
+      g.fill({ color });
+    });
   }
 }

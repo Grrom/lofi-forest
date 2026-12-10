@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { ART_PALETTE } from '@lofi/shared';
 import {
   computeCharacterLightTint,
+  computeFireGlow,
   computeLampActivation,
   computeLampGlowFactor,
   shouldLampBeLit,
@@ -94,6 +95,13 @@ describe('ambientFx (canopy sunbeams, embers & contact shadow style)', () => {
     const vals = Array.from({ length: 12 }, (_, i) => computeLampActivation(midDusk, i + 1, false, 1000));
     expect(vals.some((v) => v > 0.5)).toBe(true);
     expect(vals.some((v) => v < 0.5)).toBe(true);
+  });
+
+  it('campfires are out by day, burn at dusk and night, and always burn indoors', () => {
+    expect(computeFireGlow(evaluateDayNight('day'), false, 1000)).toBe(0);
+    expect(computeFireGlow(evaluateDayNight('night'), false, 1000)).toBe(1);
+    expect(computeFireGlow(evaluateDayNight('twilight'), false, 1000)).toBe(1);
+    expect(computeFireGlow(evaluateDayNight('day'), true, 1000)).toBe(1);
   });
 
   it('reflects nearby warm lights and sky glints onto visible water tiles only', () => {

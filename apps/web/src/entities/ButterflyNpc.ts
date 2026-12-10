@@ -87,7 +87,6 @@ export class ButterflyNpcEntity {
     this.sprite = new Sprite(getButterflyTexture(state.species, state.wingPose, state.facing));
     this.sprite.label = `npc_${state.id}`;
     this.sprite.anchor.set(0.5, 0.5);
-    this.sprite.visible = false;
     this.syncSprite();
     entityLayer.addChild(this.sprite);
   }
@@ -99,10 +98,6 @@ export class ButterflyNpcEntity {
 
   private syncSprite(): void {
     const s = this.state;
-    const active = s.activity > 0.01;
-    this.sprite.visible = active;
-    if (!active) return;
-
     const texKey = `${s.species}:${s.wingPose}:${s.facing}`;
     if (texKey !== this.lastTexKey) {
       this.lastTexKey = texKey;
@@ -110,7 +105,6 @@ export class ButterflyNpcEntity {
     }
 
     this.sprite.position.set(Math.round(s.x), Math.round(s.y - s.altitude));
-    this.sprite.alpha = Math.min(1, s.activity);
     // Y-sort by ground contact row so butterflies flutter cleanly in front of and behind trees, bushes & players
     const footY = Math.round(s.y);
     (this.sprite as Sprite & { footY?: number }).footY = footY;

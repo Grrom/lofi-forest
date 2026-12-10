@@ -130,3 +130,22 @@ export function evaluateWind(
     level,
   };
 }
+
+/** The strongest sideways push the wind gives something light and airborne, in px/s, at full wind strength. */
+export const WIND_MAX_DRIFT_PX_PER_SEC = 220;
+
+/**
+ * How hard the wind pushes an airborne thing sideways at worldX, in px/s (positive = eastward). This is the one way
+ * anything that falls or floats (rain, and any weather or particle after it) feels the wind: it reads the same wind
+ * field as the trees, so a gust rolling across the map pushes all of it in the same place at the same time.
+ * `weight` is how readily the thing is carried: 1 for light things, less for heavier ones.
+ */
+export function windDriftAt(
+  nowMs: number,
+  worldX: number,
+  profile: WindProfile = DEFAULT_WIND_PROFILE,
+  isInterior = false,
+  weight = 1
+): number {
+  return evaluateWind(nowMs, worldX, profile, isInterior).strength * WIND_MAX_DRIFT_PX_PER_SEC * weight;
+}

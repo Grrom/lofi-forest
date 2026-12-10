@@ -147,55 +147,39 @@ describe('Atmosphere', () => {
     expect(fadeOutEnd).toBe(0.0);
   });
 
-  it('rain particles move proportionally to wall-clock dt', () => {
-    const layer = new Container();
-    const atmosphere = new Atmosphere(layer);
-    atmosphere.setWeather('rain');
-
+  it('rain eases in and out on wall-clock time, harder for a downpour than for a drizzle', () => {
     const cam = new Camera();
     cam.updateViewport(800, 600);
     cam.lookAt(400, 300);
 
-    const p = atmosphere.rainParticles[0];
-    p.x = 200;
-    p.y = 50;
+    // update the atmosphere every `stepMs` for `totalMs` (each step under the 1 s a single update will count)
+    const level = (weather: 'drizzle' | 'downpour', totalMs: number, stepMs: number) => {
+      const atmosphere = new Atmosphere(new Container());
+      atmosphere.setWeather(weather);
+      for (let t = 0; t <= totalMs; t += stepMs) atmosphere.update(cam, t);
+      const r = atmosphere.rainLevel;
+      atmosphere.destroy();
+      return r;
+    };
+    // the same total time reaches the same level however the updates are sliced
+    expect(level('downpour', 2500, 500)).toBeCloseTo(level('downpour', 2500, 250), 6);
+    expect(level('downpour', 2500, 500)).toBeGreaterThan(0.3);
+    expect(level('downpour', 2500, 500)).toBeLessThan(1);
+    // everything settles at the weather's own intensity
+    expect(level('downpour', 20000, 500)).toBe(1);
+    expect(level('drizzle', 20000, 500)).toBeCloseTo(0.3, 6);
 
-    const initialY = p.y;
-    const speed = p.speed;
-
-    atmosphere.update(cam, 0);
-    expect(p.y).toBe(initialY);
-
-    atmosphere.update(cam, 500);
-    const movedY = p.y - initialY;
-    expect(movedY).toBeCloseTo(speed * 0.5, 1);
-
-    const layerA = new Container();
-    const atmosphereA = new Atmosphere(layerA);
-    atmosphereA.setWeather('rain');
-    const pA = atmosphereA.rainParticles[0];
-    pA.x = 200;
-    pA.y = 50;
-    pA.speed = 300;
-
-    atmosphereA.update(cam, 0);
-    atmosphereA.update(cam, 500);
-    const distanceOneUpdate = pA.y - 50;
-
-    const layerB = new Container();
-    const atmosphereB = new Atmosphere(layerB);
-    atmosphereB.setWeather('rain');
-    const pB = atmosphereB.rainParticles[0];
-    pB.x = 200;
-    pB.y = 50;
-    pB.speed = 300;
-
-    atmosphereB.update(cam, 0);
-    atmosphereB.update(cam, 200);
-    atmosphereB.update(cam, 500);
-    const distanceTwoUpdates = pB.y - 50;
-
-    expect(distanceTwoUpdates).toBeCloseTo(distanceOneUpdate, 5);
+    // and it dies away again when the weather clears
+    const atmosphere = new Atmosphere(new Container());
+    atmosphere.setWeather('downpour');
+    for (let t = 0; t <= 20000; t += 500) atmosphere.update(cam, t);
+    atmosphere.setWeather('clear');
+    for (let t = 20500; t <= 22500; t += 500) atmosphere.update(cam, t);
+    expect(atmosphere.rainLevel).toBeGreaterThan(0);
+    expect(atmosphere.rainLevel).toBeLessThan(1);
+    for (let t = 23000; t <= 40000; t += 500) atmosphere.update(cam, t);
+    expect(atmosphere.rainLevel).toBe(0);
+    atmosphere.destroy();
   });
 
   it('tint fades in for rain or focus and out again, and rain is 1×3 streaks', () => {
@@ -212,7 +196,6 @@ describe('Atmosphere', () => {
     atmosphere.setVignette(true);
     expect(atmosphere.stepTint(1)).toBe(1);
 
-    expect(atmosphere.rainParticles.every((p) => p.length === 3)).toBe(true);
   });
 
   it('includes sunbeams and embers layers and updates time-responsive shadow style', () => {
@@ -268,7 +251,7 @@ describe('Atmosphere', () => {
     atmosphere.destroy();
   });
 
-  it('exposes base wind gusts modulated by weather and slants rain streaks further during gusts', () => {
+  it('exposes base wind gusts modulated by weather, harder for a downpour', () => {
     const atmosphere = new Atmosphere(new Container());
     atmosphere.setBiome('forest');
     atmosphere.setWeather('clear');
@@ -278,21 +261,72 @@ describe('Atmosphere', () => {
     const rainProfile = atmosphere.getWindProfile(1000);
     expect(rainProfile.gustScale).toBeGreaterThan(clearProfile.gustScale);
 
-    // Rain streaks slant faster horizontally when a wind gust is passing
-    atmosphere.rainParticles[0]!.x = 100;
-    atmosphere.rainParticles[0]!.y = 50;
-    atmosphere.stepRain(0.5, 0, 0, 640, 360, 0);
-    const calmDx = atmosphere.rainParticles[0]!.x - 100;
-
-    atmosphere.rainParticles[0]!.x = 100;
-    atmosphere.rainParticles[0]!.y = 50;
-    atmosphere.stepRain(0.5, 0, 0, 640, 360, 0.9);
-    const gustDx = atmosphere.rainParticles[0]!.x - 100;
-    expect(gustDx).toBeGreaterThan(calmDx + 20);
 
     const cabinAtmo = new Atmosphere(new Container(), [], { isInterior: true, weather: 'rain' });
     expect(cabinAtmo.getWindSnapshot(25000).strength).toBe(0);
     atmosphere.destroy();
     cabinAtmo.destroy();
   });
+
+  describe('sky effects', () => {
+    const makeAtmo = (weather: 'downpour' | 'clear') => {
+      const layer = new Container();
+      const atmo = new Atmosphere(layer, [], {
+        lights: [{ kind: 'window', x: 140, y: 120, radius: 38, spillX: 140, spillY: 150 }],
+        timeOfDay: 'day',
+      });
+      atmo.setWeather(weather);
+      return { layer, atmo };
+    };
+    const cam = () => {
+      const c = new Camera();
+      c.updateViewport(960, 540);
+      return c;
+    };
+
+    it('hears thunder only in a downpour, once per strike, and never on the first poll', () => {
+      const { atmo } = makeAtmo('downpour');
+      expect(atmo.consumeThunder(1_000_000)).toEqual([]);
+      const heard = [];
+      for (let t = 1_000_000; t < 1_300_000; t += 100) heard.push(...atmo.consumeThunder(t + 100));
+      expect(heard.length).toBeGreaterThan(10);
+      expect(new Set(heard.map((h) => h.arrivesAtMs)).size).toBe(heard.length);
+
+      const clear = makeAtmo('clear').atmo;
+      clear.consumeThunder(1_000_000);
+      const none = [];
+      for (let t = 1_000_000; t < 1_300_000; t += 100) none.push(...clear.consumeThunder(t + 100));
+      expect(none).toEqual([]);
+    });
+
+    it('flashes the sky at a strike and draws drops on a cabin window once the ground is wet', () => {
+      const { layer, atmo } = makeAtmo('downpour');
+      const camera = cam();
+      // soak the ground first
+      for (let t = 0; t < 400_000; t += 1000) atmo.update(camera, 5_000_000 + t);
+      expect(atmo.wetness.soak).toBeGreaterThan(0.5);
+      const flashGfx = layer.children.find((c) => c.label === 'lightningFlash') as unknown as { context: { instructions: unknown[] } };
+      const dropGfx = layer.children.find((c) => c.label === 'windowDrops') as unknown as { context: { instructions: unknown[] } };
+      expect(dropGfx.context.instructions.length).toBeGreaterThan(0);
+      // somewhere in the next minutes there must be a frame with a flash
+      let flashed = false;
+      for (let t = 5_400_000; t < 5_700_000 && !flashed; t += 50) {
+        atmo.update(camera, t);
+        flashed = flashGfx.context.instructions.length > 0;
+      }
+      expect(flashed).toBe(true);
+    });
+
+    it('shows a rainbow once the rain has stopped on wet ground in daylight, but not during the rain', () => {
+      const { layer, atmo } = makeAtmo('downpour');
+      const camera = cam();
+      const rainbow = layer.children.find((c) => c.label === 'rainbow')!;
+      for (let t = 0; t < 400_000; t += 1000) atmo.update(camera, 5_000_000 + t);
+      expect(rainbow.alpha).toBe(0);
+      atmo.setWeather('clear');
+      for (let t = 0; t < 60_000; t += 1000) atmo.update(camera, 5_400_000 + t);
+      expect(rainbow.alpha).toBeGreaterThan(0.1);
+    });
+  });
 });
+

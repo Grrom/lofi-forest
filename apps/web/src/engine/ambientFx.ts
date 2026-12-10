@@ -244,6 +244,27 @@ export function computeLampGlowFactor(activation: number): number {
   return smooth01((activation - 0.1) / 0.9);
 }
 
+/** Every campfire is banked down by day and lit at dusk together, so its flames, glow and embers all switch as one. */
+export const FIRE_LIGHT_SEED = 4242;
+
+export type FireLevel = 'full' | 'low' | 'out';
+
+/**
+ * The state of a campfire from how well it burns (0..1, see `fireVitality`): full flames, a low guttering fire, or out.
+ * Remembers its previous state so it doesn't flicker between two when the value sits on a threshold.
+ */
+export function fireLevelFor(vitality: number, prev: FireLevel): FireLevel {
+  const fullUp = prev === 'full' ? 0.55 : 0.65;
+  if (vitality >= fullUp) return 'full';
+  const lowUp = prev === 'out' ? 0.2 : 0.1;
+  return vitality >= lowUp ? 'low' : 'out';
+}
+
+/** How strongly campfires burn right now [0..1]: 0 in daylight, ramping up through dusk, always 1 indoors. */
+export function computeFireGlow(dayNight: DayNightState, isInterior: boolean, nowMs = 0): number {
+  return computeLampGlowFactor(computeLampActivation(dayNight, FIRE_LIGHT_SEED, isInterior, nowMs));
+}
+
 // ---------------------------------------------------------------------------
 // 5. Water Reflections (nearby lamp/fire shimmer + sunset/moonlight glints)
 // ---------------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import type { BiomeDef, BiomeId, BiomeRoomTone, FootstepSurface } from '@lofi/shared';
 import { StorageManager, type VolumePrefs } from '../systems/StorageManager';
-import { evaluateWeather, windProfileForWeather, type WeatherSetting } from '../engine/weather';
+import { RAIN_AUDIO_GAIN, evaluateWeather, windProfileForWeather, type WeatherSetting } from '../engine/weather';
 import { evaluateWind } from '../engine/wind';
 import { gameEvents } from '../engine/events';
 import { assetLoader, type AssetLoader } from '../engine/assets/AssetLoader';
@@ -20,6 +20,7 @@ import {
   createBrownNoiseBuffer,
   createCrackleBuffer,
   createBushRustleBuffer,
+  createThunderBuffer,
   createFootstepBuffer,
   createRustleBuffer,
   createWallaBuffer,
@@ -679,11 +680,7 @@ export class AudioEngine {
     rainBiomeGain.gain.value =
       this.weatherSetting === 'auto'
         ? initMix.rain
-        : this.weatherSetting === 'rain'
-          ? initMuffled
-            ? 0.35
-            : 1
-          : 0;
+        : RAIN_AUDIO_GAIN[this.weatherSetting] * (initMuffled ? 0.35 : 1);
     pubGain.gain.value = initMix.pub;
     rainFilter.frequency.value =
       this.weatherSetting === 'auto'
@@ -999,11 +996,7 @@ export class AudioEngine {
     const rainTarget =
       this.weatherSetting === 'auto'
         ? mix.rain
-        : this.weatherSetting === 'rain'
-          ? isMuffled
-            ? 0.35
-            : 1
-          : 0;
+        : RAIN_AUDIO_GAIN[this.weatherSetting] * (isMuffled ? 0.35 : 1);
     const rainCutoff =
       this.weatherSetting === 'auto'
         ? mix.rainFilterCutoff
@@ -1186,11 +1179,7 @@ export class AudioEngine {
     const rainTarget =
       this.weatherSetting === 'auto'
         ? mix.rain
-        : this.weatherSetting === 'rain'
-          ? isMuffled
-            ? 0.35
-            : 1
-          : 0;
+        : RAIN_AUDIO_GAIN[this.weatherSetting] * (isMuffled ? 0.35 : 1);
     const rainCutoff =
       this.weatherSetting === 'auto'
         ? mix.rainFilterCutoff
@@ -1470,6 +1459,24 @@ export class AudioEngine {
     }
     const gain = ctx.createGain();
     gain.gain.value = (landing ? 0.5 : 0.35) * (muffled ? 0.55 : 1);
+    source.connect(gain);
+    gain.connect(this.channels.ambience);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+  }
+
+  /** One clap of thunder (loudness 0..1); muffled when heard from indoors. Silent until audio is unlocked. */
+  public playThunder(loudness: number, rumbleSec = 3, muffled = false): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const buffer = createThunderBuffer(ctx, Math.max(1.5, Math.min(6, rumbleSec)));
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.value = Math.max(0, Math.min(1, loudness)) * (muffled ? 0.45 : 0.9);
     source.connect(gain);
     gain.connect(this.channels.ambience);
     source.onended = () => {

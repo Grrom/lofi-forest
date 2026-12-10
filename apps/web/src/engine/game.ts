@@ -1287,6 +1287,7 @@ export class GameEngine {
         nowMs: now,
         dayNight: this.atmosphere.getDayNightState(now),
         isRaining: this.atmosphere.isRaining(),
+        soak: this.atmosphere.wetness.soak,
         isInterior: this.atmosphere.isInterior,
         players,
       });
@@ -1297,7 +1298,11 @@ export class GameEngine {
     const windProfile = this.atmosphere?.getWindProfile?.(now);
     const isInteriorNow = this.atmosphere?.isInterior ?? false;
     this.mapRenderer?.setViewer(this.player ? { x: this.player.x, y: this.player.y } : null);
-    this.mapRenderer?.update(now, windProfile, isInteriorNow);
+    this.mapRenderer?.update(now, windProfile, isInteriorNow, this.atmosphere?.wetness.soak ?? 0);
+    // thunder follows the lightning by how far off the strike was; indoors it is muffled
+    if (this.atmosphere) {
+      for (const t of this.atmosphere.consumeThunder(now)) audioEngine.playThunder(t.loudness, t.rumbleSec, isInteriorNow);
+    }
     this.stepCabinPixels(now);
 
     // Update atmosphere (true 2D lightmap illumination, cloud shadows, mist, smoke, reflections, motes, moths)
@@ -1306,7 +1311,7 @@ export class GameEngine {
       const dayNightNow = this.atmosphere.getDayNightState(now);
       const shadow = this.atmosphere.currentShadowStyle;
       this.mapRenderer?.setShadowStyle?.(shadow);
-      this.mapRenderer?.updateDuskSprites?.(dayNightNow, this.atmosphere.isInterior, now);
+      this.mapRenderer?.updateDuskSprites?.(dayNightNow, this.atmosphere.isInterior, now, this.atmosphere.getFireVitality());
       if (this.player?.avatar) {
         this.player.avatar.setShadowStyle?.(shadow);
         this.player.avatar.setLightTint?.(
@@ -1442,6 +1447,8 @@ export class GameEngine {
           this.mapRenderer.updateGroundFx({
             dayNight,
             isRaining: this.atmosphere.isRaining(now),
+            soak: this.atmosphere.wetness.soak,
+            rainIntensity: this.atmosphere.rainLevel,
             windProfile: this.atmosphere.getWindProfile?.(now),
             isInterior: this.atmosphere.isInterior,
             view,

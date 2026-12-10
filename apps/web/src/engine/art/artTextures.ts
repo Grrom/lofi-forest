@@ -87,6 +87,10 @@ export const art = {
   stool: () => textureOf('stool', () => props.stool()),
   bench: () => textureOf('bench', () => props.bench()),
   campfire: (f: number) => textureOf(`campfire:${f}`, () => props.campfire(f)),
+  /** The campfire by day: stones, ash and logs with the fire out. */
+  /** The campfire guttering in the rain. */
+  campfireLow: (f: number) => textureOf(`campfire:low:${f}`, () => props.campfireLow(f)),
+  campfireOut: () => textureOf('campfire:out', () => props.campfireOut()),
   /** The campfire's base alone, 32 x 32, for places that need a plain tile. */
   campfireTile: () => textureOf('campfire:tile', () => props.campfire(0).crop(0, props.CAMPFIRE_H - tiles.TILE, tiles.TILE, tiles.TILE)),
   lanternPost: (lit = true, mossy = false) =>

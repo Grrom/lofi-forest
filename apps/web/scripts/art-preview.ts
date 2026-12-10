@@ -2,7 +2,7 @@
 //
 //   pnpm --filter web art:preview <sheet> <out.png> [zoom]
 //
-// sheets: tiles | icons | trees | character | hats
+// sheets: tiles | icons | trees | character | hats | grass | critters
 // Open the PNG (or read it with an image-capable tool) after every change to the art code.
 
 import { writeFileSync } from 'node:fs';
@@ -10,6 +10,9 @@ import { deflateSync } from 'node:zlib';
 import * as T from '../src/engine/art/tiles';
 import * as P from '../src/engine/art/props';
 import * as I from '../src/engine/art/icons';
+import { renderFrogPixels } from '../src/entities/FrogNpc';
+import { renderSnailPixels } from '../src/entities/SnailNpc';
+import { TALL_GRASS_FRAMES, TALL_GRASS_H, TALL_GRASS_PARTED, TALL_GRASS_VARIANTS, TALL_GRASS_W, tallGrass } from '../src/engine/art/tallGrass';
 import { renderCanopy, renderTrunk, SHAPES_PER_VARIANT, SWAY_FRAMES, TREE_VARIANTS, canopyMetrics } from '../src/engine/trees/treeArt';
 import { renderPose } from '../src/engine/character/rig';
 import { CLIPS, RIG_VIEWS, mirrorOf, poseFor, viewOf } from '../src/engine/character/poses';
@@ -129,6 +132,27 @@ function character(): Sheet {
   return s;
 }
 
+/** Tall grass: every variant, a few breeze frames, then a gust frame and the parted one. */
+function grass(): Sheet {
+  const frames = [0, 2, 4, 6, TALL_GRASS_PARTED];
+  const s = new Sheet(TALL_GRASS_W * (frames.length + 1), TALL_GRASS_H * TALL_GRASS_VARIANTS * 2);
+  for (let v = 0; v < TALL_GRASS_VARIANTS; v++) {
+    frames.forEach((f, c) => s.blit(tallGrass(v, f), c * TALL_GRASS_W, v * TALL_GRASS_H * 2));
+    s.blit(tallGrass(v, 1, 2), frames.length * TALL_GRASS_W, v * TALL_GRASS_H * 2);
+    // a row of three side by side, the way the map lays them
+    for (let k = 0; k < 3; k++) s.blit(tallGrass((v + k) % TALL_GRASS_VARIANTS, 0), k * 32, v * TALL_GRASS_H * 2 + TALL_GRASS_H);
+  }
+  return s;
+}
+
+/** The wet-weather critters: a frog in each pose, then a snail in each pose. */
+function critters(): Sheet {
+  const s = new Sheet(16 * 4, 12 * 2 + 2);
+  (['sit', 'croak', 'crouch', 'leap'] as const).forEach((pose, i) => s.blit(renderFrogPixels(pose), i * 16 + 2, 2));
+  ([0, 1, 2] as const).forEach((pose, i) => s.blit(renderSnailPixels(pose), i * 16 + 2, 16));
+  return s;
+}
+
 function hats(): Sheet {
   const facings: Facing[] = ['up-left', 'up', 'up-right', 'left', 'right', 'down-left', 'down', 'down-right'];
   const names = ['none', 'beanie', 'cap', 'flower'];
@@ -137,7 +161,7 @@ function hats(): Sheet {
   return s;
 }
 
-const sheets: Record<string, () => Sheet> = { tiles, icons, trees, character, hats };
+const sheets: Record<string, () => Sheet> = { tiles, icons, trees, character, hats, grass, critters };
 const [name, out, zoom = '6'] = process.argv.slice(2);
 if (!name || !out || !sheets[name]) {
   console.error(`usage: art:preview <${Object.keys(sheets).join('|')}> <out.png> [zoom]`);

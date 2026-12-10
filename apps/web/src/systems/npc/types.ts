@@ -1,7 +1,7 @@
 import type { PlayerAction } from '@lofi/shared';
 import type { DayNightState } from '../../engine/dayNight';
 
-export type NpcKind = 'firefly' | 'butterfly' | 'fish';
+export type NpcKind = 'firefly' | 'butterfly' | 'fish' | 'frog' | 'snail';
 
 export interface NpcPlayerSample {
   x: number;
@@ -16,6 +16,8 @@ export interface NpcWorldContext {
   dtSec: number;
   dayNight: DayNightState;
   isRaining: boolean;
+  /** How soaked the ground is, 0..1 (see engine/wetness.ts): frogs and snails come out in the wet. Defaults to 0. */
+  soak?: number;
   isInterior: boolean;
   players: readonly NpcPlayerSample[];
 }

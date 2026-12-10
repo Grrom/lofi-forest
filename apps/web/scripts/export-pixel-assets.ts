@@ -1,6 +1,8 @@
 // One-off migration: turn each built-in drawing into the `pixels` JSON of its asset, checked pixel for pixel.
 //   pnpm --filter web exec tsx --conditions=development scripts/export-pixel-assets.ts
 // Assets that are already `pixels` are left alone, so hand-edited art is never overwritten.
+// To deliberately re-bake one after changing its painter: REBAKE=tree_canopy pnpm --filter web exec tsx ...
+const REBAKE = new Set((process.env.REBAKE ?? '').split(',').filter(Boolean));
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -9,8 +11,9 @@ import { Pix } from '../src/engine/art/pix';
 import { renderRows } from '../src/engine/art/pixelArt';
 import * as T from '../src/engine/art/tiles';
 import * as P from '../src/engine/art/props';
+import { TALL_GRASS_FRAMES, TALL_GRASS_VARIANTS, tallGrass } from '../src/engine/art/tallGrass';
 import {
-  SHAPES_PER_VARIANT, SWAY_FRAMES, TREE_VARIANTS, WIND_LEVELS, renderCanopy, renderTrunk,
+  SHAPES_PER_VARIANT, SWAY_FRAMES, TREE_VARIANTS, renderCanopy, renderTrunk,
   type TreePixels, type WindLevel,
 } from '../src/engine/trees/treeArt';
 
@@ -63,12 +66,16 @@ const ASSETS: Record<string, () => Pictures> = {
     'campfire:tile': P.campfire(0).crop(0, P.CAMPFIRE_H - T.TILE, T.TILE, T.TILE),
   }),
   flower: () => grid(range(P.FLOWER_KINDS), range(P.SWAY_FRAMES_SMALL), (k, f) => [`flower:${k}:${f}`, P.flower(k, f)]),
+  // calm frames plus the parted one (index TALL_GRASS_FRAMES); breeze and gust rows are drawn on demand
+  tall_grass: () =>
+    grid(range(TALL_GRASS_VARIANTS), range(TALL_GRASS_FRAMES + 1), (v, f) => [`tall_grass:${v}:${f}`, tallGrass(v, f)]),
   tree_trunk: () =>
     Object.fromEntries(trees.map(({ variant, shape }) => [`tree:${variant}:${shape}:trunk`, fromTree(renderTrunk(variant, shape))])),
   tree_canopy: () =>
     Object.fromEntries(
       trees.flatMap(({ variant, shape }) =>
-        range(WIND_LEVELS).flatMap((wind) =>
+        // Only calm is baked: gust rows are keyed `canopy:gustN:f` in treeTextures and render from the painter on demand
+        range(1).flatMap((wind) =>
           range(SWAY_FRAMES).map((f) => [
             `tree:${variant}:${shape}:canopy:${wind}:${f}`,
             fromTree(renderCanopy(variant, shape, f, wind as WindLevel)),
@@ -123,9 +130,9 @@ for (const category of readdirSync(defs)) {
   for (const id of readdirSync(join(defs, category))) {
     const path = join(defs, category, id, 'asset.json');
     const def = JSON.parse(readFileSync(path, 'utf-8'));
-    if (def.visual.kind !== 'procedural' || !ASSETS[id]) continue;
+    if (!ASSETS[id] || (def.visual.kind !== 'procedural' && !REBAKE.has(id))) continue;
     const pictures = ASSETS[id]!();
-    const next = { ...def, visual: { kind: 'pixels', behavior: def.visual.generator, ...encode(pictures) } };
+    const next = { ...def, visual: { kind: 'pixels', behavior: def.visual.generator ?? def.visual.behavior, ...encode(pictures) } };
     const result = validateAssetDef(next);
     if (!result.ok) throw new Error(`${id}: ${result.error}`);
     writeFileSync(path, `${JSON.stringify(next, null, 2)}\n`);

@@ -71,7 +71,6 @@ export class FireflyNpcEntity {
     this.sprite = new Sprite(getFireflyTexture(state.size, state.wingFrame, true));
     this.sprite.label = `npc_${state.id}`;
     this.sprite.anchor.set(0.5, 0.5);
-    this.sprite.visible = false;
     this.syncSprite();
     entityLayer.addChild(this.sprite);
   }
@@ -84,10 +83,6 @@ export class FireflyNpcEntity {
 
   private syncSprite(): void {
     const s = this.state;
-    const active = s.activity > 0.01;
-    this.sprite.visible = active;
-    if (!active) return;
-
     const bright = s.glow >= 0.45 * s.activity;
     const texKey = `${s.size}:${s.wingFrame}:${bright ? 1 : 0}`;
     if (texKey !== this.lastTexKey) {
@@ -96,7 +91,6 @@ export class FireflyNpcEntity {
     }
 
     this.sprite.position.set(Math.round(s.x), Math.round(s.y - s.altitude));
-    this.sprite.alpha = Math.min(1, s.activity);
     // Y-sort by ground contact row so fireflies fly cleanly in front of and behind trees & players
     const footY = Math.round(s.y);
     (this.sprite as Sprite & { footY?: number }).footY = footY;

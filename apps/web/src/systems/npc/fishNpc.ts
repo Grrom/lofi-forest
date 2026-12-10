@@ -244,7 +244,7 @@ export function stepFishNpc(npc: FishNpcState, ctx: NpcWorldContext): void {
   } else if (ctx.nowMs >= npc.stateEndsAtMs) {
     npc.waypointStep += 1;
     const roll = hash(npc.seed, npc.waypointStep, 479);
-    const nibbleChance = ctx.isRaining || ctx.dayNight.phase === 'dawn' || ctx.dayNight.phase === 'golden' ? 0.28 : 0.16;
+    const nibbleChance = ctx.isRaining || (ctx.soak ?? 0) > 0.3 || ctx.dayNight.phase === 'dawn' || ctx.dayNight.phase === 'golden' ? 0.28 : 0.16;
     const shadeChance = ctx.dayNight.phase === 'day' && !ctx.isRaining ? 0.35 : 0.12;
 
     if (npc.state !== 'nibble' && roll < nibbleChance) {

@@ -152,6 +152,17 @@ describe('props', () => {
     }
   });
 
+  it('the campfire by day is the same stones and logs with the fire out', () => {
+    const out = props.campfireOut(), lit = props.campfire(0);
+    expect([out.w, out.h]).toEqual([lit.w, lit.h]);
+    // no flames above the tile, and fewer pixels overall than the burning fire
+    let flame = false;
+    for (let y = 0; y < 28; y++) for (let x = 0; x < 32; x++) if (out.alphaAt(x, y) > 0) flame = true;
+    expect(flame).toBe(false);
+    expect(count(out)).toBeLessThan(count(lit));
+    expect(count(out)).toBeGreaterThan(240);
+  });
+
   it('the campfire is taller than its tile, has a base in the last 32 rows, and flickers', () => {
     const frames = Array.from({ length: props.CAMPFIRE_FRAMES }, (_, f) => props.campfire(f));
     expect([frames[0].w, frames[0].h]).toEqual([32, 60]);
