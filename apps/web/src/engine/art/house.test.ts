@@ -109,7 +109,7 @@ describe('cottage', () => {
     expect(validateAssetDef(def).ok).toBe(true);
     expect(def.size).toEqual({ w: COTTAGE_W, h: COTTAGE_H });
     expect(def.baseY).toBe(COTTAGE_H);
-    expect(def.lights).toHaveLength(5);
+    expect(def.lights).toHaveLength(4);
 
     const map = parseTiledMap(generateStarterMap());
     const into = new Container();

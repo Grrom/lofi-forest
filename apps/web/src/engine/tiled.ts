@@ -54,7 +54,7 @@ import { applyAssetCollision, trunkSize } from '../systems/assetCollision';
 // -------------------------------------------------------------
 
 /** Chimney top of the cottage's pixel art (prop/cottage/asset.json), where its smoke starts. */
-const COTTAGE_SMOKE = { x: 161, y: 34 } as const;
+const COTTAGE_SMOKE = { x: 165, y: 31 } as const;
 
 export interface TiledRawProperty {
   name: string;
