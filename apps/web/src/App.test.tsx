@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import App from './App';
 import { StorageManager, resetStorageManager } from './systems/StorageManager';
 import { audioEngine } from './audio/AudioEngine';
@@ -34,6 +34,7 @@ describe('apps/web HUD and Audio UI', () => {
   it('the master slider persists volumes.master', () => {
     render(<App />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Sound' }));
     const masterSlider = screen.getByLabelText(/master volume/i) as HTMLInputElement;
     expect(masterSlider).toBeDefined();
 
@@ -187,6 +188,8 @@ describe('apps/web HUD and Audio UI', () => {
   it('renders the Fast Travel panel: unlocked landmarks are clickable; locked ones show as greyed ???', () => {
     render(<App />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Map' }));
+
     // Fast travel section exists
     expect(screen.getByText('Fast Travel')).toBeDefined();
 
@@ -208,6 +211,7 @@ describe('apps/web HUD and Audio UI', () => {
 
     render(<App />);
 
+    fireEvent.click(screen.getByRole('button', { name: 'Map' }));
     const clearingBtn = screen.getByRole('button', { name: /forest clearing/i });
     await act(async () => {
       fireEvent.click(clearingBtn);
@@ -400,33 +404,19 @@ describe('apps/web HUD and Audio UI', () => {
     vi.useRealTimers();
   });
 
-  // Acceptance criterion:
-  // Test: cycling the HUD zoom toggle to 3 stores zoom: 3 inside the lofi-forest:v1 JSON, and a fresh StorageManager instance then reads zoom === 3.
-  it('cycling the HUD zoom toggle to 3 stores zoom: 3 inside the lofi-forest:v1 JSON, and a fresh StorageManager instance then reads zoom === 3', () => {
+  it('choosing a zoom in Settings stores it, and a fresh StorageManager reads it back', () => {
     localStorage.clear();
     StorageManager.reset();
 
     render(<App />);
-    const zoomBtn = screen.getByRole('button', { name: /toggle camera zoom/i });
-    expect(zoomBtn.textContent).toContain('Zoom: auto');
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const zoom = within(screen.getByRole('group', { name: 'Camera zoom' }));
+    expect(zoom.getByRole('button', { name: 'Auto' }).getAttribute('aria-pressed')).toBe('true');
 
-    // Cycle: 'auto' -> 2
-    fireEvent.click(zoomBtn);
-    expect(zoomBtn.textContent).toContain('Zoom: 2');
-
-    // Cycle: 2 -> 3
-    fireEvent.click(zoomBtn);
-    expect(zoomBtn.textContent).toContain('Zoom: 3');
-
-    // Assert stored in lofi-forest:v1
-    const storedRaw = localStorage.getItem('lofi-forest:v1');
-    expect(storedRaw).not.toBeNull();
-    const stored = JSON.parse(storedRaw!);
-    expect(stored.zoom).toBe(3);
-
-    // Assert fresh StorageManager instance reads zoom === 3
-    const fresh = new StorageManager();
-    expect(fresh.get().zoom).toBe(3);
+    fireEvent.click(zoom.getByRole('button', { name: '3x' }));
+    expect(zoom.getByRole('button', { name: '3x' }).getAttribute('aria-pressed')).toBe('true');
+    expect(JSON.parse(localStorage.getItem('lofi-forest:v1')!).zoom).toBe(3);
+    expect(new StorageManager().get().zoom).toBe(3);
   });
 
   // Acceptance criterion:
@@ -436,6 +426,7 @@ describe('apps/web HUD and Audio UI', () => {
     (gameEngine as any).connectPublicLobby = connectSpy;
 
     render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: 'Friends' }));
     const joinBtn = screen.getByRole('button', { name: /join public lobby/i });
     expect(joinBtn).toBeDefined();
 
@@ -922,28 +913,62 @@ describe('apps/web HUD and Audio UI', () => {
     }
   });
 
-  it('renders Cycle Weather HUD button (without Wind in weather category) and cycles Auto -> Clear -> Drizzle -> Rain -> Downpour -> Auto', async () => {
-    const { StorageManager } = await import('./systems/StorageManager');
+  it('offers every weather in Settings and stores the one picked', () => {
     localStorage.clear();
     StorageManager.reset();
 
     render(<App />);
-    const weatherBtn = screen.getByRole('button', { name: 'Cycle Weather' });
-    expect(weatherBtn.textContent).toMatch(/Weather: Auto \((Clear|Rain)\)/);
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    const weather = within(screen.getByRole('group', { name: 'Weather' }));
+    expect(weather.getAllByRole('button').map((b) => b.textContent)).toEqual([
+      'Auto',
+      'Clear',
+      'Drizzle',
+      'Rain',
+      'Downpour',
+    ]);
 
-    for (const [label, setting] of [
-      ['Clear', 'clear'],
-      ['Drizzle', 'drizzle'],
-      ['Rain', 'rain'],
-      ['Downpour', 'downpour'],
-    ] as const) {
-      fireEvent.click(weatherBtn);
-      expect(weatherBtn.textContent).toBe(`Weather: ${label}`);
-      expect(StorageManager.get().weather).toBe(setting);
-    }
-
-    fireEvent.click(weatherBtn);
-    expect(weatherBtn.textContent).toMatch(/Weather: Auto \((Clear|Rain)\)/);
+    fireEvent.click(weather.getByRole('button', { name: 'Rain' }));
+    expect(StorageManager.get().weather).toBe('rain');
+    fireEvent.click(weather.getByRole('button', { name: 'Auto' }));
     expect(StorageManager.get().weather).toBe('auto');
+  });
+
+  it('shows one panel at a time and Esc closes it', () => {
+    render(<App />);
+    expect(screen.queryByLabelText(/master volume/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Sound' }));
+    expect(screen.getByLabelText(/master volume/i)).toBeDefined();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Map' }));
+    expect(screen.queryByLabelText(/master volume/i)).toBeNull();
+    expect(screen.getByText('Fast Travel')).toBeDefined();
+
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByText('Fast Travel')).toBeNull();
+  });
+
+  it('fades everything but the timer while focusing, until the pointer moves', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<App />);
+      fireEvent.click(screen.getByRole('button', { name: /start pomodoro/i }));
+      act(() => void vi.advanceTimersByTime(5000));
+      expect(container.querySelector('.hud-faded')).not.toBeNull();
+      expect(container.querySelector('.hud-pomo-card')!.closest('.hud-fade')).toBeNull();
+
+      fireEvent.pointerMove(window);
+      expect(container.querySelector('.hud-faded')).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('puts the menus top left and the stroll and vibe actions bottom right', () => {
+    render(<App />);
+    const corner = (name: string) => screen.getByRole('button', { name }).closest('.hud-corner')!.className;
+    for (const name of ['Toggle Wardrobe', 'Map', 'Friends']) expect(corner(name)).toContain('hud-top-left');
+    for (const name of ['Toggle Auto-Stroll', 'Toggle Vibe']) expect(corner(name)).toContain('hud-bottom-right');
   });
 });

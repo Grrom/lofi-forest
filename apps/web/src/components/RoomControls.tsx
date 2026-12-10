@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { createPortal } from 'react-dom';
 import { generateRoomCode } from '../net/roomCode';
 import { TrysteroTransport } from '../net/TrysteroTransport';
 import { LocalTransport } from '../net/LocalTransport';
@@ -233,76 +234,36 @@ export function RoomControls({ onTransportChange }: RoomControlsProps) {
 
   return (
     <>
-      <div className="hud-room-controls" style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
+      <div className="hud-room-controls hud-wrap">
         {!currentRoom ? (
           <button
             type="button"
-            className="hud-create-room-btn"
+            className="hud-btn hud-create-room-btn"
             onClick={() => setShowCreateDialog(true)}
             aria-label="Create Room"
-            style={{
-              padding: '4px 8px',
-              fontFamily: 'monospace',
-              fontSize: '12px',
-              cursor: 'pointer',
-              backgroundColor: 'rgba(20, 25, 20, 0.85)',
-              color: '#e0eee0',
-              border: '1px solid #334433',
-              borderRadius: '4px',
-            }}
           >
             Create Room
           </button>
         ) : (
-          <div style={{ display: 'inline-flex', gap: '6px', alignItems: 'center' }}>
-            <span
-              style={{
-                fontFamily: 'monospace',
-                fontSize: '11px',
-                color: '#9ae6b4',
-                padding: '2px 6px',
-                backgroundColor: '#1c2e20',
-                border: '1px solid #4a7c59',
-                borderRadius: '4px',
-              }}
-            >
+          <div className="hud-wrap">
+            <span className="hud-room-code">
               Room: {currentRoom} {isLockedRoom && '🔒'}
             </span>
             {!isRoomFull && (
               <button
                 type="button"
-                className="hud-copy-link-btn"
+                className="hud-btn hud-copy-link-btn"
                 onClick={handleCopyLink}
                 aria-label="Copy link"
-                style={{
-                  padding: '4px 8px',
-                  fontFamily: 'monospace',
-                  fontSize: '11px',
-                  cursor: 'pointer',
-                  backgroundColor: copied ? '#4a7c59' : '#2b3f2f',
-                  color: '#fffaeb',
-                  border: '1px solid #4a7c59',
-                  borderRadius: '4px',
-                }}
               >
                 {copied ? 'Copied!' : 'Copy link'}
               </button>
             )}
             <button
               type="button"
-              className="hud-leave-room-btn"
+              className="hud-btn danger hud-leave-room-btn"
               onClick={handleLeaveRoom}
               aria-label="Leave room"
-              style={{
-                padding: '4px 8px',
-                fontFamily: 'monospace',
-                fontSize: '11px',
-                cursor: 'pointer',
-                backgroundColor: '#3b2323',
-                color: '#ffcccc',
-                border: '1px solid #782d2d',
-                borderRadius: '4px',
-              }}
             >
               Leave room
             </button>
@@ -310,26 +271,13 @@ export function RoomControls({ onTransportChange }: RoomControlsProps) {
         )}
       </div>
 
+      {createPortal(
+        <>
       {/* Alert banner when room is full */}
       {isRoomFull && currentRoom && (
         <div
           role="alert"
           className="hud-room-full-alert"
-          style={{
-            position: 'fixed',
-            bottom: '48px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            backgroundColor: '#3b1414',
-            color: '#fecaca',
-            border: '1px solid #dc2626',
-            borderRadius: '4px',
-            padding: '8px 16px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-            zIndex: 9999,
-          }}
         >
           This room is full (max 10)
         </div>
@@ -340,21 +288,6 @@ export function RoomControls({ onTransportChange }: RoomControlsProps) {
         <div
           role="alert"
           className="hud-room-warning"
-          style={{
-            position: 'fixed',
-            bottom: '48px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            backgroundColor: '#3b2a14',
-            color: '#fef3c7',
-            border: '1px solid #d97706',
-            borderRadius: '4px',
-            padding: '8px 16px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-            zIndex: 9999,
-          }}
         >
           {roomWarning}
         </div>
@@ -366,112 +299,51 @@ export function RoomControls({ onTransportChange }: RoomControlsProps) {
           className="create-room-modal"
           role="dialog"
           aria-label="Create Room"
-          style={{
-            position: 'fixed',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            backgroundColor: '#1b2a1e',
-            border: '2px solid #4a7c59',
-            borderRadius: '6px',
-            color: '#fffaeb',
-            fontFamily: 'monospace',
-            padding: '16px',
-            width: '280px',
-            boxShadow: '0 4px 16px rgba(0, 0, 0, 0.6)',
-            zIndex: 1000,
-          }}
         >
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '12px',
-              borderBottom: '1px solid #334433',
-              paddingBottom: '6px',
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: '14px', textTransform: 'uppercase' }}>
+          <div className="hud-title">
+            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 400 }}>
               Create P2P Room
             </h2>
             <button
               type="button"
+              className="hud-btn"
               onClick={() => setShowCreateDialog(false)}
               aria-label="Close dialog"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: '#fffaeb',
-                cursor: 'pointer',
-                fontSize: '14px',
-                fontFamily: 'monospace',
-              }}
             >
               ✕
             </button>
           </div>
 
-          <div style={{ marginBottom: '14px' }}>
+          <div>
             <label
               htmlFor="create-room-password"
-              style={{ display: 'block', fontSize: '11px', marginBottom: '4px' }}
             >
               Password (optional)
             </label>
             <input
               id="create-room-password"
+              className="hud-input"
               type="password"
               value={createPassword}
               onChange={(e) => setCreatePassword(e.target.value)}
               aria-label="Room password"
               placeholder="Optional password"
-              style={{
-                width: '100%',
-                boxSizing: 'border-box',
-                backgroundColor: '#142017',
-                border: '1px solid #334433',
-                color: '#fffaeb',
-                padding: '6px 8px',
-                fontFamily: 'monospace',
-                fontSize: '12px',
-                borderRadius: '3px',
-              }}
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+          <div className="hud-row" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
             <button
               type="button"
+              className="hud-btn"
               onClick={() => setShowCreateDialog(false)}
-              style={{
-                padding: '6px 12px',
-                fontFamily: 'monospace',
-                fontSize: '12px',
-                cursor: 'pointer',
-                backgroundColor: 'transparent',
-                color: '#e0eee0',
-                border: '1px solid #334433',
-                borderRadius: '3px',
-              }}
             >
               Cancel
             </button>
             <button
               type="button"
+              className="hud-btn"
               onClick={handleCreateRoom}
               aria-label="Confirm create room"
-              style={{
-                padding: '6px 12px',
-                fontFamily: 'monospace',
-                fontSize: '12px',
-                cursor: 'pointer',
-                backgroundColor: '#4a7c59',
-                color: '#ffffff',
-                border: '1px solid #7bc662',
-                borderRadius: '3px',
-                fontWeight: 'bold',
-              }}
             >
               Create
             </button>
@@ -485,65 +357,34 @@ export function RoomControls({ onTransportChange }: RoomControlsProps) {
           className="password-prompt-modal"
           role="dialog"
           aria-label="Password Required"
-          style={{
-            position: 'fixed',
-            top: '50%',
-            left: '50%',
-            transform: 'translate(-50%, -50%)',
-            backgroundColor: '#1b2a1e',
-            border: '2px solid #4a7c59',
-            borderRadius: '6px',
-            color: '#fffaeb',
-            fontFamily: 'monospace',
-            padding: '16px',
-            width: '280px',
-            boxShadow: '0 4px 16px rgba(0, 0, 0, 0.6)',
-            zIndex: 1000,
-          }}
         >
-          <div
-            style={{
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              marginBottom: '12px',
-              borderBottom: '1px solid #334433',
-              paddingBottom: '6px',
-            }}
-          >
-            <h2 style={{ margin: 0, fontSize: '14px', textTransform: 'uppercase' }}>
+          <div className="hud-title">
+            <h2 style={{ margin: 0, fontSize: 22, fontWeight: 400 }}>
               Locked Room
             </h2>
             <button
               type="button"
+              className="hud-btn"
               onClick={handleCancelJoinLockedRoom}
               aria-label="Close dialog"
-              style={{
-                background: 'transparent',
-                border: 'none',
-                color: '#fffaeb',
-                cursor: 'pointer',
-                fontSize: '14px',
-                fontFamily: 'monospace',
-              }}
             >
               ✕
             </button>
           </div>
 
-          <p style={{ fontSize: '12px', marginBottom: '10px' }}>
+          <p>
             This room requires a password to enter.
           </p>
 
-          <div style={{ marginBottom: '14px' }}>
+          <div>
             <label
               htmlFor="join-room-password"
-              style={{ display: 'block', fontSize: '11px', marginBottom: '4px' }}
             >
               Password
             </label>
             <input
               id="join-room-password"
+              className="hud-input"
               type="password"
               value={joinPassword}
               onChange={(e) => setJoinPassword(e.target.value)}
@@ -555,58 +396,31 @@ export function RoomControls({ onTransportChange }: RoomControlsProps) {
               aria-label="Password"
               placeholder="Enter password"
               autoFocus
-              style={{
-                width: '100%',
-                boxSizing: 'border-box',
-                backgroundColor: '#142017',
-                border: '1px solid #334433',
-                color: '#fffaeb',
-                padding: '6px 8px',
-                fontFamily: 'monospace',
-                fontSize: '12px',
-                borderRadius: '3px',
-              }}
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
+          <div className="hud-row" style={{ justifyContent: 'flex-end', marginTop: 10 }}>
             <button
               type="button"
+              className="hud-btn"
               onClick={handleCancelJoinLockedRoom}
               aria-label="Cancel"
-              style={{
-                padding: '6px 12px',
-                fontFamily: 'monospace',
-                fontSize: '12px',
-                cursor: 'pointer',
-                backgroundColor: 'transparent',
-                color: '#e0eee0',
-                border: '1px solid #334433',
-                borderRadius: '3px',
-              }}
             >
               Cancel
             </button>
             <button
               type="button"
+              className="hud-btn"
               onClick={handleJoinLockedRoom}
               aria-label="Join Room"
-              style={{
-                padding: '6px 12px',
-                fontFamily: 'monospace',
-                fontSize: '12px',
-                cursor: 'pointer',
-                backgroundColor: '#4a7c59',
-                color: '#ffffff',
-                border: '1px solid #7bc662',
-                borderRadius: '3px',
-                fontWeight: 'bold',
-              }}
             >
               Join
             </button>
           </div>
         </div>
+      )}
+        </>,
+        document.body
       )}
     </>
   );

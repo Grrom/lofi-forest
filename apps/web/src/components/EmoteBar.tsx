@@ -2,6 +2,7 @@ import React from 'react';
 import { EMOTE_IDS, type EmoteId } from '@lofi/shared';
 import { gameEngine } from '../engine/game';
 import { gameEvents } from '../engine/events';
+import { PixelIcon } from '../ui/hud/PixelIcon';
 
 export const EMOTE_DATA: Record<
   EmoteId,
@@ -44,23 +45,9 @@ export function EmoteBar() {
 
   return (
     <div
-      className="hud-emote-bar"
+      className="hud-emote-bar hud-row"
       role="toolbar"
       aria-label="Emotes"
-      style={{
-        position: 'fixed',
-        bottom: '12px',
-        left: '50%',
-        transform: 'translateX(-50%)',
-        zIndex: 100,
-        display: 'flex',
-        gap: '6px',
-        padding: '4px 6px',
-        background: 'rgba(20, 25, 20, 0.85)',
-        border: '1px solid #334433',
-        borderRadius: '8px',
-        userSelect: 'none',
-      }}
     >
       {EMOTE_IDS.map((id) => {
         const data = EMOTE_DATA[id];
@@ -68,7 +55,7 @@ export function EmoteBar() {
           <button
             key={id}
             type="button"
-            className={`hud-emote-btn hud-emote-btn-${id}`}
+            className={`hud-btn hud-column hud-emote-btn hud-emote-btn-${id}`}
             aria-label={`Emote ${id}`}
             title={`${data.label} (${data.hotkey})`}
             onClick={(e) => {
@@ -80,34 +67,9 @@ export function EmoteBar() {
               e.currentTarget.blur();
               handleEmoteClick(id);
             }}
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              justifyContent: 'center',
-              minWidth: '36px',
-              minHeight: '36px',
-              padding: '2px 4px',
-              background: 'rgba(30, 40, 30, 0.9)',
-              border: '1px solid #445544',
-              borderRadius: '6px',
-              cursor: 'pointer',
-              color: '#e0eee0',
-              fontFamily: 'monospace',
-              touchAction: 'manipulation',
-            }}
           >
-            <span style={{ fontSize: '15px', lineHeight: '1' }}>{data.icon}</span>
-            <span
-              style={{
-                fontSize: '9px',
-                opacity: 0.7,
-                lineHeight: '1',
-                marginTop: '2px',
-              }}
-            >
-              {data.hotkey}
-            </span>
+            <PixelIcon name={id} />
+            <span className="hud-muted">{data.hotkey}</span>
           </button>
         );
       })}

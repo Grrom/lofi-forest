@@ -26,20 +26,8 @@ export const AudioUnlockPill: React.FC<AudioUnlockPillProps> = ({ engine = audio
   return (
     <button
       type="button"
-      className="audio-unlock-pill"
+      className="hud-btn audio-unlock-pill"
       onClick={() => engine.unlock()}
-      style={{
-        padding: '6px 14px',
-        backgroundColor: '#4a7c59',
-        color: '#ffffff',
-        border: '1px solid #31583d',
-        borderRadius: '16px',
-        fontFamily: 'monospace',
-        fontSize: '13px',
-        cursor: 'pointer',
-        fontWeight: 'bold',
-        boxShadow: '0 2px 6px rgba(0,0,0,0.3)',
-      }}
     >
       Click to enable sound
     </button>

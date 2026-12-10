@@ -106,48 +106,17 @@ export function WardrobePanel({
       className="wardrobe-panel"
       role="dialog"
       aria-label="Wardrobe"
-      style={{
-        position: 'fixed',
-        top: '50%',
-        left: '50%',
-        transform: 'translate(-50%, -50%)',
-        backgroundColor: '#211509',
-        border: '2px solid #b58351',
-        borderRadius: '6px',
-        color: '#fffaeb',
-        fontFamily: 'monospace',
-        padding: '16px',
-        width: '320px',
-        boxShadow: '0 4px 16px rgba(0, 0, 0, 0.6)',
-        zIndex: 1000,
-      }}
     >
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          marginBottom: '12px',
-          borderBottom: '1px solid #4a3419',
-          paddingBottom: '6px',
-        }}
-      >
-        <h2 style={{ margin: 0, fontSize: '14px', textTransform: 'uppercase' }}>
+      <div className="hud-title">
+        <h2 style={{ margin: 0, fontSize: 22, fontWeight: 400 }}>
           Wardrobe
         </h2>
         {onClose && (
           <button
             type="button"
             onClick={onClose}
+            className="hud-btn"
             aria-label="Close Wardrobe"
-            style={{
-              background: 'transparent',
-              border: 'none',
-              color: '#fffaeb',
-              cursor: 'pointer',
-              fontSize: '14px',
-              fontFamily: 'monospace',
-            }}
           >
             ✕
           </button>
@@ -155,15 +124,15 @@ export function WardrobePanel({
       </div>
 
       {/* Name Input */}
-      <div style={{ marginBottom: '14px' }}>
+      <div>
         <label
           htmlFor="wardrobe-name-input"
-          style={{ display: 'block', fontSize: '12px', marginBottom: '4px' }}
         >
           Character Name
         </label>
         <input
           id="wardrobe-name-input"
+          className="hud-input"
           type="text"
           value={name}
           maxLength={16}
@@ -171,27 +140,10 @@ export function WardrobePanel({
           onBlur={handleNameBlur}
           aria-label="Character Name"
           placeholder="Wanderer"
-          style={{
-            width: '100%',
-            boxSizing: 'border-box',
-            backgroundColor: '#342311',
-            border: '1px solid #745125',
-            color: '#fffaeb',
-            padding: '6px 8px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            borderRadius: '3px',
-          }}
         />
         {isLobby && (
           <div
-            className="wardrobe-name-hint"
-            style={{
-              fontSize: '11px',
-              color: '#d4a373',
-              marginTop: '4px',
-              lineHeight: '1.3',
-            }}
+            className="wardrobe-name-hint hud-muted"
           >
             Custom names appear in your own rooms only
           </div>
@@ -199,31 +151,20 @@ export function WardrobePanel({
       </div>
 
       {/* Palette Presets */}
-      <div style={{ marginBottom: '14px' }}>
-        <div style={{ fontSize: '12px', marginBottom: '6px' }}>Clothing Color</div>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(3, 1fr)',
-            gap: '6px',
-          }}
-        >
+      <div style={{ margin: '10px 0' }}>
+        <div>Clothing Color</div>
+        <div className="hud-wrap">
           {PALETTE_PRESETS.map((color) => {
             const isSelected = currentColor === color;
             return (
               <button
                 key={color}
                 type="button"
+                className="hud-swatch"
                 onClick={() => handleSelectColor(color)}
+                aria-pressed={isSelected}
+                style={{ backgroundColor: color, borderColor: isSelected ? 'var(--hud-text)' : 'var(--hud-outline)' }}
                 aria-label={`Palette: ${color}`}
-                style={{
-                  height: '28px',
-                  backgroundColor: color,
-                  border: isSelected ? '2px solid #fffaeb' : '1px solid #140d06',
-                  borderRadius: '3px',
-                  cursor: 'pointer',
-                  boxShadow: isSelected ? '0 0 4px #fffaeb' : undefined,
-                }}
               />
             );
           })}
@@ -231,34 +172,20 @@ export function WardrobePanel({
       </div>
 
       {/* Hat Picker */}
-      <div style={{ marginBottom: '8px' }}>
-        <div style={{ fontSize: '12px', marginBottom: '6px' }}>Hat</div>
-        <div
-          style={{
-            display: 'grid',
-            gridTemplateColumns: 'repeat(2, 1fr)',
-            gap: '6px',
-          }}
-        >
+      <div>
+        <div>Hat</div>
+        <div className="hud-wrap">
           {hats.map((hatId) => {
             const isSelected = currentHat === hatId;
             return (
               <button
                 key={hatId}
                 type="button"
+                className="hud-btn"
                 onClick={() => handleSelectHat(hatId)}
+                aria-pressed={isSelected}
+                style={{ textTransform: 'capitalize' }}
                 aria-label={`Hat: ${hatId}`}
-                style={{
-                  padding: '6px 8px',
-                  backgroundColor: isSelected ? '#4a7c59' : '#342311',
-                  border: isSelected ? '1px solid #7bc662' : '1px solid #745125',
-                  color: '#fffaeb',
-                  fontFamily: 'monospace',
-                  fontSize: '11px',
-                  borderRadius: '3px',
-                  cursor: 'pointer',
-                  textTransform: 'capitalize',
-                }}
               >
                 {hatId}
               </button>

@@ -43,70 +43,31 @@ export const RosterPanel: React.FC<RosterPanelProps> = ({
 
   return (
     <div
-      className="hud-roster-panel"
+      className="hud-roster-panel hud-column"
       role="region"
       aria-label="Player Roster"
-      style={{
-        marginTop: '10px',
-        backgroundColor: 'rgba(20, 25, 20, 0.85)',
-        border: '1px solid #334433',
-        borderRadius: '4px',
-        padding: '8px',
-        maxWidth: '180px',
-        fontFamily: 'monospace',
-        fontSize: '12px',
-        color: '#e0eee0',
-      }}
     >
-      <div style={{ fontWeight: 'bold', marginBottom: '6px', fontSize: '12px' }}>
+      <div>
         Players ({playerList.length})
       </div>
       {playerList.length === 0 ? (
-        <div style={{ color: '#888888', fontSize: '11px' }}>No players nearby</div>
+        <div className="hud-muted">No players nearby</div>
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+        <div>
           {playerList.map((p) => (
             <button
               key={p.id}
               type="button"
-              className="roster-entry hud-roster-btn"
+              className="hud-btn roster-entry hud-roster-btn"
               onClick={() => handlePlayerClick(p)}
               aria-label={`Teleport to ${p.name}`}
-              style={{
-                display: 'flex',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                padding: '4px 6px',
-                backgroundColor: '#2b3f2f',
-                color: '#fffaeb',
-                border: '1px solid #4a7c59',
-                borderRadius: '3px',
-                cursor: 'pointer',
-                fontFamily: 'monospace',
-                fontSize: '11px',
-                textAlign: 'left',
-              }}
             >
               <span
-                style={{
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
               >
                 {p.name}
               </span>
               {p.pomo && p.pomo !== 'none' && (
-                <span
-                  style={{
-                    marginLeft: '4px',
-                    fontSize: '9px',
-                    padding: '1px 3px',
-                    borderRadius: '2px',
-                    backgroundColor: p.pomo === 'focus' ? '#3b82f6' : '#10b981',
-                    color: '#ffffff',
-                  }}
-                >
+                <span className="hud-badge">
                   {p.pomo}
                 </span>
               )}

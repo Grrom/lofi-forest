@@ -29,31 +29,10 @@ type ToastQueueItem =
   | { kind: 'biome'; id: string; data: BiomeDiscoveryToastData }
   | { kind: 'achievement'; id: string; achievement: AchievementDef };
 
-const TOAST_CONTAINER_STYLE: React.CSSProperties = {
-  position: 'fixed',
-  top: '16px',
-  right: '16px',
-  maxWidth: '280px',
-  backgroundColor: '#1b2a1e',
-  color: '#fffaeb',
-  border: '1px solid #4a7c59',
-  borderRadius: '6px',
-  padding: '10px 14px',
-  fontFamily: 'monospace',
-  fontSize: '12px',
-  boxShadow: '0 4px 12px rgba(0, 0, 0, 0.5)',
-  zIndex: 9998,
-  pointerEvents: 'none',
-  userSelect: 'none',
-};
+// Looks come from hud.css; the toast must never block a click on the world
+const TOAST_CONTAINER_STYLE: React.CSSProperties = { pointerEvents: 'none' };
 
-const TOAST_EYEBROW_STYLE: React.CSSProperties = {
-  fontSize: '10px',
-  color: '#9ae6b4',
-  textTransform: 'uppercase',
-  letterSpacing: '0.5px',
-  marginBottom: '2px',
-};
+const TOAST_EYEBROW_STYLE: React.CSSProperties = { fontSize: 12, color: 'var(--hud-accent)' };
 
 function MaterialIcon({ item }: { item: UnlockedMaterialItem }) {
   const [hasError, setHasError] = useState(false);
@@ -230,7 +209,7 @@ export const BiomeDiscoveryToast: React.FC<BiomeDiscoveryToastProps> = ({
           className="achievement-toast-description"
           style={{
             fontSize: '11px',
-            color: '#c6e6c6',
+            color: 'var(--hud-muted)',
           }}
         >
           {achievement.description}
@@ -267,11 +246,11 @@ export const BiomeDiscoveryToast: React.FC<BiomeDiscoveryToastProps> = ({
             display: 'flex',
             flexDirection: 'column',
             gap: '4px',
-            borderTop: '1px solid #2d4a35',
+            borderTop: '2px solid var(--hud-outline)',
             paddingTop: '6px',
           }}
         >
-          <div style={{ fontSize: '10px', color: '#c6e6c6' }}>
+          <div style={{ fontSize: '10px', color: 'var(--hud-muted)' }}>
             Unlocked Materials
           </div>
           <ul

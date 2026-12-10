@@ -35,6 +35,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@fontsource/jersey-10':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@lofi/shared':
         specifier: workspace:*
         version: link:../../packages/shared
@@ -501,6 +504,9 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
+
+  '@fontsource/jersey-10@5.3.1':
+    resolution: {integrity: sha512-tJhUYIMt3QXXpifrnu30Vd3INe4Pp6ReY8oNITJeNDXlyyN+BXGclkRDnvBHpfaMonF1LDol3uWXaNuYxii2Uw==}
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
@@ -1602,6 +1608,8 @@ snapshots:
 
   '@esbuild/win32-x64@0.28.2':
     optional: true
+
+  '@fontsource/jersey-10@5.3.1': {}
 
   '@jridgewell/gen-mapping@0.3.13':
     dependencies:

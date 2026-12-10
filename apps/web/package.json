@@ -14,6 +14,7 @@
     "art:preview": "tsx scripts/art-preview.ts"
   },
   "dependencies": {
+    "@fontsource/jersey-10": "^5.3.1",
     "@lofi/shared": "workspace:*",
     "pixi.js": "^8.6.6",
     "react": "^18.3.1",

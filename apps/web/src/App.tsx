@@ -6,14 +6,20 @@ import {
   StorageManager,
   type ZoomSetting,
 } from './systems/StorageManager';
+import { applyHudTheme } from './ui/hud/theme';
+import './ui/hud/hud.css';
+import { PixelIcon, type IconName } from './ui/hud/PixelIcon';
+import { SettingsPanel } from './ui/hud/SettingsPanel';
+import { useFocusFade } from './ui/hud/useFocusFade';
+import { pomodoroController } from './systems/PomodoroController';
 import {
   defaultFastTravelSystem,
   DEFAULT_LANDMARKS,
   type Landmark,
 } from './systems/FastTravelSystem';
 import { gameEngine } from './engine/game';
-import { evaluateDayNight, nextTimeOfDaySetting, TIME_OF_DAY_LABELS, type TimeOfDayPhase } from './engine/dayNight';
-import { evaluateWeather, nextWeatherSetting, WEATHER_LABELS, type WeatherPhase } from './engine/weather';
+import { evaluateDayNight, type TimeOfDayPhase, type TimeOfDaySetting } from './engine/dayNight';
+import { evaluateWeather, type WeatherPhase, type WeatherSetting } from './engine/weather';
 import { AudioUnlockPill } from './components/AudioUnlockPill';
 import { StatusPill } from './components/StatusPill';
 import { MixerPanel } from './components/MixerPanel';
@@ -29,6 +35,35 @@ import { createTransport, parseRoomParam } from './net/createTransport';
 import type { TransportStatus } from './net/TransportAdapter';
 import { PUBLIC_ROOM_CODE, type BiomeId, type CabinPermissionMode } from '@lofi/shared';
 import type { CabinRole } from './systems/cabinVisit';
+
+type Panel = 'sound' | 'settings' | 'wardrobe' | 'map' | 'friends';
+
+applyHudTheme();
+
+/** A HUD button that gives focus back to the world after a mouse click, so Space still jumps. */
+function HudButton({
+  icon,
+  text,
+  onClick,
+  children,
+  ...rest
+}: React.ButtonHTMLAttributes<HTMLButtonElement> & { icon: IconName; text?: string }) {
+  return (
+    <button
+      type="button"
+      {...rest}
+      className={`hud-btn hud-column ${rest.className ?? ''}`}
+      onClick={(e) => {
+        if (e.detail > 0) e.currentTarget.blur();
+        onClick?.(e);
+      }}
+    >
+      <PixelIcon name={icon} />
+      {text && <span aria-hidden="true">{text}</span>}
+      {children}
+    </button>
+  );
+}
 
 export default function App({ search }: { search?: string } = {}) {
   const spectatorParams = useMemo(() => {
@@ -50,7 +85,11 @@ export default function App({ search }: { search?: string } = {}) {
     defaultFastTravelSystem.getActiveToast()
   );
   const [isVibing, setIsVibing] = useState(false);
-  const [isWardrobeOpen, setIsWardrobeOpen] = useState(false);
+  const [openPanel, setOpenPanel] = useState<Panel | null>(null);
+  const togglePanel = (panel: Panel) => setOpenPanel((open) => (open === panel ? null : panel));
+  const [playerCount, setPlayerCount] = useState(0);
+  const [isFocusing, setIsFocusing] = useState(false);
+  const isFaded = useFocusFade(isFocusing && openPanel === null);
   const [autoPhase, setAutoPhase] = useState<TimeOfDayPhase>(() => evaluateDayNight('auto').phase);
   const [currentBiome, setCurrentBiome] = useState<BiomeId>(
     () => gameEngine?.atmosphere?.currentBiome ?? 'forest'
@@ -186,6 +225,32 @@ export default function App({ search }: { search?: string } = {}) {
     };
   }, []);
 
+  useEffect(() => {
+    const syncFocus = () => {
+      const state = pomodoroController.getState();
+      setIsFocusing(state.phase === 'focus' && state.pausedRemainingMs === null);
+    };
+    syncFocus();
+    const unsubPomo = pomodoroController.subscribe(syncFocus);
+    const unsubPlayers = gameEvents.on('playersChanged', ({ players }) => setPlayerCount(players.size));
+
+    // Esc, or a click on the world, puts the open panel away
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenPanel(null);
+    };
+    const onPointerDown = (e: Event) => {
+      if (e.target instanceof HTMLCanvasElement) setOpenPanel(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => {
+      unsubPomo();
+      unsubPlayers();
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('pointerdown', onPointerDown);
+    };
+  }, []);
+
   const handleJoinPublicLobby = async () => {
     if (typeof window !== 'undefined' && window.location) {
       const url = new URL(window.location.href);
@@ -225,8 +290,7 @@ export default function App({ search }: { search?: string } = {}) {
     return () => clearInterval(id);
   }, [prefs.weather, currentBiome]);
 
-  const handleCycleTimeOfDay = () => {
-    const next = nextTimeOfDaySetting(prefs.timeOfDay);
+  const handleTimeOfDay = (next: TimeOfDaySetting) => {
     if (gameEngine?.setTimeOfDay) {
       gameEngine.setTimeOfDay(next);
     } else {
@@ -234,8 +298,7 @@ export default function App({ search }: { search?: string } = {}) {
     }
   };
 
-  const handleCycleWeather = () => {
-    const next = nextWeatherSetting(prefs.weather);
+  const handleWeather = (next: WeatherSetting) => {
     if (gameEngine?.setWeather) {
       gameEngine.setWeather(next);
     } else {
@@ -243,13 +306,10 @@ export default function App({ search }: { search?: string } = {}) {
     }
   };
 
-  const handleCycleZoom = () => {
+  const handleZoom = (next: ZoomSetting) => {
     if (gameEngine?.camera) {
-      gameEngine.camera.cycleZoom();
+      gameEngine.camera.setZoomSetting(next);
     } else {
-      const order: ZoomSetting[] = ['auto', 2, 3, 4];
-      const idx = order.indexOf(prefs.zoom);
-      const next = order[(idx + 1) % order.length];
       StorageManager.update({ zoom: next });
     }
   };
@@ -299,318 +359,200 @@ export default function App({ search }: { search?: string } = {}) {
   }
 
   return (
-    <>
-    <div
-      className="hud"
-      style={{
-        position: 'absolute',
-        top: '12px',
-        left: '12px',
-        zIndex: 100,
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '10px',
-      }}
-    >
+    <div className={`hud${isFaded ? ' hud-faded' : ''}`}>
       {toast && (
-        <div
-          className="hud-toast"
-          role="status"
-          style={{
-            position: 'fixed',
-            top: '16px',
-            left: '50%',
-            transform: 'translateX(-50%)',
-            backgroundColor: '#1b2a1e',
-            color: '#fffaeb',
-            border: '1px solid #4a7c59',
-            borderRadius: '4px',
-            padding: '8px 16px',
-            fontFamily: 'monospace',
-            fontSize: '13px',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.5)',
-            zIndex: 9999,
-            pointerEvents: 'none',
-          }}
-        >
+        <div className="hud-toast" role="status">
           {toast}
         </div>
       )}
 
-      <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-        <h1 style={{ margin: 0, fontSize: '18px', color: '#e0eee0', fontFamily: 'monospace' }}>
-          lofi-forest
-        </h1>
-        <StatusPill />
-        {isPublic && assignedName && (
-          <div
-            className="hud-player-name"
-            aria-label={`Player Name: ${assignedName}`}
-            style={{
-              padding: '3px 8px',
-              backgroundColor: '#1b2a1e',
-              border: '1px solid #4a7c59',
-              borderRadius: '12px',
-              fontFamily: 'monospace',
-              fontSize: '11px',
-              color: '#fffaeb',
-              fontWeight: 'bold',
-            }}
+      <div className="hud-corner hud-top-left hud-fade">
+        <h1 className="sr-only">lofi-forest</h1>
+        <div className="hud-row hud-menu">
+          <HudButton
+            icon="wardrobe"
+            text="Wardrobe"
+            className="hud-wardrobe-btn"
+            aria-label="Toggle Wardrobe"
+            aria-expanded={openPanel === 'wardrobe'}
+            onClick={() => togglePanel('wardrobe')}
+          />
+          <HudButton
+            icon="map"
+            text="Map"
+            aria-label="Map"
+            aria-expanded={openPanel === 'map'}
+            onClick={() => togglePanel('map')}
+          />
+          <HudButton
+            icon="friends"
+            text="Friends"
+            aria-label="Friends"
+            aria-expanded={openPanel === 'friends'}
+            onClick={() => togglePanel('friends')}
           >
-            {assignedName}
-          </div>
-        )}
-        {connectionStatus === 'room_full' && (
-          <button
-            type="button"
-            className="hud-try-again-btn"
-            onClick={handleTryAgain}
-            aria-label="Try again"
-            style={{
-              padding: '3px 8px',
-              fontFamily: 'monospace',
-              fontSize: '11px',
-              cursor: 'pointer',
-              backgroundColor: '#782d2d',
-              color: '#ffffff',
-              border: '1px solid #ef4444',
-              borderRadius: '4px',
-              fontWeight: 'bold',
+            {playerCount > 0 && <span className="hud-badge">{playerCount}</span>}
+          </HudButton>
+          <StatusPill />
+          {isPublic && assignedName && (
+            <div className="hud-panel hud-player-name" aria-label={`Player Name: ${assignedName}`}>
+              {assignedName}
+            </div>
+          )}
+          {connectionStatus === 'room_full' && (
+            <button
+              type="button"
+              className="hud-btn danger hud-try-again-btn"
+              onClick={handleTryAgain}
+              aria-label="Try again"
+            >
+              Try again
+            </button>
+          )}
+        </div>
+        {currentMapId === 'cabin' && (
+          <CabinDecorPanel
+            isDecorating={isDecorating}
+            selectedAssetId={selectedDecorAssetId}
+            itemCount={cabinItemCount}
+            role={cabinRole}
+            permissionMode={cabinPermissionMode}
+            hostUnlockedIds={cabinHostUnlockedIds}
+            hostName={cabinHostName}
+            onToggleDecorating={() => {
+              gameEngine?.setDecoratingMode?.(!isDecorating);
             }}
-          >
-            Try again
-          </button>
+            onSelectAsset={(assetId) => {
+              gameEngine?.setSelectedDecorAssetId?.(assetId);
+            }}
+            onChangePermissionMode={(mode) => {
+              gameEngine?.setCabinPermissionMode?.(mode);
+            }}
+          />
         )}
+      </div>
+
+      <div className="hud-corner hud-top-right hud-fade">
         <AudioUnlockPill />
+        <HudButton
+          icon="sound"
+          aria-label="Sound"
+          title="Sound"
+          aria-expanded={openPanel === 'sound'}
+          onClick={() => togglePanel('sound')}
+        />
+        <HudButton
+          icon="settings"
+          aria-label="Settings"
+          title="Settings"
+          aria-expanded={openPanel === 'settings'}
+          onClick={() => togglePanel('settings')}
+        />
       </div>
 
-      <div className="hud-controls" style={{ display: 'flex', gap: '8px' }}>
-        <button
-          type="button"
-          className="hud-zoom-btn"
-          onClick={handleCycleZoom}
-          aria-label="Toggle Camera Zoom"
-          style={{
-            padding: '4px 8px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            cursor: 'pointer',
-            backgroundColor: 'rgba(20, 25, 20, 0.85)',
-            color: '#e0eee0',
-            border: '1px solid #334433',
-            borderRadius: '4px',
-          }}
-        >
-          Zoom: {prefs.zoom}
-        </button>
-        <button
-          type="button"
-          className="hud-time-btn"
-          onClick={handleCycleTimeOfDay}
-          aria-label="Cycle Time of Day"
-          style={{
-            padding: '4px 8px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            cursor: 'pointer',
-            backgroundColor: 'rgba(20, 25, 20, 0.85)',
-            color: '#e0eee0',
-            border: '1px solid #334433',
-            borderRadius: '4px',
-          }}
-        >
-          Time: {prefs.timeOfDay === 'auto' ? `Auto (${TIME_OF_DAY_LABELS[autoPhase]})` : TIME_OF_DAY_LABELS[prefs.timeOfDay]}
-        </button>
-        <button
-          type="button"
-          className="hud-weather-btn"
-          onClick={handleCycleWeather}
-          aria-label="Cycle Weather"
-          style={{
-            padding: '4px 8px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            cursor: 'pointer',
-            backgroundColor: 'rgba(20, 25, 20, 0.85)',
-            color: '#e0eee0',
-            border: '1px solid #334433',
-            borderRadius: '4px',
-          }}
-        >
-          Weather: {prefs.weather === 'auto' ? `Auto (${WEATHER_LABELS[autoWeatherPhase]})` : WEATHER_LABELS[prefs.weather]}
-        </button>
-        <button
-          type="button"
-          className="hud-public-btn"
-          onClick={handleJoinPublicLobby}
-          aria-label="Join Public Lobby"
-          style={{
-            marginLeft: '8px',
-            padding: '4px 8px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            cursor: 'pointer',
-            backgroundColor: '#2b3f2f',
-            color: '#fffaeb',
-            border: '1px solid #4a7c59',
-            borderRadius: '4px',
-          }}
-        >
-          Join Public Lobby
-        </button>
-        <button
-          type="button"
+      <div className="hud-corner hud-bottom-left">
+        <PomoCard />
+      </div>
+
+      <div className="hud-panel hud-dock hud-fade">
+        <EmoteBar />
+      </div>
+
+      <div className="hud-corner hud-bottom-right hud-fade">
+        <HudButton
+          icon="stroll"
+          text="Stroll"
           className="hud-stroll-btn"
-          onClick={handleToggleAutoStroll}
           aria-label="Toggle Auto-Stroll"
-          style={{
-            marginLeft: '8px',
-            padding: '4px 8px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            cursor: 'pointer',
-            backgroundColor: isAutoStroll ? '#4a7c59' : undefined,
-            color: isAutoStroll ? '#ffffff' : undefined,
-          }}
+          aria-pressed={isAutoStroll}
+          title="Walk around on your own"
+          onClick={handleToggleAutoStroll}
         >
-          Auto-Stroll: {isAutoStroll ? 'ON' : 'OFF'}
-        </button>
-        <button
-          type="button"
+          <span className="sr-only">Auto-Stroll: {isAutoStroll ? 'ON' : 'OFF'}</span>
+        </HudButton>
+        <HudButton
+          icon="vibe"
+          text="Vibe"
           className="hud-vibe-btn"
-          onClick={handleToggleVibe}
           aria-label="Toggle Vibe"
-          style={{
-            marginLeft: '8px',
-            padding: '4px 8px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            cursor: 'pointer',
-            backgroundColor: isVibing ? '#8b5cf6' : undefined,
-            color: isVibing ? '#ffffff' : undefined,
-          }}
+          aria-pressed={isVibing}
+          title="Sway to the music (V)"
+          onClick={handleToggleVibe}
         >
-          Vibe: {isVibing ? 'ON' : 'OFF'}
-        </button>
-        <button
-          type="button"
-          className="hud-wardrobe-btn"
-          onClick={() => setIsWardrobeOpen((prev) => !prev)}
-          aria-label="Toggle Wardrobe"
-          style={{
-            marginLeft: '8px',
-            padding: '4px 8px',
-            fontFamily: 'monospace',
-            fontSize: '12px',
-            cursor: 'pointer',
-            backgroundColor: isWardrobeOpen ? '#b58351' : undefined,
-            color: isWardrobeOpen ? '#ffffff' : undefined,
-          }}
-        >
-          Wardrobe
-        </button>
-        <RoomControls />
+          <span className="sr-only">Vibe: {isVibing ? 'ON' : 'OFF'}</span>
+        </HudButton>
       </div>
 
-      <MixerPanel />
-      <PomoCard />
-      <RosterPanel />
-      {currentMapId === 'cabin' && (
-        <CabinDecorPanel
-          isDecorating={isDecorating}
-          selectedAssetId={selectedDecorAssetId}
-          itemCount={cabinItemCount}
-          role={cabinRole}
-          permissionMode={cabinPermissionMode}
-          hostUnlockedIds={cabinHostUnlockedIds}
-          hostName={cabinHostName}
-          onToggleDecorating={() => {
-            gameEngine?.setDecoratingMode?.(!isDecorating);
-          }}
-          onSelectAsset={(assetId) => {
-            gameEngine?.setSelectedDecorAssetId?.(assetId);
-          }}
-          onChangePermissionMode={(mode) => {
-            gameEngine?.setCabinPermissionMode?.(mode);
-          }}
-        />
-      )}
-      <div className="hud-fast-travel" style={{ marginTop: '12px' }}>
-        <div
-          style={{
-            fontSize: '12px',
-            fontWeight: 'bold',
-            fontFamily: 'monospace',
-            marginBottom: '6px',
-            color: '#fffaeb',
-          }}
-        >
-          Fast Travel
+      {openPanel === 'sound' && (
+        <div className="hud-popover top">
+          <MixerPanel />
         </div>
-        <div
-          className="fast-travel-list"
-          style={{
-            display: 'flex',
-            flexDirection: 'column',
-            gap: '4px',
-            maxWidth: '160px',
-          }}
-        >
-          {landmarks.map((lm) => {
-            const isUnlocked = prefs.unlockedLandmarks.includes(lm.id);
-            return isUnlocked ? (
-              <button
-                key={lm.id}
-                type="button"
-                className="hud-landmark-btn unlocked"
-                onClick={() => handleFastTravel(lm.id)}
-                aria-label={lm.label}
-                style={{
-                  padding: '4px 8px',
-                  fontFamily: 'monospace',
-                  fontSize: '11px',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                  backgroundColor: '#2b3f2f',
-                  color: '#fffaeb',
-                  border: '1px solid #4a7c59',
-                  borderRadius: '3px',
-                }}
-              >
-                {lm.label}
-              </button>
-            ) : (
-              <div
-                key={lm.id}
-                className="hud-landmark-btn locked"
-                aria-label="Locked landmark"
-                style={{
-                  padding: '4px 8px',
-                  fontFamily: 'monospace',
-                  fontSize: '11px',
-                  color: '#888888',
-                  backgroundColor: 'rgba(20, 20, 20, 0.4)',
-                  border: '1px dashed #555555',
-                  borderRadius: '3px',
-                  userSelect: 'none',
-                }}
-              >
-                ???
-              </div>
-            );
-          })}
+      )}
+      {openPanel === 'settings' && (
+        <div className="hud-popover top">
+          <SettingsPanel
+            zoom={prefs.zoom}
+            timeOfDay={prefs.timeOfDay}
+            weather={prefs.weather}
+            autoPhase={autoPhase}
+            autoWeather={autoWeatherPhase}
+            onZoom={handleZoom}
+            onTimeOfDay={handleTimeOfDay}
+            onWeather={handleWeather}
+          />
+        </div>
+      )}
+      {openPanel === 'map' && (
+        <div className="hud-popover top-left">
+          <div className="hud-panel hud-column hud-fast-travel">
+            <h2 className="hud-title">Fast Travel</h2>
+            <div className="fast-travel-list hud-column">
+              {landmarks.map((lm) =>
+                prefs.unlockedLandmarks.includes(lm.id) ? (
+                  <button
+                    key={lm.id}
+                    type="button"
+                    className="hud-btn hud-landmark-btn unlocked"
+                    onClick={() => handleFastTravel(lm.id)}
+                    aria-label={lm.label}
+                  >
+                    {lm.label}
+                  </button>
+                ) : (
+                  <div key={lm.id} className="hud-muted hud-landmark-btn locked" aria-label="Locked landmark">
+                    ???
+                  </div>
+                )
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Stays mounted while closed: it keeps track of the room and the players */}
+      <div className="hud-popover top-left" hidden={openPanel !== 'friends'}>
+        <div className="hud-panel hud-column">
+          <h2 className="hud-title">Friends</h2>
+          {isPublic ? (
+            <div className="hud-muted">You are in the public lobby</div>
+          ) : (
+            <button
+              type="button"
+              className="hud-btn hud-public-btn"
+              onClick={handleJoinPublicLobby}
+              aria-label="Join Public Lobby"
+            >
+              Join Public Lobby
+            </button>
+          )}
+          <RoomControls />
+          <RosterPanel />
         </div>
       </div>
-      {isWardrobeOpen && (
-        <WardrobePanel
-          isLobby={isPublic}
-          serverName={assignedName}
-          onClose={() => setIsWardrobeOpen(false)}
-        />
+
+      {openPanel === 'wardrobe' && (
+        <WardrobePanel isLobby={isPublic} serverName={assignedName} onClose={() => setOpenPanel(null)} />
       )}
+      <BiomeDiscoveryToast />
     </div>
-    <BiomeDiscoveryToast />
-    <EmoteBar />
-    </>
   );
 }

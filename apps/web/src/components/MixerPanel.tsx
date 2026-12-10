@@ -16,7 +16,8 @@ const CHANNEL_LABELS: Record<MixerChannel, string> = {
   chatter: 'Chatter / Crowd',
 };
 
-const CHANNELS: MixerChannel[] = ['master', 'music', 'rain', 'wind', 'campfire', 'ambience', 'chatter'];
+const MAIN_CHANNELS: MixerChannel[] = ['master', 'music'];
+const MORE_CHANNELS: MixerChannel[] = ['rain', 'wind', 'campfire', 'ambience', 'chatter'];
 
 export const MixerPanel: React.FC<MixerPanelProps> = ({ engine = audioEngine }) => {
   const prefs = usePrefs();
@@ -44,57 +45,47 @@ export const MixerPanel: React.FC<MixerPanelProps> = ({ engine = audioEngine }) 
     }));
   };
 
-  return (
-    <div
-      className="hud-mixer-panel"
-      style={{
-        backgroundColor: 'rgba(20, 25, 20, 0.85)',
-        border: '1px solid #334433',
-        borderRadius: '8px',
-        padding: '10px 14px',
-        color: '#e0eee0',
-        fontFamily: 'monospace',
-        fontSize: '12px',
-        maxWidth: '280px',
-      }}
-    >
-      <div style={{ fontWeight: 'bold', marginBottom: '8px', borderBottom: '1px solid #334433', paddingBottom: '4px' }}>
-        Audio Mixer
+  const slider = (ch: MixerChannel) => {
+    const val = volumes[ch] ?? 0.5;
+    const label = CHANNEL_LABELS[ch];
+    return (
+      <div key={ch} className="hud-row" style={{ justifyContent: 'space-between' }}>
+        <label htmlFor={`slider-${ch}`} style={{ width: 100 }}>
+          {label}
+        </label>
+        <input
+          id={`slider-${ch}`}
+          className="hud-range"
+          type="range"
+          aria-label={`${label} Volume`}
+          min="0"
+          max="1"
+          step="0.01"
+          value={val}
+          onChange={(e) => handleSliderChange(ch, parseFloat(e.target.value))}
+        />
+        <span className="hud-muted" style={{ width: 36, textAlign: 'right' }}>
+          {Math.round(val * 100)}%
+        </span>
       </div>
+    );
+  };
 
+  return (
+    <div className="hud-panel hud-column hud-mixer-panel">
+      <h2 className="hud-title">Audio Mixer</h2>
       {currentTrack && (
-        <div style={{ fontSize: '11px', color: '#90c090', marginBottom: '8px' }}>
+        <div className="hud-muted">
           ♫ {currentTrack.title} - {currentTrack.artist}
         </div>
       )}
-
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-        {CHANNELS.map((ch) => {
-          const val = volumes[ch] ?? 0.5;
-          const label = CHANNEL_LABELS[ch];
-          return (
-            <div key={ch} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px' }}>
-              <label htmlFor={`slider-${ch}`} style={{ width: '100px', fontSize: '11px' }}>
-                {label}
-              </label>
-              <input
-                id={`slider-${ch}`}
-                type="range"
-                aria-label={`${label} Volume`}
-                min="0"
-                max="1"
-                step="0.01"
-                value={val}
-                onChange={(e) => handleSliderChange(ch, parseFloat(e.target.value))}
-                style={{ width: '110px', cursor: 'pointer' }}
-              />
-              <span style={{ width: '32px', textAlign: 'right', fontSize: '10px' }}>
-                {Math.round(val * 100)}%
-              </span>
-            </div>
-          );
-        })}
-      </div>
+      {MAIN_CHANNELS.map(slider)}
+      <details>
+        <summary style={{ cursor: 'pointer' }}>More sounds</summary>
+        <div className="hud-column" style={{ marginTop: 6 }}>
+          {MORE_CHANNELS.map(slider)}
+        </div>
+      </details>
     </div>
   );
 };

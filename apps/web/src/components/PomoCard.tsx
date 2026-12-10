@@ -3,35 +3,21 @@ import {
   pomodoroController,
   PomodoroController,
   formatTimerMs,
+  type PomodoroState,
 } from '../systems/PomodoroController';
+import { PixelIcon } from '../ui/hud/PixelIcon';
 import { usePrefs, type PomoPreset } from '../systems/StorageManager';
 
 interface PomoCardProps {
   controller?: PomodoroController;
 }
 
-const btnStyle: React.CSSProperties = {
-  padding: '4px 8px',
-  fontFamily: 'monospace',
-  fontSize: '11px',
-  cursor: 'pointer',
-  backgroundColor: 'rgba(30, 40, 30, 0.9)',
-  color: '#e0eee0',
-  border: '1px solid #334433',
-  borderRadius: '4px',
-};
-
-const inputStyle: React.CSSProperties = {
-  backgroundColor: '#141914',
-  color: '#e0eee0',
-  border: '1px solid #334433',
-  borderRadius: '4px',
-  padding: '2px 4px',
-  fontFamily: 'monospace',
-  fontSize: '11px',
-  width: '100%',
-  boxSizing: 'border-box',
-};
+/** How much of the current focus or break has passed, 0..1. */
+export function timerProgress(state: PomodoroState, remainingMs: number): number {
+  if (state.phase === 'idle') return 0;
+  const totalMs = (state.phase === 'break' ? state.breakMin : state.focusMin) * 60_000;
+  return Math.min(1, Math.max(0, 1 - remainingMs / totalMs));
+}
 
 export const PomoCard: React.FC<PomoCardProps> = ({
   controller = pomodoroController,
@@ -41,6 +27,8 @@ export const PomoCard: React.FC<PomoCardProps> = ({
   const [remainingMs, setRemainingMs] = useState(() => controller.remainingMs());
   const [customFocus, setCustomFocus] = useState(prefs.pomo.focusMin);
   const [customBreak, setCustomBreak] = useState(prefs.pomo.breakMin);
+
+  const [isPickerOpen, setIsPickerOpen] = useState(false);
 
   useEffect(() => {
     const unsub = controller.subscribe((newState) => {
@@ -119,208 +107,112 @@ export const PomoCard: React.FC<PomoCardProps> = ({
         ? 'Break'
         : 'Idle';
 
+  const progress = timerProgress(state, remainingMs);
+  const primary =
+    state.phase === 'idle'
+      ? { className: 'pomo-start-btn', onClick: handleStart, label: 'Start Pomodoro', icon: 'play' as const, text: 'Start' }
+      : isPaused
+        ? { className: 'pomo-resume-btn', onClick: handleResume, label: 'Resume Pomodoro', icon: 'play' as const, text: 'Resume' }
+        : { className: 'pomo-pause-btn', onClick: handlePause, label: 'Pause Pomodoro', icon: 'pause' as const, text: 'Pause' };
+
   return (
-    <div
-      className="hud-pomo-card"
-      style={{
-        backgroundColor: 'rgba(20, 25, 20, 0.85)',
-        border: '1px solid #334433',
-        borderRadius: '8px',
-        padding: '10px 14px',
-        color: '#e0eee0',
-        fontFamily: 'monospace',
-        fontSize: '12px',
-        maxWidth: '240px',
-      }}
-    >
-      <div
-        style={{
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          fontWeight: 'bold',
-          marginBottom: '8px',
-          borderBottom: '1px solid #334433',
-          paddingBottom: '4px',
-        }}
-      >
+    <div className="hud-panel hud-pomo-card">
+      <div className="hud-title">
         <span>Pomodoro</span>
-        <span
-          className="pomo-phase-label"
-          style={{
-            fontSize: '11px',
-            color:
-              state.phase === 'focus'
-                ? '#4ade80'
-                : state.phase === 'break'
-                  ? '#f59e0b'
-                  : '#9ca3af',
-          }}
-        >
-          {phaseLabel}
-        </span>
+        <span className="pomo-phase-label hud-muted">{phaseLabel}</span>
       </div>
 
-      <div
-        className="pomo-countdown"
-        style={{
-          fontSize: '28px',
-          fontWeight: 'bold',
-          textAlign: 'center',
-          letterSpacing: '2px',
-          margin: '8px 0',
-          color:
-            state.phase === 'focus'
-              ? '#4ade80'
-              : state.phase === 'break'
-                ? '#f59e0b'
-                : '#e0eee0',
-        }}
+      <button
+        type="button"
+        className="hud-btn pomo-time-btn"
+        onClick={() => setIsPickerOpen((open) => !open)}
+        aria-label="Change timer length"
+        aria-expanded={isPickerOpen}
+        title="Change timer length"
       >
-        {formatTimerMs(remainingMs)}
+        <span className={`pomo-countdown ${state.phase}`}>{formatTimerMs(remainingMs)}</span>
+      </button>
+
+      <div
+        className={`pomo-progress ${state.phase}`}
+        role="progressbar"
+        aria-label="Timer progress"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(progress * 100)}
+      >
+        <div style={{ width: `${progress * 100}%` }} />
       </div>
 
-      {/* Action buttons: Start, Pause, Resume, Reset, Skip */}
-      <div
-        style={{
-          display: 'flex',
-          gap: '6px',
-          justifyContent: 'center',
-          marginBottom: '10px',
-        }}
-      >
-        {state.phase === 'idle' ? (
-          <button
-            type="button"
-            className="pomo-start-btn"
-            onClick={handleStart}
-            aria-label="Start Pomodoro"
-            style={btnStyle}
-          >
-            Start
-          </button>
-        ) : isPaused ? (
-          <button
-            type="button"
-            className="pomo-resume-btn"
-            onClick={handleResume}
-            aria-label="Resume Pomodoro"
-            style={btnStyle}
-          >
-            Resume
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="pomo-pause-btn"
-            onClick={handlePause}
-            aria-label="Pause Pomodoro"
-            style={btnStyle}
-          >
-            Pause
-          </button>
-        )}
-
+      <div className="hud-row">
         <button
           type="button"
-          className="pomo-reset-btn"
-          onClick={handleReset}
-          aria-label="Reset Pomodoro"
-          style={btnStyle}
+          className={`hud-btn ${primary.className}`}
+          style={{ flex: 1 }}
+          onClick={primary.onClick}
+          aria-label={primary.label}
         >
-          Reset
+          <PixelIcon name={primary.icon} />
+          {primary.text}
         </button>
-
-        <button
-          type="button"
-          className="pomo-skip-btn"
-          onClick={handleSkip}
-          aria-label="Skip Pomodoro"
-          style={btnStyle}
-        >
-          Skip
+        <button type="button" className="hud-btn pomo-reset-btn" onClick={handleReset} aria-label="Reset Pomodoro" title="Reset">
+          <PixelIcon name="reset" />
+        </button>
+        <button type="button" className="hud-btn pomo-skip-btn" onClick={handleSkip} aria-label="Skip Pomodoro" title="Skip">
+          <PixelIcon name="skip" />
         </button>
       </div>
 
-      {/* Preset Picker */}
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: '8px',
-          }}
-        >
-          <label htmlFor="pomo-preset-select" style={{ fontSize: '11px' }}>
-            Preset:
-          </label>
-          <select
-            id="pomo-preset-select"
-            aria-label="Pomodoro Preset"
-            value={prefs.pomo.preset}
-            onChange={(e) => handlePresetChange(e.target.value as PomoPreset)}
-            style={{
-              backgroundColor: '#141914',
-              color: '#e0eee0',
-              border: '1px solid #334433',
-              borderRadius: '4px',
-              padding: '2px 6px',
-              fontFamily: 'monospace',
-              fontSize: '11px',
-            }}
-          >
-            <option value="25/5">25/5</option>
-            <option value="50/10">50/10</option>
-            <option value="custom">Custom</option>
-          </select>
-        </div>
-
-        {prefs.pomo.preset === 'custom' && (
-          <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-            <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-              <label
-                htmlFor="custom-focus-min"
-                style={{ fontSize: '10px', color: '#9ca3af' }}
-              >
-                Focus (m)
-              </label>
-              <input
-                id="custom-focus-min"
-                type="number"
-                min="1"
-                max="180"
-                aria-label="Custom Focus Minutes"
-                value={customFocus}
-                onChange={(e) =>
-                  handleCustomFocusChange(Number(e.target.value))
-                }
-                style={inputStyle}
-              />
-            </div>
-            <div style={{ display: 'flex', flexDirection: 'column', flex: 1 }}>
-              <label
-                htmlFor="custom-break-min"
-                style={{ fontSize: '10px', color: '#9ca3af' }}
-              >
-                Break (m)
-              </label>
-              <input
-                id="custom-break-min"
-                type="number"
-                min="1"
-                max="60"
-                aria-label="Custom Break Minutes"
-                value={customBreak}
-                onChange={(e) =>
-                  handleCustomBreakChange(Number(e.target.value))
-                }
-                style={inputStyle}
-              />
-            </div>
+      {isPickerOpen && (
+        <div className="hud-column" style={{ marginTop: 8 }}>
+          <div className="hud-row" style={{ justifyContent: 'space-between' }}>
+            <label htmlFor="pomo-preset-select">Preset</label>
+            <select
+              id="pomo-preset-select"
+              className="hud-input"
+              style={{ width: 'auto' }}
+              aria-label="Pomodoro Preset"
+              value={prefs.pomo.preset}
+              onChange={(e) => handlePresetChange(e.target.value as PomoPreset)}
+            >
+              <option value="25/5">25/5</option>
+              <option value="50/10">50/10</option>
+              <option value="custom">Custom</option>
+            </select>
           </div>
-        )}
-      </div>
+
+          {prefs.pomo.preset === 'custom' && (
+            <div className="hud-row">
+              <label className="hud-muted" htmlFor="custom-focus-min">
+                Focus (m)
+                <input
+                  id="custom-focus-min"
+                  className="hud-input"
+                  type="number"
+                  min="1"
+                  max="180"
+                  aria-label="Custom Focus Minutes"
+                  value={customFocus}
+                  onChange={(e) => handleCustomFocusChange(Number(e.target.value))}
+                />
+              </label>
+              <label className="hud-muted" htmlFor="custom-break-min">
+                Break (m)
+                <input
+                  id="custom-break-min"
+                  className="hud-input"
+                  type="number"
+                  min="1"
+                  max="60"
+                  aria-label="Custom Break Minutes"
+                  value={customBreak}
+                  onChange={(e) => handleCustomBreakChange(Number(e.target.value))}
+                />
+              </label>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 };

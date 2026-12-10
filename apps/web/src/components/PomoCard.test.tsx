@@ -1,7 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, act } from '@testing-library/react';
 import React from 'react';
-import { PomoCard } from './PomoCard';
+import { PomoCard, timerProgress } from './PomoCard';
+import type { PomodoroState } from '../systems/PomodoroController';
 import { PomodoroController } from '../systems/PomodoroController';
 import { StorageManager } from '../systems/StorageManager';
 
@@ -91,6 +92,8 @@ describe('PomoCard Component', () => {
     const controller = new PomodoroController({ autoDriver: false });
     render(<PomoCard controller={controller} />);
 
+    expect(screen.queryByLabelText(/pomodoro preset/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /change timer length/i }));
     const select = screen.getByLabelText(/pomodoro preset/i) as HTMLSelectElement;
     expect(select.value).toBe('25/5');
 
@@ -105,5 +108,13 @@ describe('PomoCard Component', () => {
     expect(screen.getByLabelText(/custom break minutes/i)).toBeDefined();
 
     controller.destroy();
+  });
+
+  it('fills the progress bar as the focus time passes', () => {
+    const state = { phase: 'focus', focusMin: 25, breakMin: 5 } as PomodoroState;
+    expect(timerProgress(state, 25 * 60_000)).toBe(0);
+    expect(timerProgress(state, 15 * 60_000)).toBeCloseTo(0.4);
+    expect(timerProgress({ ...state, phase: 'break' }, 60_000)).toBeCloseTo(0.8);
+    expect(timerProgress({ ...state, phase: 'idle' }, 25 * 60_000)).toBe(0);
   });
 });
