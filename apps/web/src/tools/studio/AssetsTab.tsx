@@ -43,7 +43,9 @@ import {
 } from './assetFormModel';
 import { BulkPanel } from './BulkPanel';
 import { PixelEditor } from './PixelEditor';
-import { pictureNames } from './pixelEditorModel';
+import { pictureNames, pictureRows, replacePicture } from './pixelEditorModel';
+import { ImagePixelator } from './ImagePixelator';
+import type { PixelGrid, SourceImage } from './pixelateImage';
 import { CollisionBox } from './CollisionBox';
 import { CollisionShape, boundsOf } from './CollisionShape';
 import { LightOverlay, type EditableLight } from './LightOverlay';
@@ -65,6 +67,8 @@ const ZOOM_LEVELS = [1, 2, 4, 6, 8] as const;
 export interface AssetsTabProps {
   catalogState: UseCatalogResult;
   fetchFn?: typeof fetch;
+  /** How an uploaded image is read; tests swap in their own. */
+  decodeImageFn?: (file: File) => Promise<SourceImage>;
 }
 
 function drawRgbaToCanvas(
@@ -134,7 +138,7 @@ function clampInt(val: number, min: number, max: number): number {
  * draggable `baseY` anchor preview, PNG import, palette-locked pixel painter,
  * and disk save/delete via `/__studio/save` and `/__studio/delete`.
  */
-export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) => {
+export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn, decodeImageFn }) => {
   const { catalog, loading, error: catalogError, lastEvent, refetch } = catalogState;
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -248,6 +252,8 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
   const [previewNow, setPreviewNow] = useState(() => Date.now());
   const [previewSet, setPreviewSet] = useState(0);
   useEffect(() => setPreviewSet(0), [selectedId]);
+  // bumped by an image import, so the pixel editor starts afresh on the new picture
+  const [importCount, setImportCount] = useState(0);
   useEffect(() => {
     if (!form.pixels?.frames || form.visualKind !== 'pixels') return;
     const timer = window.setInterval(() => setPreviewNow(Date.now()), 50);
@@ -343,6 +349,32 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
     setForm(defToForm(def));
     setValidationError(null);
     setStatusMessage('Applied JSON. Save to write the file.');
+  };
+
+  // named sets and animation frames are drawn to a fixed size
+  const lockPixelSize =
+    form.visualKind === 'pixels' && Boolean(form.pixels?.behavior || (form.pixels?.frames?.length ?? 0) > 1);
+  const pictureBeingEdited = form.visualKind === 'pixels' && form.pixels ? pictureRows(form.pixels, previewSet) : undefined;
+
+  const handlePixelated = (grid: PixelGrid) => {
+    setValidationError(null);
+    setForm((prev) => {
+      const base = prev.visualKind === 'pixels' && prev.pixels
+        ? prev.pixels
+        : { kind: 'pixels' as const, colors: {}, rows: ['.'] };
+      const pixels = replacePicture(base, base === prev.pixels ? previewSet : 0, grid);
+      const w = String(grid[0]!.length);
+      const h = String(grid.length);
+      const resized = w !== prev.sizeW || h !== prev.sizeH;
+      return {
+        ...prev,
+        visualKind: 'pixels',
+        pixels,
+        ...(lockPixelSize ? {} : { sizeW: w, sizeH: h, ...(resized ? { baseY: h } : {}) }),
+      };
+    });
+    setImportCount((n) => n + 1);
+    setStatusMessage('Turned the image into pixels. Touch it up, then Save.');
   };
 
   useEffect(() => {
@@ -1078,6 +1110,19 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
               Visual ({form.visualKind})
             </h3>
 
+            {form.visualKind !== 'procedural' && (
+              <div style={{ marginBottom: 8 }}>
+                <ImagePixelator
+                  key={`${selectedId}:${previewSet}`}
+                  width={pictureBeingEdited?.[0]?.length ?? clampInt(Number(form.sizeW) || 32, 1, 256)}
+                  height={pictureBeingEdited?.length ?? clampInt(Number(form.sizeH) || 32, 1, 256)}
+                  lockSize={lockPixelSize}
+                  onApply={handlePixelated}
+                  decode={decodeImageFn}
+                />
+              </div>
+            )}
+
             {form.visualKind === 'pixels' ? (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0 }}>
                 <p style={{ ...studioPanelStyles.muted, margin: 0 }}>
@@ -1103,7 +1148,7 @@ export const AssetsTab: React.FC<AssetsTabProps> = ({ catalogState, fetchFn }) =
                 {form.pixels && (
                   // a fresh editor (and undo history) for each asset and picture
                   <PixelEditor
-                    key={`${selectedId}:${previewSet}`}
+                    key={`${selectedId}:${previewSet}:${importCount}`}
                     visual={form.pixels}
                     picture={previewSet}
                     background={BG_COLORS[bgMode]}

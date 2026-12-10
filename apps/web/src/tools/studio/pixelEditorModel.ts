@@ -87,6 +87,23 @@ export function paintCells(
   return changed ? withRows({ ...visual, colors: picked.colors }, index, grid.map((r) => r.join(''))) : visual;
 }
 
+/** Replace a whole picture with palette colour names (null is empty). */
+export function replacePicture(visual: PixelsVisual, index: number, grid: (string | null)[][]): PixelsVisual {
+  let { colors } = visual;
+  const rows = grid.map((row) =>
+    row
+      .map((name) => {
+        if (name === null) return EMPTY;
+        const picked = keyFor(colors, name);
+        if (!picked) return EMPTY;
+        colors = picked.colors;
+        return picked.key;
+      })
+      .join('')
+  );
+  return withRows({ ...visual, colors }, index, rows);
+}
+
 /** The palette colour name at a cell, or null where it is empty. */
 export function colorAt(visual: PixelsVisual, index: number, [x, y]: Cell): string | null {
   const key = pictureRows(visual, index)?.[y]?.[x];

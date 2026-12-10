@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PixelsVisual } from '@lofi/shared';
-import { colorAt, lineCells, paintCells, pictureNames, regionCells } from './pixelEditorModel';
+import { colorAt, lineCells, paintCells, pictureNames, regionCells, replacePicture } from './pixelEditorModel';
 
 const visual: PixelsVisual = {
   kind: 'pixels',
@@ -29,6 +29,11 @@ describe('pixel editor model', () => {
     expect(paintCells(frames, 1, [[0, 0]], 'wood.mid').frames).toEqual([['.'], ['a']]);
     const single: PixelsVisual = { kind: 'pixels', colors: {}, rows: ['..'] };
     expect(paintCells(single, 0, [[1, 0]], 'wood.mid').rows).toEqual(['.a']);
+  });
+  it('replaces a whole picture, keeping the other pictures and keys', () => {
+    const next = replacePicture(visual, 1, [['water.mid', null, 'wood.mid']]);
+    expect(next.sets).toEqual({ one: ['aa.', '...'], two: ['b.a'] });
+    expect(next.colors).toEqual({ a: 'wood.mid', b: 'water.mid' });
   });
   it('finds joined regions and gapless lines', () => {
     expect(regionCells(['aa.', '..a'], [0, 0])).toHaveLength(2);

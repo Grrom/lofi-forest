@@ -239,7 +239,7 @@ export function validateEmitterDefaults(
 const VISUAL_PROCEDURAL_KEYS = new Set(['kind', 'generator']);
 const VISUAL_PNG_KEYS = new Set(['kind', 'src', 'frames', 'frameW', 'frameH']);
 
-const MAX_PICTURE_SIDE = 256;
+export const MAX_PICTURE_SIDE = 256;
 const MAX_FRAMES = 64;
 const MAX_SETS = 512;
 

@@ -5,7 +5,7 @@ import React from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ART_PALETTE, validateAssetDef, type AssetDef, type CatalogIndex } from '@lofi/shared';
-import { AssetsTab } from './AssetsTab';
+import { AssetsTab, type AssetsTabProps } from './AssetsTab';
 import { useCatalog, type HotChannelLike } from './useCatalog';
 import {
   ALLOWED_PALETTE_HEXES,
@@ -60,9 +60,12 @@ const fakeHot: HotChannelLike = {
   off: () => {},
 };
 
-const AssetsTabHarness: React.FC<{ fetchFn: typeof fetch }> = ({ fetchFn }) => {
+const AssetsTabHarness: React.FC<{ fetchFn: typeof fetch; decodeImageFn?: AssetsTabProps['decodeImageFn'] }> = ({
+  fetchFn,
+  decodeImageFn,
+}) => {
   const catalogState = useCatalog({ hot: fakeHot, fetchFn });
-  return <AssetsTab catalogState={catalogState} fetchFn={fetchFn} />;
+  return <AssetsTab catalogState={catalogState} fetchFn={fetchFn} decodeImageFn={decodeImageFn} />;
 };
 
 describe('AssetsTab', () => {
@@ -281,6 +284,40 @@ describe('AssetsTab', () => {
     expect(
       buttons.some((b) => b.getAttribute('data-color') === ART_PALETTE.swatch.rust)
     ).toBe(true);
+  });
+
+  it('turns an uploaded image into a pixels asset and saves it', async () => {
+    const catalog = makeCatalog();
+    const fetchMock = vi.fn(async (url: string, _init?: RequestInit) =>
+      new Response(JSON.stringify(url === '/__studio/save' ? { ok: true } : catalog), { status: 200 })
+    );
+    // one wood-coloured pixel
+    const decode = async () => ({ width: 1, height: 1, data: new Uint8ClampedArray([0x69, 0x49, 0x36, 255]) });
+    render(<AssetsTabHarness fetchFn={fetchMock as unknown as typeof fetch} decodeImageFn={decode} />);
+    await waitFor(() => expect(screen.getByText('Grass')).toBeDefined());
+
+    fireEvent.click(screen.getByRole('button', { name: '+ New Asset' }));
+    fireEvent.change(screen.getByLabelText('ID'), { target: { value: 'stump' } });
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Stump' } });
+    fireEvent.change(screen.getByLabelText('Upload image to pixelate'), {
+      target: { files: [new File(['x'], 'stump.jpg', { type: 'image/jpeg' })] },
+    });
+    await waitFor(() => expect(screen.getByLabelText('Pixelated width')).toBeDefined());
+    fireEvent.change(screen.getByLabelText('Pixelated width'), { target: { value: '2' } });
+    fireEvent.change(screen.getByLabelText('Pixelated height'), { target: { value: '2' } });
+    // a single colour would otherwise be taken for the background
+    fireEvent.click(screen.getByLabelText('Remove background'));
+    fireEvent.click(screen.getByRole('button', { name: 'Use these pixels' }));
+
+    expect(screen.getByLabelText('Pixel editor canvas')).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Asset' }));
+
+    await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => url === '/__studio/save')).toBe(true));
+    const saved = fetchMock.mock.calls.find(([url]) => url === '/__studio/save')!;
+    const def = JSON.parse(JSON.parse(String(saved[1]?.body)).text) as AssetDef;
+    expect(def.visual).toEqual({ kind: 'pixels', colors: { a: 'wood.mid' }, rows: ['..', 'a.'] });
+    expect(def.size).toEqual({ w: 2, h: 2 });
+    expect(def.baseY).toBe(2);
   });
 
   it('imports a PNG file, updates dimensions, and deletes PNG + JSON on Delete', async () => {
