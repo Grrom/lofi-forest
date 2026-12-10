@@ -21,6 +21,7 @@ import type { Camera } from './camera';
 import {
   composeLighting,
   evaluateDayNight,
+  getDayProgress,
   lerpRgb,
   packRgb,
   type DayNightState,
@@ -62,6 +63,23 @@ import {
 import { windDriftAt, type WindProfile, type WindSnapshot } from './wind';
 import { WetnessModel, fireVitality, groundWetness } from './wetness';
 import { lightningNow, mistStrength, rainbowStrength, thunderBetween, windowDrops, type ThunderEvent } from './storm';
+import {
+  FOG_BANK_COUNT,
+  FOG_BANK_MAX_ALPHA,
+  FOG_HALO_MAX,
+  FOG_HALO_MAX_ALPHA,
+  FOG_POOL_MAX,
+  activeFogBanks,
+  approachFog,
+  autoFogDensity,
+  createFogTerrain,
+  fogBank,
+  fogFieldMultiplier,
+  fogLightHalos,
+  fogPoolsInView,
+  fogVeilAlpha,
+  type FogTerrain,
+} from './fog';
 import { RAIN_LAYERS, createRain, splashFrame, stepRain, streakLength, streakOpacityBoost, activeDropCount, type RainSim } from './rain';
 
 export type WeatherType = WeatherSetting;
@@ -258,6 +276,13 @@ export class Atmosphere {
   private fogContainer: Container;
   private fogSprites: Sprite[] = [];
   private fogSx: number[] = [];
+  /** Fog weather: a pale veil over the view and banks of fog drifting past, rolling in and burning off slowly. */
+  private fogVeil: Graphics;
+  private fogBankSprites: Sprite[] = [];
+  private fogPoolSprites: Sprite[] = [];
+  private fogHaloSprites: Sprite[] = [];
+  private fogTerrain: FogTerrain = createFogTerrain([]);
+  public fogLevel = 0;
   private rainbowGraphics: Graphics;
   private rainbowFor = '';
   private windowDropGraphics: Graphics;
@@ -290,6 +315,7 @@ export class Atmosphere {
     this.weather = options.weather ?? 'auto';
     this.canopies = options.canopies ? [...options.canopies] : [];
     this.waterTiles = options.waterTiles ? [...options.waterTiles] : [];
+    this.fogTerrain = createFogTerrain(this.waterTiles);
     this.mistAnchors = options.mistAnchors ? [...options.mistAnchors] : [];
     this.chimneys = options.chimneys ? [...options.chimneys] : [];
 
@@ -439,6 +465,41 @@ export class Atmosphere {
       this.fogSx.push((i / 9) * 600 + (i % 3) * 37);
     }
     this.container.addChild(this.fogContainer);
+    this.fogVeil = new Graphics();
+    this.fogVeil.label = 'fogVeil';
+    this.fogVeil.visible = false;
+    this.container.addChild(this.fogVeil);
+    const fogPools = new Container();
+    fogPools.label = 'fogPools';
+    for (let i = 0; i < FOG_POOL_MAX; i++) {
+      const pool = new Sprite(mistTexture);
+      pool.visible = false;
+      fogPools.addChild(pool);
+      this.fogPoolSprites.push(pool);
+    }
+    this.container.addChild(fogPools);
+    const fogBanks = new Container();
+    fogBanks.label = 'fogBanks';
+    for (let i = 0; i < FOG_BANK_COUNT; i++) {
+      const bank = new Sprite(mistTexture);
+      bank.visible = false;
+      fogBanks.addChild(bank);
+      this.fogBankSprites.push(bank);
+    }
+    this.container.addChild(fogBanks);
+    // light scattering in the fog: soft additive halos around lights, in each light's own colour
+    const fogHalos = new Container();
+    fogHalos.label = 'fogHalos';
+    const haloTexture = createRadialTexture(128, '#ffffff', 2);
+    for (let i = 0; i < FOG_HALO_MAX; i++) {
+      const halo = new Sprite(haloTexture);
+      halo.anchor.set(0.5);
+      halo.blendMode = 'add';
+      halo.visible = false;
+      fogHalos.addChild(halo);
+      this.fogHaloSprites.push(halo);
+    }
+    this.container.addChild(fogHalos);
 
     // 6. Rain particles (crisp 1x3 streaks, outdoors only)
     this.rainGraphics = new Graphics();
@@ -1352,7 +1413,60 @@ export class Atmosphere {
       this.rainGraphics.fill({ color: ART_PALETTE.light.raindrop, alpha: ATMOSPHERE_COLORS.raindropAlpha });
     }
 
+    this.updateFog(camX, camY, viewW, viewH, nowMs, dt);
     this.updateSkyFx(camX, camY, viewW, viewH, nowMs, dt, dayNight);
+  }
+
+  /** Fog weather: the veil and the drifting banks, fading in and out with the weather (outdoors only). */
+  private updateFog(camX: number, camY: number, viewW: number, viewH: number, nowMs: number, dt: number): void {
+    const weather = this.getWeatherState(nowMs);
+    // chosen fog weather, or in automatic weather the fog of the dawn
+    const dawnFog = autoFogDensity(this.timeOfDay, getDayProgress(this.timeOfDay, nowMs), nowMs, this.weather === 'auto', RAIN_INTENSITY[weather.phase]);
+    const target = this.isInterior ? 0 : Math.max(weather.fogDensity, dawnFog);
+    this.fogLevel = approachFog(this.fogLevel, target, dt);
+    const level = this.fogLevel;
+    const veilAlpha = fogVeilAlpha(level);
+    this.fogVeil.visible = veilAlpha > 0.005;
+    if (this.fogVeil.visible) {
+      this.fogVeil.clear().rect(camX, camY, viewW, viewH).fill({ color: ART_PALETTE.light.raindrop, alpha: veilAlpha });
+    }
+    const active = activeFogBanks(level);
+    for (let i = 0; i < this.fogBankSprites.length; i++) {
+      const sprite = this.fogBankSprites[i]!;
+      sprite.visible = i < active;
+      if (i >= active) continue;
+      const b = fogBank(i, nowMs, camX, viewW, viewH, level);
+      // thicker over water and in the thick patches of the world's fog, thin inland, wherever the bank is now
+      const field = fogFieldMultiplier(this.fogTerrain, camX + b.x + b.w / 2, camY + b.y + b.h / 2, nowMs);
+      sprite.position.set(camX + b.x, camY + b.y);
+      sprite.width = b.w;
+      sprite.height = b.h;
+      sprite.alpha = Math.min(1, b.alpha * field) * FOG_BANK_MAX_ALPHA;
+    }
+    // ground fog pooling over the water, fixed in the world
+    const pools = this.isInterior ? [] : fogPoolsInView(this.fogTerrain, { x: camX, y: camY, w: viewW, h: viewH }, nowMs, level);
+    for (let i = 0; i < this.fogPoolSprites.length; i++) {
+      const sprite = this.fogPoolSprites[i]!;
+      const pool = pools[i];
+      sprite.visible = !!pool;
+      if (!pool) continue;
+      sprite.position.set(pool.x, pool.y);
+      sprite.width = pool.w;
+      sprite.height = pool.h;
+      sprite.alpha = pool.alpha * FOG_BANK_MAX_ALPHA;
+    }
+    // lights scatter in the fog: a soft halo in the light's own colour, wider and brighter the thicker the fog
+    const halos = this.isInterior ? [] : fogLightHalos(this.currentActiveLights, level, { x: camX, y: camY, w: viewW, h: viewH });
+    for (let i = 0; i < this.fogHaloSprites.length; i++) {
+      const sprite = this.fogHaloSprites[i]!;
+      const halo = halos[i];
+      sprite.visible = !!halo;
+      if (!halo) continue;
+      sprite.position.set(halo.x, halo.y);
+      sprite.width = sprite.height = halo.radius * 2;
+      sprite.tint = parseInt(halo.color.slice(1), 16);
+      sprite.alpha = halo.alpha * FOG_HALO_MAX_ALPHA;
+    }
   }
 
   /** Outdoor rain strength at any moment, for the storm (the weather outside goes on while you are in the cabin). */
