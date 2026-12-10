@@ -42,6 +42,12 @@ Workspace-specific commands:
 7. **Every behavior change needs a Vitest test**:
    Any new behavior, bug fix, or logic change must be accompanied by a Vitest unit or component test covering the acceptance criteria.
 
+## Git Workflow
+
+- **Work only on `main`.** Do not create feature branches, topic branches or worktree branches.
+- **Commit directly to `main` and push to `origin main`.** No pull requests. If you find yourself on another branch, merge it into `main` and continue there.
+- Run `pnpm typecheck` and `pnpm test` before pushing. Never force-push.
+
 ## Art Style
 
 Read [`docs/art-style.md`](docs/art-style.md) before creating or changing any sprite, tile, animation, particle, lighting effect or renderer setting. It is the full specification; these rules apply to all such work:
