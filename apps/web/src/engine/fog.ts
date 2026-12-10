@@ -1,4 +1,5 @@
-// Pure, Pixi-free fog: a pale veil over the whole view plus banks of fog drifting past in three depth layers. Everything is
+// Pure, Pixi-free fog. Fog is not a weather: it comes with the time of day (every dawn, and some nights), whatever the
+// weather setting is. A pale veil over the whole view plus banks of fog drifting past in three depth layers. Everything is
 // a function of wall-clock time and the camera, with no accumulated state, so the same moment always looks the same and
 // every player sees the same fog roll by. The renderer draws what these functions say; nothing here imports Pixi.
 
@@ -134,22 +135,51 @@ export function dawnFogDensity(progress: number, dayIndex: number | null = null)
   return shape * strength * DAWN_FOG_MAX;
 }
 
+/** Where in the day cycle (0..1) a foggy night starts to gather: as twilight deepens. */
+export const NIGHT_FOG_START = 0.7;
+/** It is fully in by here. */
+export const NIGHT_FOG_FULL = 0.78;
+/** Past the end of the cycle, a foggy night thins away over this much of the next one (the dawn fog takes over). */
+export const NIGHT_FOG_TAIL_END = 0.1;
+/** Share of nights that have fog. */
+export const NIGHT_FOG_CHANCE = 0.35;
+/** Density of the thickest night fog: lighter than the dawn's, a low haze in the dark. */
+export const NIGHT_FOG_MAX = 0.7;
+
+/** Whether the night that begins in cycle `nightIndex` is a foggy one. */
+export function isFoggyNight(nightIndex: number): boolean {
+  return hash(nightIndex, 13) < NIGHT_FOG_CHANCE;
+}
+
 /**
- * The fog the day cycle brings at `nowMs`, for the weather setting in force. Only automatic weather has dawn fog (a
- * chosen weather is what it says), and rain washes it away. A dawn picked by hand is a full-strength one.
+ * Fog of the night at a point in the day cycle: on some nights it gathers as twilight deepens, hangs through the dark
+ * and thins away into the dawn. `nightIndex` is the cycle the night began in (so after midnight of the cycle it is the
+ * previous one); pass null for a night that is surely foggy, at full strength.
  */
-export function autoFogDensity(
-  timeOfDay: TimeOfDaySetting,
-  progress: number,
-  nowMs: number,
-  weatherIsAuto: boolean,
-  rainIntensity: number
-): number {
-  if (!weatherIsAuto || rainIntensity > 0) return 0;
-  if (timeOfDay !== 'auto') return dawnFogDensity(progress, null);
-  // the dawn belongs to the cycle it comes at the start of: the night before it counts toward the next day
+export function nightFogDensity(progress: number, nightIndex: number | null = null): number {
+  const p = ((progress % 1) + 1) % 1;
+  let shape = 0;
+  if (p >= NIGHT_FOG_START) shape = smooth((p - NIGHT_FOG_START) / (NIGHT_FOG_FULL - NIGHT_FOG_START));
+  else if (p < NIGHT_FOG_TAIL_END) shape = 1 - smooth(p / NIGHT_FOG_TAIL_END);
+  if (shape === 0) return 0;
+  if (nightIndex === null) return shape * NIGHT_FOG_MAX;
+  if (!isFoggyNight(nightIndex)) return 0;
+  return shape * (0.6 + 0.4 * hash(nightIndex, 14)) * NIGHT_FOG_MAX;
+}
+
+/**
+ * The fog the day cycle brings at `nowMs`: the fog of every dawn, and on some nights fog in the dark too. It belongs to
+ * the time of day, not to the weather, so it does not depend on the weather setting; only rain washes it away. A dawn or
+ * a night picked by hand is a full-strength one.
+ */
+export function dayCycleFogDensity(timeOfDay: TimeOfDaySetting, progress: number, nowMs: number, rainIntensity: number): number {
+  if (rainIntensity > 0) return 0;
+  if (timeOfDay !== 'auto') return Math.max(dawnFogDensity(progress, null), nightFogDensity(progress, null));
+  // the dawn belongs to the cycle it comes at the start of: the night before it counts toward the next day. A night
+  // belongs to the cycle it begins in, so its small hours after the cycle turns over still count toward the last one.
   const cycle = Math.floor(nowMs / DAY_CYCLE_DURATION_MS);
-  return dawnFogDensity(progress, progress >= 0.5 ? cycle + 1 : cycle);
+  const late = progress >= 0.5;
+  return Math.max(dawnFogDensity(progress, late ? cycle + 1 : cycle), nightFogDensity(progress, late ? cycle : cycle - 1));
 }
 
 // ---------------------------------------------------------------------------------------------------- terrain

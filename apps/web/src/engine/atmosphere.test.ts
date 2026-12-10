@@ -182,7 +182,7 @@ describe('Atmosphere', () => {
     atmosphere.destroy();
   });
 
-  it('fog rolls in and burns off slowly on wall-clock time, shows veil and banks, and never rains', () => {
+  it('fog comes with the time of day: it rolls in at dawn and burns off by day, slowly, and never rains', () => {
     const cam = new Camera();
     cam.updateViewport(800, 600);
     cam.lookAt(400, 300);
@@ -191,26 +191,26 @@ describe('Atmosphere', () => {
     const veil = () => container.children.find((c) => c.label === 'fogVeil')!;
     const banks = () => container.children.find((c) => c.label === 'fogBanks')!.children.filter((c) => c.visible).length;
 
-    atmosphere.setWeather('clear');
+    atmosphere.setTimeOfDay('day');
     atmosphere.update(cam, 0);
     expect(atmosphere.fogLevel).toBe(0);
     expect(veil().visible).toBe(false);
     expect(banks()).toBe(0);
 
-    atmosphere.setWeather('fog');
+    atmosphere.setTimeOfDay('dawn');
     for (let t = 500; t <= 3000; t += 500) atmosphere.update(cam, t);
     expect(atmosphere.fogLevel).toBeGreaterThan(0);
-    expect(atmosphere.fogLevel).toBeLessThan(0.85);
+    expect(atmosphere.fogLevel).toBeLessThan(0.7);
     for (let t = 3500; t <= 30000; t += 500) atmosphere.update(cam, t);
-    expect(atmosphere.fogLevel).toBeCloseTo(0.85, 6);
+    expect(atmosphere.fogLevel).toBeGreaterThan(0.7);
     expect(veil().visible).toBe(true);
     expect(banks()).toBeGreaterThan(6);
     expect(atmosphere.rainLevel).toBe(0);
 
-    atmosphere.setWeather('clear');
+    atmosphere.setTimeOfDay('day');
     for (let t = 30500; t <= 33000; t += 500) atmosphere.update(cam, t);
     expect(atmosphere.fogLevel).toBeGreaterThan(0);
-    expect(atmosphere.fogLevel).toBeLessThan(0.85);
+    expect(atmosphere.fogLevel).toBeLessThan(0.8);
     for (let t = 33500; t <= 60000; t += 500) atmosphere.update(cam, t);
     expect(atmosphere.fogLevel).toBe(0);
     expect(veil().visible).toBe(false);
@@ -218,11 +218,11 @@ describe('Atmosphere', () => {
     atmosphere.destroy();
   });
 
-  it('automatic weather brings fog at dawn that burns off by day, and a chosen weather does not', () => {
+  it('fog is the same whatever the weather setting is, except that rain washes it away', () => {
     const cam = new Camera();
     cam.updateViewport(800, 600);
     cam.lookAt(400, 300);
-    const run = (weather: 'auto' | 'clear', timeOfDay: 'dawn' | 'day') => {
+    const run = (weather: 'auto' | 'clear' | 'rain', timeOfDay: 'dawn' | 'night' | 'day') => {
       const atmosphere = new Atmosphere(new Container());
       atmosphere.setWeather(weather);
       atmosphere.setTimeOfDay(timeOfDay);
@@ -232,8 +232,10 @@ describe('Atmosphere', () => {
       return level;
     };
     expect(run('auto', 'dawn')).toBeGreaterThan(0.5);
+    expect(run('clear', 'dawn')).toBe(run('auto', 'dawn'));
+    expect(run('clear', 'night')).toBeGreaterThan(0.4);
     expect(run('auto', 'day')).toBe(0);
-    expect(run('clear', 'dawn')).toBe(0);
+    expect(run('rain', 'dawn')).toBe(0);
   });
 
   it('fog pools over the water and lights glow in it, and neither shows in clear air', () => {
@@ -242,13 +244,13 @@ describe('Atmosphere', () => {
     cam.lookAt(400, 300);
     const waterTiles = Array.from({ length: 8 * 8 }, (_, i) => ({ x: 300 + (i % 8) * 32 + 16, y: 200 + Math.floor(i / 8) * 32 + 16, seed: i }));
     const lights = [{ kind: 'fire' as const, x: 400, y: 320, radius: 100, color: '#ff9d42', intensity: 1, spillX: 400, spillY: 332, flicker: 0.6 }];
-    const run = (weather: 'fog' | 'clear', withWater: boolean) => {
+    const run = (timeOfDay: 'night' | 'day', withWater: boolean) => {
       const container = new Container();
       const atmosphere = new Atmosphere(container, [{ id: 1, name: 'campfire', x: 384, y: 304, tileX: 12, tileY: 9 }], {
         lights,
         waterTiles: withWater ? waterTiles : [],
-        timeOfDay: 'night',
-        weather,
+        timeOfDay,
+        weather: 'clear',
       });
       for (let t = 0; t <= 20000; t += 500) atmosphere.update(cam, t);
       const count = (label: string) => container.children.find((c) => c.label === label)!.children.filter((c) => c.visible).length;
@@ -256,11 +258,11 @@ describe('Atmosphere', () => {
       atmosphere.destroy();
       return out;
     };
-    const foggyLake = run('fog', true);
+    const foggyLake = run('night', true);
     expect(foggyLake.pools).toBeGreaterThan(0);
     expect(foggyLake.halos).toBeGreaterThan(0);
-    expect(run('fog', false).pools).toBe(0);
-    expect(run('clear', true)).toEqual({ pools: 0, halos: 0 });
+    expect(run('night', false).pools).toBe(0);
+    expect(run('day', true)).toEqual({ pools: 0, halos: 0 });
   });
 
   it('tint fades in for rain or focus and out again, and rain is 1×3 streaks', () => {

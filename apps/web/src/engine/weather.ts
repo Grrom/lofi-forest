@@ -9,13 +9,12 @@ import {
   type WindSnapshot,
 } from './wind';
 
-export type WeatherPhase = 'clear' | 'fog' | 'drizzle' | 'rain' | 'downpour';
+export type WeatherPhase = 'clear' | 'drizzle' | 'rain' | 'downpour';
 export type WeatherSetting = 'auto' | WeatherPhase;
 
 export const WEATHER_SETTINGS: readonly WeatherSetting[] = [
   'auto',
   'clear',
-  'fog',
   'drizzle',
   'rain',
   'downpour',
@@ -23,7 +22,6 @@ export const WEATHER_SETTINGS: readonly WeatherSetting[] = [
 
 export const WEATHER_LABELS: Record<WeatherPhase, string> = {
   clear: 'Clear',
-  fog: 'Fog',
   drizzle: 'Drizzle',
   rain: 'Rain',
   downpour: 'Downpour',
@@ -32,19 +30,9 @@ export const WEATHER_LABELS: Record<WeatherPhase, string> = {
 /** How hard each weather rains, 0..1: how many drops fall, and how fast. */
 export const RAIN_INTENSITY: Record<WeatherPhase, number> = {
   clear: 0,
-  fog: 0,
   drizzle: 0.3,
   rain: 0.65,
   downpour: 1,
-};
-
-/** How thick each weather's fog is, 0..1 (only 'fog' itself is foggy). */
-export const FOG_DENSITY: Record<WeatherPhase, number> = {
-  clear: 0,
-  fog: 0.85,
-  drizzle: 0,
-  rain: 0,
-  downpour: 0,
 };
 
 /** True for every weather that rains. */
@@ -55,7 +43,6 @@ export function isRainyPhase(phase: WeatherPhase): boolean {
 /** Loudness of the rain sound for a weather phase, 0..1 (before any muffling indoors). */
 export const RAIN_AUDIO_GAIN: Record<WeatherPhase, number> = {
   clear: 0,
-  fog: 0,
   drizzle: 0.45,
   rain: 0.75,
   downpour: 1,
@@ -64,8 +51,6 @@ export const RAIN_AUDIO_GAIN: Record<WeatherPhase, number> = {
 /** How each weather modulates the underlying Wind base layer (extensible for future weathers). */
 export const WEATHER_WIND_PROFILES: Record<WeatherPhase, WindProfile> = {
   clear: { ambientBase: 0.05, gustScale: 1.0 },
-  // fog hangs on still air: barely a breeze and hardly any gusts
-  fog: { ambientBase: 0.03, gustScale: 0.5 },
   drizzle: { ambientBase: 0.09, gustScale: 1.05 },
   rain: { ambientBase: 0.17, gustScale: 1.25 },
   downpour: { ambientBase: 0.3, gustScale: 1.5 },
@@ -79,8 +64,6 @@ export interface WeatherState {
   isRaining: boolean;
   /** How hard it is raining outdoors, 0..1 (0 indoors and when clear). */
   rainIntensity: number;
-  /** How thick the fog is outdoors, 0..1 (0 indoors and in every weather but fog). */
-  fogDensity: number;
   /** Wind profile contributed by the current weather phase. */
   windProfile: WindProfile;
   /** Sampled wind snapshot (0 indoors, occasional rolling gusts outdoors). */
@@ -105,7 +88,7 @@ export function windProfileForWeather(phase: WeatherPhase): WindProfile {
  * Evaluate the active weather state and its combined wind snapshot from wall-clock time.
  * - In 'auto' mode: 'lake' resolves to Misty Lake's rain; other outdoor biomes default to 'clear'
  *   (while occasional wind gusts pass across all outdoor biomes via the base Wind layer).
- * - Any explicit phase (clear, fog, drizzle, rain, downpour) overrides apply across all biomes.
+ * - Any explicit phase (clear, drizzle, rain, downpour) overrides apply across all biomes.
  */
 export function evaluateWeather(
   setting: WeatherSetting = 'auto',
@@ -129,7 +112,6 @@ export function evaluateWeather(
     phase,
     isRaining: !isInterior && isRainyPhase(phase),
     rainIntensity: isInterior ? 0 : RAIN_INTENSITY[phase],
-    fogDensity: isInterior ? 0 : FOG_DENSITY[phase],
     windProfile,
     wind,
   };

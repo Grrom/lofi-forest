@@ -8,6 +8,10 @@ import {
   FOG_HALO_MAX,
   FOG_HALO_SPREAD,
   FOG_POOL_MAX,
+  NIGHT_FOG_CHANCE,
+  NIGHT_FOG_MAX,
+  isFoggyNight,
+  nightFogDensity,
   createFogTerrain,
   fogFieldMultiplier,
   fogLightHalos,
@@ -16,7 +20,7 @@ import {
   waterProximity,
   activeFogBanks,
   approachFog,
-  autoFogDensity,
+  dayCycleFogDensity,
   dawnFogDensity,
   fogBank,
   fogBankLayer,
@@ -24,7 +28,6 @@ import {
   fogVeilAlpha,
 } from './fog';
 import { DAY_CYCLE_DURATION_MS, PHASE_PROGRESS } from './dayNight';
-import { FOG_DENSITY, WEATHER_LABELS, evaluateWeather, windProfileForWeather } from './weather';
 
 describe('fog density', () => {
   it('shows no banks without fog and more banks as it thickens, never past the pool', () => {
@@ -122,32 +125,6 @@ describe('fog banks', () => {
   });
 });
 
-describe('fog weather', () => {
-  it('is its own phase that does not rain, with a label', () => {
-    expect(WEATHER_LABELS.fog).toBe('Fog');
-    const w = evaluateWeather('fog', 'forest', false, 1000);
-    expect(w.phase).toBe('fog');
-    expect(w.isRaining).toBe(false);
-    expect(w.rainIntensity).toBe(0);
-    expect(w.fogDensity).toBe(FOG_DENSITY.fog);
-    expect(w.fogDensity).toBeGreaterThan(0.5);
-  });
-
-  it('stays outdoors: indoors there is no fog, and clear or rainy weather has none', () => {
-    expect(evaluateWeather('fog', 'forest', true, 1000).fogDensity).toBe(0);
-    for (const p of ['clear', 'drizzle', 'rain', 'downpour'] as const) {
-      expect(evaluateWeather(p, 'forest', false, 1000).fogDensity).toBe(0);
-    }
-  });
-
-  it('hangs on still air: calmer than clear weather, with fewer gusts', () => {
-    const fog = windProfileForWeather('fog');
-    const clear = windProfileForWeather('clear');
-    expect(fog.ambientBase).toBeLessThan(clear.ambientBase);
-    expect(fog.gustScale).toBeLessThan(clear.gustScale);
-  });
-});
-
 describe('dawn fog', () => {
   it('forms before sunrise, peaks around it and burns off as the sun climbs', () => {
     expect(dawnFogDensity(0.5)).toBe(0);
@@ -170,26 +147,25 @@ describe('dawn fog', () => {
     expect(Math.max(...peaks)).toBeLessThanOrEqual(DAWN_FOG_MAX);
   });
 
-  it('only comes in automatic weather, and rain washes it away', () => {
+  it('comes whatever the weather setting is, and only rain washes it away', () => {
     const dawnMs = PHASE_PROGRESS.dawn * DAY_CYCLE_DURATION_MS;
-    expect(autoFogDensity('auto', PHASE_PROGRESS.dawn, dawnMs, true, 0)).toBeGreaterThan(0.4);
-    expect(autoFogDensity('auto', PHASE_PROGRESS.dawn, dawnMs, false, 0)).toBe(0);
-    expect(autoFogDensity('auto', PHASE_PROGRESS.dawn, dawnMs, true, 0.3)).toBe(0);
-    expect(autoFogDensity('auto', PHASE_PROGRESS.day, 0.3 * DAY_CYCLE_DURATION_MS, true, 0)).toBe(0);
+    expect(dayCycleFogDensity('auto', PHASE_PROGRESS.dawn, dawnMs, 0)).toBeGreaterThan(0.4);
+    expect(dayCycleFogDensity('auto', PHASE_PROGRESS.dawn, dawnMs, 0.3)).toBe(0);
+    expect(dayCycleFogDensity('auto', PHASE_PROGRESS.day, 0.3 * DAY_CYCLE_DURATION_MS, 0)).toBe(0);
   });
 
   it('is full strength when the dawn is picked by hand', () => {
-    expect(autoFogDensity('dawn', PHASE_PROGRESS.dawn, 123456, true, 0)).toBeCloseTo(DAWN_FOG_MAX, 6);
-    expect(autoFogDensity('day', PHASE_PROGRESS.day, 123456, true, 0)).toBe(0);
+    expect(dayCycleFogDensity('dawn', PHASE_PROGRESS.dawn, 123456, 0)).toBeCloseTo(DAWN_FOG_MAX, 6);
+    expect(dayCycleFogDensity('day', PHASE_PROGRESS.day, 123456, 0)).toBe(0);
   });
 
   it('counts the pre-sunrise hours with the dawn that follows them, so one dawn is one fog', () => {
     const cycle = DAY_CYCLE_DURATION_MS;
     // the same dawn seen just before the cycle ends and just after the next begins has one thickness
-    const justAfter = autoFogDensity('auto', 0.000001, 4 * cycle + 0.000001 * cycle, true, 0);
-    expect(justAfter).toBeCloseTo(dawnFogDensity(0, 4), 3);
+    const justAfter = dayCycleFogDensity('auto', 0.000001, 4 * cycle + 0.000001 * cycle, 0);
+    expect(justAfter).toBeCloseTo(Math.max(dawnFogDensity(0, 4), nightFogDensity(0, 3)), 3);
     const peakBefore = dawnFogDensity(1, 4);
-    expect(autoFogDensity('auto', 0.999999, 3 * cycle + 0.999999 * cycle, true, 0)).toBeCloseTo(peakBefore, 3);
+    expect(dayCycleFogDensity('auto', 0.999999, 3 * cycle + 0.999999 * cycle, 0)).toBeCloseTo(peakBefore, 3);
   });
 });
 
@@ -320,5 +296,61 @@ describe('light in fog', () => {
     const halos = fogLightHalos([...many, fire], 1, view);
     expect(halos).toHaveLength(FOG_HALO_MAX);
     expect(halos[0]!.x).toBe(300);
+  });
+});
+
+describe('night fog', () => {
+  const foggy = Array.from({ length: 60 }, (_, i) => i).find((i) => isFoggyNight(i))!;
+  const clearNight = Array.from({ length: 60 }, (_, i) => i).find((i) => !isFoggyNight(i))!;
+
+  it('only some nights are foggy: a good number, but far from all', () => {
+    const nights = Array.from({ length: 400 }, (_, i) => isFoggyNight(i));
+    const share = nights.filter(Boolean).length / nights.length;
+    expect(share).toBeGreaterThan(NIGHT_FOG_CHANCE - 0.1);
+    expect(share).toBeLessThan(NIGHT_FOG_CHANCE + 0.1);
+    expect(foggy).toBeDefined();
+    expect(clearNight).toBeDefined();
+  });
+
+  it('gathers as twilight deepens, hangs through the dark and thins away after the cycle turns over', () => {
+    expect(nightFogDensity(0.5, foggy)).toBe(0);
+    expect(nightFogDensity(0.69, foggy)).toBe(0);
+    const gathering = [0.71, 0.73, 0.75, 0.77].map((p) => nightFogDensity(p, foggy));
+    for (let i = 1; i < gathering.length; i++) expect(gathering[i]!).toBeGreaterThan(gathering[i - 1]!);
+    expect(nightFogDensity(PHASE_PROGRESS.night, foggy)).toBeGreaterThan(0.3);
+    expect(nightFogDensity(0.88, foggy)).toBeLessThanOrEqual(NIGHT_FOG_MAX);
+    const thinning = [0.01, 0.04, 0.07, 0.095].map((p) => nightFogDensity(p, foggy));
+    for (let i = 1; i < thinning.length; i++) expect(thinning[i]!).toBeLessThan(thinning[i - 1]!);
+    expect(nightFogDensity(0.1, foggy)).toBe(0);
+    expect(nightFogDensity(0.3, foggy)).toBe(0);
+  });
+
+  it('is continuous across the turn of the cycle, so the fog does not jump at midnight', () => {
+    expect(nightFogDensity(0.999999, foggy)).toBeCloseTo(nightFogDensity(0.000001, foggy), 3);
+  });
+
+  it('is absent on a clear night, and full strength when the night is picked by hand', () => {
+    expect(nightFogDensity(0.88, clearNight)).toBe(0);
+    expect(nightFogDensity(PHASE_PROGRESS.night, null)).toBeCloseTo(NIGHT_FOG_MAX, 6);
+  });
+
+  it('is lighter than the dawn fog', () => {
+    expect(NIGHT_FOG_MAX).toBeLessThan(DAWN_FOG_MAX);
+  });
+
+  it('follows the night in automatic weather: foggy nights have it, clear nights do not, rain washes it away', () => {
+    const cycle = DAY_CYCLE_DURATION_MS;
+    const at = (night: number, progress: number, rain = 0) =>
+      dayCycleFogDensity('auto', progress, progress >= 0.5 ? night * cycle + progress * cycle : (night + 1) * cycle + progress * cycle, rain);
+    expect(at(foggy, 0.85)).toBeGreaterThan(0.2);
+    expect(at(clearNight, 0.85)).toBe(0);
+    expect(at(foggy, 0.85, 0.65)).toBe(0);
+    // the small hours after the cycle turns over still belong to the night that began in the last one
+    expect(at(foggy, 0.03)).toBeGreaterThan(0);
+  });
+
+  it('is on a night picked by hand, and not on a day picked by hand', () => {
+    expect(dayCycleFogDensity('night', PHASE_PROGRESS.night, 1234, 0)).toBeCloseTo(NIGHT_FOG_MAX, 6);
+    expect(dayCycleFogDensity('day', PHASE_PROGRESS.day, 1234, 0)).toBe(0);
   });
 });

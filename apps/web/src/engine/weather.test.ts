@@ -9,16 +9,15 @@ import {
 } from './weather';
 
 describe('weather simulation (built on top of wind base layer)', () => {
-  it('keeps wind out of weather categories and cycles auto -> clear -> fog -> drizzle -> rain -> downpour -> auto', () => {
-    expect(WEATHER_SETTINGS).toEqual(['auto', 'clear', 'fog', 'drizzle', 'rain', 'downpour']);
+  it('keeps wind out of weather categories and cycles auto -> clear -> drizzle -> rain -> downpour -> auto', () => {
+    expect(WEATHER_SETTINGS).toEqual(['auto', 'clear', 'drizzle', 'rain', 'downpour']);
     expect(isValidWeatherSetting('wind')).toBe(false);
     expect(isValidWeatherSetting('auto')).toBe(true);
     expect(isValidWeatherSetting('clear')).toBe(true);
     expect(isValidWeatherSetting('rain')).toBe(true);
 
     expect(nextWeatherSetting('auto')).toBe('clear');
-    expect(nextWeatherSetting('clear')).toBe('fog');
-    expect(nextWeatherSetting('fog')).toBe('drizzle');
+    expect(nextWeatherSetting('clear')).toBe('drizzle');
     expect(nextWeatherSetting('drizzle')).toBe('rain');
     expect(nextWeatherSetting('rain')).toBe('downpour');
     expect(nextWeatherSetting('downpour')).toBe('auto');

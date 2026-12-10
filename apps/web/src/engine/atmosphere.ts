@@ -71,7 +71,7 @@ import {
   FOG_POOL_MAX,
   activeFogBanks,
   approachFog,
-  autoFogDensity,
+  dayCycleFogDensity,
   createFogTerrain,
   fogBank,
   fogFieldMultiplier,
@@ -1419,10 +1419,9 @@ export class Atmosphere {
 
   /** Fog weather: the veil and the drifting banks, fading in and out with the weather (outdoors only). */
   private updateFog(camX: number, camY: number, viewW: number, viewH: number, nowMs: number, dt: number): void {
-    const weather = this.getWeatherState(nowMs);
-    // chosen fog weather, or in automatic weather the fog of the dawn
-    const dawnFog = autoFogDensity(this.timeOfDay, getDayProgress(this.timeOfDay, nowMs), nowMs, this.weather === 'auto', RAIN_INTENSITY[weather.phase]);
-    const target = this.isInterior ? 0 : Math.max(weather.fogDensity, dawnFog);
+    // fog comes with the time of day (every dawn, some nights) whatever the weather setting, and rain washes it away
+    const rain = RAIN_INTENSITY[this.getWeatherState(nowMs).phase];
+    const target = this.isInterior ? 0 : dayCycleFogDensity(this.timeOfDay, getDayProgress(this.timeOfDay, nowMs), nowMs, rain);
     this.fogLevel = approachFog(this.fogLevel, target, dt);
     const level = this.fogLevel;
     const veilAlpha = fogVeilAlpha(level);

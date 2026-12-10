@@ -922,7 +922,7 @@ describe('apps/web HUD and Audio UI', () => {
     }
   });
 
-  it('renders Cycle Weather HUD button (without Wind in weather category) and cycles Auto -> Clear -> Fog -> Drizzle -> Rain -> Downpour -> Auto', async () => {
+  it('renders Cycle Weather HUD button (without Wind in weather category) and cycles Auto -> Clear -> Drizzle -> Rain -> Downpour -> Auto', async () => {
     const { StorageManager } = await import('./systems/StorageManager');
     localStorage.clear();
     StorageManager.reset();
@@ -933,7 +933,6 @@ describe('apps/web HUD and Audio UI', () => {
 
     for (const [label, setting] of [
       ['Clear', 'clear'],
-      ['Fog', 'fog'],
       ['Drizzle', 'drizzle'],
       ['Rain', 'rain'],
       ['Downpour', 'downpour'],
