@@ -4,7 +4,7 @@
 import type { NpcPlayerSample } from './types';
 
 const SAME_SPOT_PX = 4;
-const MOVING_ACTIONS = new Set(['walk', 'run', 'jump', 'runjump']);
+const MOVING_ACTIONS = new Set(['walk', 'run', 'jump', 'runjump', 'swim']);
 
 export function isMoving(p: NpcPlayerSample): boolean {
   return p.speed >= 1 || MOVING_ACTIONS.has(p.action);

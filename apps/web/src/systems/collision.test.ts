@@ -4,6 +4,9 @@ import {
   checkCollision,
   circleAABBOverlap,
   isTileSolid,
+  touchesWater,
+  paceAt,
+  WATER_PACE,
   type CollisionMap,
   PLAYER_COLLISION_RADIUS,
 } from './collision';
@@ -102,5 +105,52 @@ describe('collision system', () => {
     expect(result.x).toBeLessThanOrEqual(27.001);
     expect(result.y).toBeLessThanOrEqual(27.001);
     expect(checkCollision(result.x, result.y, PLAYER_COLLISION_RADIUS, map)).toBe(false);
+  });
+});
+
+describe('water and swim mechanics', () => {
+  /** A 3×1 map: grass | water (bank.W) | open water. */
+  function waterMap(): CollisionMap {
+    // bank mask -1 = dry, 0..255 = water tile (0 = fully wet centre)
+    return {
+      width: 3,
+      height: 1,
+      tileWidth: 32,
+      tileHeight: 32,
+      collision: [0, 1, 1],
+      water: [-1, 0b00010000, 0], // tile 1: bank W mask; tile 2: fully wet
+    };
+  }
+
+  it('water tiles no longer block movement — the player can walk into them', () => {
+    const map = waterMap();
+    // Start just left of the water tile boundary (x = 20), walk right 60 steps of 1px
+    let x = 20;
+    for (let i = 0; i < 60; i++) x = moveWithCollision({ x, y: 16 }, 1, 0, map).x;
+    // Should have moved well past the tile boundary (32) into the water
+    expect(x).toBeGreaterThan(32);
+  });
+
+  it('touchesWater returns true when feet are on a fully-wet tile', () => {
+    const map = waterMap();
+    // Centre of the third tile (fully wet, bank mask 0 = isWet is true for all positions)
+    // We use tile 2 (x = 64..96, centre = 80) — but that tile has bank mask 0 which means no land at all,
+    // so isWet(...) returns true.  Test at centre of that tile.
+    expect(touchesWater(80, 16, map)).toBe(true);
+  });
+
+  it('touchesWater returns false when feet are on a dry tile', () => {
+    const map = waterMap();
+    expect(touchesWater(16, 16, map)).toBe(false);
+  });
+
+  it('paceAt returns WATER_PACE when feet are on a fully-wet tile', () => {
+    const map = waterMap();
+    expect(paceAt(80, 16, map)).toBe(WATER_PACE);
+  });
+
+  it('paceAt returns normal pace on dry land', () => {
+    const map = waterMap();
+    expect(paceAt(16, 16, map)).toBe(1);
   });
 });

@@ -30,6 +30,8 @@ export const CLIPS: Record<PlayerAction, ActionClip> = {
   sit: { frames: 4, frameMs: 500 },
   sleep: { frames: 4, frameMs: 600 },
   celebrate: { frames: 4, frameMs: 150 },
+  // 4-frame breaststroke cycle: arms pull forward then back, pace-scaled like walk/run
+  swim: { frames: 4, frameMs: 300 },
 };
 
 const VIEW_OF: Record<Facing, RigView> = {
@@ -824,6 +826,26 @@ export function poseFor(action: PlayerAction, view: RigView, i: number): Pose {
         yaw, crouch: pump * 0.4,
         fx: 1, fy: -19 + pump, bx: 7, by: -19 + pump,
         ffx: -2, fbx: 3,
+      };
+    }
+    case 'swim': {
+      // breaststroke: body pitched forward in the water, arms cycling in a pull→recover pattern.
+      // Frame 0: catch (arms extended forward), Frame 1: pull (arms sweeping back), Frame 2: glide (arms trailing),
+      // Frame 3: recover (arms returning forward under the body). Legs are hidden below the water line (ankles low).
+      const pullPhase = [0, 1, 0, -0.5][i % 4]; // arm forward (+) vs back (-)
+      const armUp = [3, 1, 0, 2][i % 4]!;        // how far the hands lift
+      const fwdArm = pullPhase >= 0 ? pullPhase * 4.5 : pullPhase * 2;
+      return {
+        yaw,
+        lean: 2.8,
+        leanDir: LEAN_DIR[view],
+        crouch: 1.5,
+        hy: -0.3,
+        // arms out wide and forward/back
+        fx: -2 + fwdArm, fy: -(12 + armUp), fz: 6,
+        bx: 4 + fwdArm, by: -(12 + armUp), bz: -6,
+        // feet submerged / trailing low
+        ffx: 0, ffy: -1, fbx: 2, fby: -1,
       };
     }
     case 'idle':

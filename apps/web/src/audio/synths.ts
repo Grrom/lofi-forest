@@ -540,6 +540,37 @@ export function createFootstepBuffer(
   return buffer;
 }
 
+/**
+ * A short water-entry splash: low-passed noise burst that swells briefly and dies, like a plunge into a shallow pond.
+ */
+export function createSplashBuffer(ctx: AudioContext, durationSec = 0.32): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  const size = Math.max(1, Math.floor(sampleRate * durationSec));
+  const buffer = ctx.createBuffer(1, size, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  const dt = 1 / sampleRate;
+  const alpha = (hz: number) => dt / (1 / (2 * Math.PI * hz) + dt);
+  // A wide band-pass: high-pass at ~200 Hz clears rumble, low-pass at ~1800 Hz keeps it liquid-sounding
+  const highAlpha = alpha(1800);
+  const lowAlpha = alpha(200);
+  let upper = 0, lower = 0;
+
+  for (let i = 0; i < size; i++) {
+    const t = i / sampleRate;
+    const white = Math.random() * 2 - 1;
+    upper += highAlpha * (white - upper);
+    lower += lowAlpha * (white - lower);
+    // Sharp attack (~4 ms), then decays with a small secondary swell at ~30 ms (droplets)
+    const attack = Math.min(1, t / 0.004);
+    const main = Math.pow(1 - i / size, 2.2);
+    const drip = 0.18 * Math.exp(-Math.pow((t - 0.03) / 0.012, 2));
+    const envelope = attack * (main + drip);
+    data[i] = Math.max(-1, Math.min(1, (upper - lower) * envelope * 0.75));
+  }
+  return buffer;
+}
+
 /** A bird call made from sine sweeps: a quick run of high chirps, or an owl's two low hoots. */
 export function createBirdCallBuffer(ctx: AudioContext, call: 'chirp' | 'hoot'): AudioBuffer {
   const sampleRate = ctx.sampleRate || 44100;

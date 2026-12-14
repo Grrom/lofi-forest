@@ -18,7 +18,8 @@ export type PlayerAction =
   | 'sit'
   | 'vibe'
   | 'sleep'
-  | 'celebrate';
+  | 'celebrate'
+  | 'swim';
 export type PomoBadge = 'none' | 'focus' | 'break';
 
 export interface Outfit {

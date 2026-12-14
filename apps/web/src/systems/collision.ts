@@ -6,6 +6,8 @@ export const PLAYER_COLLISION_RADIUS = 10;
 export const STEER_LOOK_PX = 12;
 /** The furthest a walker will sidestep to get past it. Anything wider is a wall, and is simply walked into. */
 export const STEER_REACH_PX = 24;
+/** Swimming speed as a share of normal walking speed. */
+export const WATER_PACE = 0.55;
 
 export interface CollisionMap {
   width: number;
@@ -23,10 +25,14 @@ export interface CollisionMap {
   pace?: number[];
 }
 
-/** How fast feet at (x, y) can walk, as a share of normal. */
+/** How fast feet at (x, y) can walk, as a share of normal. Water tiles use WATER_PACE regardless of map.pace. */
 export function paceAt(x: number, y: number, map: CollisionMap): number {
   const tx = Math.floor(x / map.tileWidth), ty = Math.floor(y / map.tileHeight);
   if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return 1;
+  if (map.water) {
+    const bank = map.water[ty * map.width + tx] ?? -1;
+    if (bank >= 0 && isWet(bank, x - tx * map.tileWidth, y - ty * map.tileHeight)) return WATER_PACE;
+  }
   return map.pace?.[ty * map.width + tx] ?? 1;
 }
 
@@ -85,7 +91,7 @@ export function circleAreaOverlap(cx: number, cy: number, radius: number, area: 
 }
 
 /** Whether any of the footprint of feet at (x, y) is in water. */
-function touchesWater(x: number, y: number, map: CollisionMap): boolean {
+export function touchesWater(x: number, y: number, map: CollisionMap): boolean {
   if (!map.water) return false;
   const { x: rx, y: ry } = FOOTPRINT, d = Math.SQRT1_2;
   const ring = [[0, 0], [rx, 0], [-rx, 0], [0, ry], [0, -ry], [rx * d, ry * d], [rx * d, -ry * d], [-rx * d, ry * d], [-rx * d, -ry * d]] as const;
@@ -146,7 +152,6 @@ export function checkCollision(
     }
   }
 
-  if (touchesWater(x, y, map)) return true;
   return (map.boxes ?? []).some((b) => circleAreaOverlap(x, y, radius, b));
 }
 

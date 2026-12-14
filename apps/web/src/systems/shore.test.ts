@@ -22,18 +22,17 @@ function river(): CollidableMap & CollisionMap {
 }
 
 describe('shore collision', () => {
-  it('lets feet onto the bank and keeps the whole of them out of the water', () => {
+  it('lets feet walk through the bank and into the water (water is now enterable)', () => {
     const map = river();
     expect((map as CollidableMap).water).toEqual([-1, BANK.W, 0]);
-    // tile finding still treats water tiles as solid
+    // tile finding still treats water tiles as solid for NPCs / pathfinding
     expect(map.collision).toEqual([0, 1, 1]);
 
     let x = 16;
     for (let i = 0; i < 60; i++) x = moveWithCollision({ x, y: 16 }, 1, 0, map).x;
-    // the leading edge of the feet is on the water tile's bank, and no further than the bank (ragged by 2px) reaches
+    // water is enterable: the player crosses the bank fully into the water tile (toe > BANK_LAND_PX)
     const toe = x + FOOTPRINT.x;
-    expect(toe).toBeGreaterThan(32 + 4);
-    expect(toe).toBeLessThanOrEqual(32 + BANK_LAND_PX + 2);
+    expect(toe).toBeGreaterThan(32 + BANK_LAND_PX);
   });
 });
 

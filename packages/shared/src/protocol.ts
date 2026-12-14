@@ -55,6 +55,7 @@ const VALID_ACTIONS = new Set<string>([
   'vibe',
   'sleep',
   'celebrate',
+  'swim',
 ]);
 const VALID_POMO = new Set<string>(['none', 'focus', 'break']);
 const VALID_EMOTES = new Set<string>(EMOTE_IDS);

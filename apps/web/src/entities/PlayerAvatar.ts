@@ -61,7 +61,7 @@ const RIG_STATUS_Y = -76;
 const BUBBLE_ANCHOR_DROP = -8;
 const HAT_CLEARANCE = 8;
 
-const isStride = (a: PlayerAction) => a === 'walk' || a === 'run';
+const isStride = (a: PlayerAction) => a === 'walk' || a === 'run' || a === 'swim';
 
 /** Both jumps lift the whole figure off its shadow. */
 const isJump = (a: PlayerAction) => a === 'jump' || a === 'runjump';

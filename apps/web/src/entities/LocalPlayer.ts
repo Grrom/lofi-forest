@@ -26,8 +26,10 @@ import {
   steerAround,
   checkCollision,
   paceAt,
+  touchesWater,
   STEER_LOOK_PX,
 } from '../systems/collision';
+import { audioEngine } from '../audio/AudioEngine';
 import { findPath } from '../systems/pathfinding';
 import { FastTravelSystem, defaultFastTravelSystem } from '../systems/FastTravelSystem';
 import { spawnParticleBurst } from '../engine/particles';
@@ -137,6 +139,8 @@ export class LocalPlayer {
   private jumpBufferedUntilMs = 0;
   private previousActionBeforeCelebrate: PlayerAction = 'idle';
   private lastEmoteTime = -Infinity;
+  /** Whether the player was in water on the previous frame, for detecting the dry→wet transition. */
+  private wasInWater = false;
   private unsubStorage?: () => void;
   private unsubPomo?: () => void;
 
@@ -425,9 +429,10 @@ export class LocalPlayer {
     return this.jumpUntilMs;
   }
 
-  /** A short hop you can steer in mid-air; not while sitting, sleeping or celebrating, or already airborne. */
+  /** A short hop you can steer in mid-air; not while sitting, sleeping, celebrating, swimming, or already airborne. */
   private tryJump(now: number): void {
     if (this.action === 'sit' || this.action === 'sleep' || this.action === 'celebrate') return;
+    if (this.wasInWater || touchesWater(this.x, this.y, this.collisionMap)) return;
     if (now < this.jumpUntilMs) {
       // still in the air: remember the press so it isn't lost
       this.jumpBufferedUntilMs = now + JUMP_BUFFER_MS;
@@ -1159,6 +1164,21 @@ export class LocalPlayer {
     // Airborne: whatever the legs were doing, the pose is the jump until it lands
     if (Date.now() < this.jumpUntilMs && this.action !== 'celebrate') {
       this.action = this.jumpAction;
+    }
+
+    // Swimming: if in water and not jumping/celebrating, override walk/run/idle with swim
+    const nowInWater = touchesWater(this.x, this.y, this.collisionMap);
+    if (!this.wasInWater && nowInWater) {
+      // Dry → wet transition: fire splash sound and particle once
+      audioEngine.playSplash();
+      if (this.layers) {
+        spawnParticleBurst(this.x, this.y, this.layers.entityLayer);
+      }
+    }
+    this.wasInWater = nowInWater;
+    // 'sit' can't reach here: the sitting block above returns early every tick while seated.
+    if (nowInWater && Date.now() >= this.jumpUntilMs && this.action !== 'celebrate' && this.action !== 'sleep') {
+      this.action = 'swim';
     }
 
     // Door check: stepping onto a door moves to paired door

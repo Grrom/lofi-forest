@@ -150,6 +150,18 @@ export function sample(action: PlayerAction, tMs: number): AnimationSample {
       }
     }
 
+    case 'swim': {
+      // gentle bob in the water: a slow sinusoidal rise/fall (period 1200 ms) to suggest buoyancy
+      const phase = (tMs % 1200) / 1200;
+      const bob = Math.sin(phase * 2 * Math.PI) * 1.5;
+      return {
+        offsetY: bob,
+        scaleX: 1,
+        scaleY: 1,
+        rotation: 0,
+      };
+    }
+
     default:
       return {
         offsetY: 0,
