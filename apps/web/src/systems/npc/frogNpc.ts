@@ -63,6 +63,8 @@ const FLEE_PLAYER_SPEED = 14;
 const HOP_HEIGHT_PX = 7;
 /** Probability of a sitting frog choosing to hop into nearby water on each decision tick. */
 const SWIM_PROB = 0.06;
+/** How fast a frog glides through water once swimming, same idea as a duck's paddle speed. */
+const SWIM_PX_PER_S = 9;
 
 function hash(a: number, b: number, c: number): number {
   let n = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1442695041);
@@ -327,7 +329,8 @@ export function stepFrogNpc(npc: FrogNpcState, ctx: NpcWorldContext): void {
     return;
   }
 
-  // Swimming: float/bob in water, then hop back to shore
+  // Swimming: glide gently between nearby water points, like a duck paddling, then head back to shore.
+  // No hopping (and so no 'leap' pose) while actually in the water.
   if (npc.state === 'swimming') {
     npc.pose = 'swim';
     npc.altitude = 0;
@@ -342,6 +345,20 @@ export function stepFrogNpc(npc: FrogNpcState, ctx: NpcWorldContext): void {
         npc.y = npc.homeY;
         settle(npc, ctx.nowMs);
       }
+      return;
+    }
+    const dx = npc.goalX - npc.x, dy = npc.goalY - npc.y, dist = Math.hypot(dx, dy);
+    if (dist < 3) {
+      const next = findNearbyWaterPoint(npc);
+      if (next) {
+        npc.goalX = next.x;
+        npc.goalY = next.y;
+      }
+    } else {
+      const step = SWIM_PX_PER_S * Math.max(0, Math.min(0.25, ctx.dtSec));
+      npc.x += (dx / dist) * Math.min(step, dist);
+      npc.y += (dy / dist) * Math.min(step, dist);
+      if (Math.abs(dx) > 1) npc.facing = dx >= 0 ? 'right' : 'left';
     }
     return;
   }
@@ -405,6 +422,8 @@ export function debugSendFrogToWater(npc: FrogNpcState, nowMs: number): boolean 
   if (!waterPt) return false;
   npc.x = waterPt.x;
   npc.y = waterPt.y;
+  npc.goalX = waterPt.x;
+  npc.goalY = waterPt.y;
   npc.altitude = 0;
   npc.state = 'swimming';
   npc.pose = 'swim';

@@ -5,7 +5,7 @@ import { parseTiledMap } from '../../engine/tiled';
 import { renderFrogPixels } from '../../entities/FrogNpc';
 import { renderSnailPixels } from '../../entities/SnailNpc';
 import { fireLevelFor } from '../../engine/ambientFx';
-import { frogTargetActivity, spawnFrogsForMap, stepFrogNpc } from './frogNpc';
+import { debugSendFrogToWater, frogTargetActivity, spawnFrogsForMap, stepFrogNpc } from './frogNpc';
 import { snailTargetActivity, spawnSnailsForMap, stepSnailNpc } from './snailNpc';
 import { makeStandable } from './standable';
 import type { NpcWorldContext } from './types';
@@ -89,6 +89,30 @@ describe('frog NPCs', () => {
       expect(swimmedAtSomePoint).toBe(true);
       expect(returnedToLand).toBe(true);
     }
+  });
+
+  it('glides through the water while swimming instead of hopping', () => {
+    const frogs = spawnFrogsForMap(map, { nowMs: 0 });
+    const f = frogs.find((fr) =>
+      ([[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const).some(
+        ([dx, dy]) => fr.canSwim(fr.homeX + dx * 20, fr.homeY + dy * 20)
+      )
+    );
+    if (!f) return; // no water near any frog spawn on this map, skip
+    expect(debugSendFrogToWater(f, 0)).toBe(true);
+    const positions: Array<[number, number]> = [];
+    let leaped = false;
+    for (let t = 0; t < 5000; t += 50) {
+      stepFrogNpc(f, ctxAt(t, 0));
+      positions.push([f.x, f.y]);
+      if (f.pose === 'leap') leaped = true;
+    }
+    let totalMoved = 0;
+    for (let i = 1; i < positions.length; i++) {
+      totalMoved += Math.hypot(positions[i]![0] - positions[i - 1]![0], positions[i]![1] - positions[i - 1]![1]);
+    }
+    expect(totalMoved).toBeGreaterThan(5);
+    expect(leaped).toBe(false);
   });
 });
 
