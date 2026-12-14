@@ -23,14 +23,26 @@ const ctxAt = (nowMs: number, soak: number, over: Partial<NpcWorldContext> = {})
 });
 
 describe('frog NPCs', () => {
-  it('spawn deterministically, always present, and doze by the shore on dry ground', () => {
+  it('spawns deterministically and is always present', () => {
     const a = spawnFrogsForMap(map, { nowMs: 0 });
     const b = spawnFrogsForMap(map, { nowMs: 0 });
     expect(a.length).toBeGreaterThan(0);
     expect(a.map((f) => [f.x, f.y])).toEqual(b.map((f) => [f.x, f.y]));
+  });
+
+  it('stays put by the shore on dry ground, apart from the rare leisure swim', () => {
+    const a = spawnFrogsForMap(map, { nowMs: 0 });
+    const can = makeStandable(map);
     expect(frogTargetActivity(ctxAt(0, 0))).toBe(0);
     for (let t = 0; t < 60_000; t += 50) for (const f of a) stepFrogNpc(f, ctxAt(t, 0));
-    expect(a.every((f) => f.state === 'sitting' && f.x === f.homeX && f.y === f.homeY)).toBe(true);
+    // Dormant (non-croaking, non-roaming) on a dry day; a frog may still be away on a leisure swim
+    // (or the hop to/from it), but is otherwise at home, and never ends up somewhere unstandable.
+    expect(
+      a.every((f) => {
+        if (f.state === 'swimming' || (f.state === 'hopping' && f.canSwim(f.x, f.y))) return true;
+        return f.state === 'sitting' && f.x === f.homeX && f.y === f.homeY && can(f.x, f.y);
+      })
+    ).toBe(true);
   });
 
   it('get lively and roam on wet ground, then hop back to the shore when it dries', () => {

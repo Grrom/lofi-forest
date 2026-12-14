@@ -129,27 +129,32 @@ export function spawnDucksForMap(map: ParsedTiledMap, options: SpawnDucksOptions
     const seed = ducks.length + 1;
     const waypoints = open.filter((o) => Math.hypot(o.x - spot.x, o.y - spot.y) <= POOL_RADIUS_PX).map(({ x, y }) => ({ x, y }));
 
-    // Find nearby dry-shore spots adjacent to this pool
+    // Find dry-shore spots adjacent to this pool. A big pool's water can be far from any shore at the
+    // spawn point itself, so scan out from every waypoint the duck actually swims to, not just home.
     const bankSpots: Array<{ x: number; y: number }> = [];
-    // Scan the nearby tiles for dry-shore candidates adjacent to water
+    const seen = new Set<string>();
     const scanRadTiles = Math.ceil(BANK_SCAN_RADIUS_PX / tw) + 1;
-    const cx = Math.floor(spot.x / tw);
-    const cy = Math.floor(spot.y / th);
-    for (let dy = -scanRadTiles; dy <= scanRadTiles; dy++) {
-      for (let dx = -scanRadTiles; dx <= scanRadTiles; dx++) {
-        const bx = (cx + dx) * tw + tw / 2;
-        const by = (cy + dy) * th + th / 2;
-        if (Math.hypot(bx - spot.x, by - spot.y) > BANK_SCAN_RADIUS_PX) continue;
-        if (!isDryShore(bx, by)) continue;
-        // must be adjacent to at least one water tile
-        const adjWater = waterAt(bx - tw, by) || waterAt(bx + tw, by) || waterAt(bx, by - th) || waterAt(bx, by + th)
-          || waterAt(bx - tw * 0.5, by - th * 0.5) || waterAt(bx + tw * 0.5, by - th * 0.5)
-          || waterAt(bx - tw * 0.5, by + th * 0.5) || waterAt(bx + tw * 0.5, by + th * 0.5);
-        if (!adjWater) continue;
-        bankSpots.push({ x: bx, y: by });
-        if (bankSpots.length >= 3) break;
+    scan: for (const w of waypoints) {
+      const cx = Math.floor(w.x / tw);
+      const cy = Math.floor(w.y / th);
+      for (let dy = -scanRadTiles; dy <= scanRadTiles; dy++) {
+        for (let dx = -scanRadTiles; dx <= scanRadTiles; dx++) {
+          const bx = (cx + dx) * tw + tw / 2;
+          const by = (cy + dy) * th + th / 2;
+          if (Math.hypot(bx - w.x, by - w.y) > BANK_SCAN_RADIUS_PX) continue;
+          const key = `${bx},${by}`;
+          if (seen.has(key)) continue;
+          if (!isDryShore(bx, by)) continue;
+          // must be adjacent to at least one water tile
+          const adjWater = waterAt(bx - tw, by) || waterAt(bx + tw, by) || waterAt(bx, by - th) || waterAt(bx, by + th)
+            || waterAt(bx - tw * 0.5, by - th * 0.5) || waterAt(bx + tw * 0.5, by - th * 0.5)
+            || waterAt(bx - tw * 0.5, by + th * 0.5) || waterAt(bx + tw * 0.5, by + th * 0.5);
+          if (!adjWater) continue;
+          seen.add(key);
+          bankSpots.push({ x: bx, y: by });
+          if (bankSpots.length >= 3) break scan;
+        }
       }
-      if (bankSpots.length >= 3) break;
     }
 
     ducks.push({

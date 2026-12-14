@@ -367,19 +367,20 @@ export function stepFrogNpc(npc: FrogNpcState, ctx: NpcWorldContext): void {
   // sitting
   npc.pose = 'sit';
   if (ctx.nowMs < npc.stateEndsAtMs) return;
-  if (!awake) {
-    // asleep: nothing to do but sit there
-    npc.stateEndsAtMs = ctx.nowMs + 4000;
-    return;
-  }
 
-  // Occasional leisurely hop into nearby water
+  // Occasional leisurely hop into nearby water: frogs enjoy a dip on dry days too, not just when lively from rain.
   if (hash(npc.seed, Math.floor(ctx.nowMs / 500), 6123) < SWIM_PROB) {
     const waterPt = findNearbyWaterPoint(npc);
     if (waterPt) {
       startJourney(npc, waterPt.x, waterPt.y, ctx.nowMs, HOP_MS, true);
       return;
     }
+  }
+
+  if (!awake) {
+    // asleep: nothing to do but sit there
+    npc.stateEndsAtMs = ctx.nowMs + 4000;
+    return;
   }
 
   const roll = hash(npc.seed, Math.floor(ctx.nowMs / 500), 6117);
