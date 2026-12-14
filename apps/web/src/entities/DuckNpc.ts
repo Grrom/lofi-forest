@@ -70,7 +70,7 @@ const ROWS: Record<DuckPose, readonly string[]> = {
     '.SMSSSSMMMCC....',
     '..SMMMMMMMM.....',
   ],
-  // standing/preening on dry bank: full body visible, feet on ground, head up
+  // standing/preening on dry bank: full body visible, two webbed feet planted apart, head up
   stand: [
     '.........ggG....',
     '........gGGEG...',
@@ -80,9 +80,9 @@ const ROWS: Record<DuckPose, readonly string[]> = {
     '........MCCC....',
     '......MMMCCCC...',
     '.....SSSMMCCC...',
-    '.....SMMMMMCC...',
-    '.....KMMMMM.....',
-    '......KK........',
+    '....SM....MMCC..',
+    '....KK....KKC...',
+    '...KKK....KKK...',
   ],
 };
 
