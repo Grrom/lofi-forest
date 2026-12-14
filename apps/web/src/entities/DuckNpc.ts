@@ -70,6 +70,20 @@ const ROWS: Record<DuckPose, readonly string[]> = {
     '.SMSSSSMMMCC....',
     '..SMMMMMMMM.....',
   ],
+  // standing/preening on dry bank: full body visible, feet on ground, head up
+  stand: [
+    '.........ggG....',
+    '........gGGEG...',
+    '........GGGGKKK.',
+    '........GGG.....',
+    '.........NN.....',
+    '........MCCC....',
+    '......MMMCCCC...',
+    '.....SSSMMCCC...',
+    '.....SMMMMMCC...',
+    '.....KMMMMM.....',
+    '......KK........',
+  ],
 };
 
 export function renderDuckPixels(species: DuckNpcState['species'], pose: DuckPose): Pix {
@@ -108,15 +122,18 @@ export class DuckNpcEntity {
       this.lastTexKey = texKey;
       this.sprite.texture = duckTexture(s.species, s.pose);
     }
-    // a slow bob on the water
-    const bob = Math.floor((nowMs + s.seed * 413) / 900) % 2;
+    const onBank = s.state === 'onBank' || s.state === 'toBank';
+    // bob only applies on water; no bob when on the bank
+    const bob = onBank ? 0 : Math.floor((nowMs + s.seed * 413) / 900) % 2;
     const x = Math.round(s.x);
     const y = Math.round(s.y);
     this.sprite.scale.x = s.facing === 'left' ? -1 : 1;
     this.sprite.position.set(x, y + bob);
     this.water.clear();
-    // the waterline under the body
-    this.water.rect(x - 7, y + 1, 14, 1).fill({ color: PAL.water.shimmer, alpha: 0.45 });
+    if (!onBank) {
+      // the waterline under the body
+      this.water.rect(x - 7, y + 1, 14, 1).fill({ color: PAL.water.shimmer, alpha: 0.45 });
+    }
     const age = nowMs - s.ringBornAtMs;
     if (age >= 0 && age < RING_LIFE_MS) {
       const t = age / RING_LIFE_MS;

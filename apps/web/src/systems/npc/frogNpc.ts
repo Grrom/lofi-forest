@@ -9,8 +9,8 @@ import type { ParsedTiledMap } from '../../engine/tiled';
 import { makeStandable, pathIsStandable, type StandableFn } from './standable';
 import type { NpcWorldContext } from './types';
 
-export type FrogBehaviorState = 'sitting' | 'croaking' | 'hopping';
-export type FrogPose = 'sit' | 'croak' | 'crouch' | 'leap';
+export type FrogBehaviorState = 'sitting' | 'croaking' | 'hopping' | 'swimming';
+export type FrogPose = 'sit' | 'croak' | 'crouch' | 'leap' | 'swim';
 
 export interface FrogSpot {
   x: number;
@@ -49,6 +49,8 @@ export interface FrogNpcState {
   pose: FrogPose;
   /** Whether a spot is dry land a frog can sit on (never water, walls or trees). */
   canStand: StandableFn;
+  /** Whether a point is open water the frog can enter for a swim break. */
+  canSwim: (x: number, y: number) => boolean;
 }
 
 const ROAM_RADIUS_PX = 60;
@@ -59,6 +61,8 @@ const CROUCH_MS = 140;
 const FLEE_RADIUS_PX = 34;
 const FLEE_PLAYER_SPEED = 14;
 const HOP_HEIGHT_PX = 7;
+/** Probability of a sitting frog choosing to hop into nearby water on each decision tick. */
+const SWIM_PROB = 0.06;
 
 function hash(a: number, b: number, c: number): number {
   let n = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1442695041);
@@ -88,6 +92,15 @@ export function spawnFrogsForMap(map: ParsedTiledMap, options: SpawnFrogsOptions
   const nowMs = options.nowMs ?? Date.now();
 
   const canStand = makeStandable(map);
+
+  // Build canSwim closure: checks that the tile at (x,y) is water
+  const canSwim = (x: number, y: number): boolean => {
+    const tx = Math.floor(x / tw);
+    const ty = Math.floor(y / th);
+    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return false;
+    return isWater(map.ground[ty * map.width + tx] ?? 0);
+  };
+
   const candidates: Array<{ x: number; y: number; score: number }> = [];
   const nearWater = (tx: number, ty: number) => {
     for (let dy = -1; dy <= 1; dy++) {
@@ -151,6 +164,7 @@ export function spawnFrogsForMap(map: ParsedTiledMap, options: SpawnFrogsOptions
       activity: 0,
       pose: 'sit',
       canStand,
+      canSwim,
     });
   }
   return chosen;
@@ -163,11 +177,11 @@ export function frogTargetActivity(ctx: NpcWorldContext): number {
   return ctx.isRaining ? Math.max(damp, 0.7) : damp;
 }
 
-function startJourney(npc: FrogNpcState, goalX: number, goalY: number, nowMs: number, durationMs: number): void {
+function startJourney(npc: FrogNpcState, goalX: number, goalY: number, nowMs: number, durationMs: number, allowWater = false): void {
   npc.goalX = goalX;
   npc.goalY = goalY;
   npc.hopsLeft = Math.max(1, Math.ceil(Math.hypot(goalX - npc.x, goalY - npc.y) / HOP_LENGTH_PX));
-  if (!startHop(npc, nowMs, durationMs)) settle(npc, nowMs);
+  if (!startHop(npc, nowMs, durationMs, allowWater)) settle(npc, nowMs);
 }
 
 /** Stop where it is and sit for a bit (a hop that would have landed in water or a wall ends the journey). */
@@ -182,8 +196,9 @@ function settle(npc: FrogNpcState, nowMs: number): void {
 // How far each try may turn away from the straight line to the goal when something is in the way.
 const HOP_TURNS = [0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8, Math.PI];
 
-/** Plan the next leg of the journey, bending round water and walls; false when every direction is blocked. */
-function startHop(npc: FrogNpcState, nowMs: number, durationMs: number): boolean {
+/** Plan the next leg of the journey, bending round water and walls; false when every direction is blocked.
+ * When `allowWater` is true, landing in water is accepted as a valid hop destination. */
+function startHop(npc: FrogNpcState, nowMs: number, durationMs: number, allowWater = false): boolean {
   const dx = npc.goalX - npc.x, dy = npc.goalY - npc.y;
   const dist = Math.hypot(dx, dy) || 1;
   const leg = Math.min(dist, HOP_LENGTH_PX);
@@ -192,6 +207,11 @@ function startHop(npc: FrogNpcState, nowMs: number, durationMs: number): boolean
   for (const turn of HOP_TURNS) {
     const tx = npc.x + Math.cos(base + turn) * leg, ty = npc.y + Math.sin(base + turn) * leg;
     if (pathIsStandable(npc.canStand, npc.x, npc.y, tx, ty)) {
+      found = { x: tx, y: ty };
+      break;
+    }
+    // When allowWater is set, also accept landing in water (but only the destination tile, not the full path)
+    if (allowWater && npc.canSwim(tx, ty)) {
       found = { x: tx, y: ty };
       break;
     }
@@ -207,6 +227,36 @@ function startHop(npc: FrogNpcState, nowMs: number, durationMs: number): boolean
   npc.hopDurationMs = durationMs;
   npc.state = 'hopping';
   return true;
+}
+
+/** Try to find a nearby water point a frog could hop into. Returns null when none in range. */
+function findNearbyWaterPoint(npc: FrogNpcState): { x: number; y: number } | null {
+  // Try a handful of hop-length-scaled offsets in random directions (similar to birdNpc's flyDown candidate loop)
+  const angles = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, Math.PI, (5 * Math.PI) / 4, (3 * Math.PI) / 2, (7 * Math.PI) / 4];
+  for (const angle of angles) {
+    for (let r = 1; r <= 2; r++) {
+      const tx = npc.x + Math.cos(angle) * HOP_LENGTH_PX * r;
+      const ty = npc.y + Math.sin(angle) * HOP_LENGTH_PX * r;
+      if (npc.canSwim(tx, ty)) return { x: tx, y: ty };
+    }
+  }
+  return null;
+}
+
+/** Find the nearest known land spot to return to after a swim. */
+function nearestLandSpot(npc: FrogNpcState): { x: number; y: number } {
+  // Try spots, then home
+  let best: { x: number; y: number } = { x: npc.homeX, y: npc.homeY };
+  let bestDist = Math.hypot(npc.homeX - npc.x, npc.homeY - npc.y);
+  for (const s of npc.spots) {
+    if (!npc.canStand(s.x, s.y)) continue;
+    const d = Math.hypot(s.x - npc.x, s.y - npc.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = s;
+    }
+  }
+  return best;
 }
 
 /**
@@ -225,7 +275,17 @@ export function stepFrogNpc(npc: FrogNpcState, ctx: NpcWorldContext): void {
       const dist = Math.hypot(npc.x - p.x, npc.y - p.y);
       if (dist < FLEE_RADIUS_PX && (p.speed >= FLEE_PLAYER_SPEED || p.action === 'walk' || p.action === 'run' || p.action === 'jump' || p.action === 'runjump')) {
         const dx = npc.x - p.x, dy = npc.y - p.y, len = Math.hypot(dx, dy) || 1;
-        startJourney(npc, npc.x + (dx / len) * 34, npc.y + (dy / len) * 22, ctx.nowMs, FLEE_HOP_MS);
+        const fleeX = npc.x + (dx / len) * 34;
+        const fleeY = npc.y + (dy / len) * 22;
+        // Try land escape first
+        const prevState = npc.state;
+        const prevHopsLeft = npc.hopsLeft;
+        startJourney(npc, fleeX, fleeY, ctx.nowMs, FLEE_HOP_MS, false);
+        const landFled = npc.state === 'hopping' && (prevState !== 'hopping' || npc.hopsLeft !== prevHopsLeft);
+        if (!landFled) {
+          // Land escape blocked; try water escape (classic startled-frog-jumps-in behavior)
+          startJourney(npc, fleeX, fleeY, ctx.nowMs, FLEE_HOP_MS, true);
+        }
         break;
       }
     }
@@ -246,9 +306,40 @@ export function stepFrogNpc(npc: FrogNpcState, ctx: NpcWorldContext): void {
       npc.y = npc.hopToY;
       npc.altitude = 0;
       npc.hopsLeft -= 1;
+
+      // Check if we just hopped into water
+      if (npc.canSwim(npc.x, npc.y)) {
+        // Enter swimming state
+        npc.state = 'swimming';
+        npc.pose = 'swim';
+        npc.altitude = 0;
+        npc.hopsLeft = 0;
+        npc.stateEndsAtMs = ctx.nowMs + 2000 + Math.round(hash(npc.seed, Math.floor(ctx.nowMs / 1000), 6125) * 4000);
+        return;
+      }
+
       if (npc.hopsLeft > 0 && Math.hypot(npc.goalX - npc.x, npc.goalY - npc.y) > 2 && startHop(npc, ctx.nowMs, npc.hopDurationMs)) {
         // on to the next leg
       } else {
+        settle(npc, ctx.nowMs);
+      }
+    }
+    return;
+  }
+
+  // Swimming: float/bob in water, then hop back to shore
+  if (npc.state === 'swimming') {
+    npc.pose = 'swim';
+    npc.altitude = 0;
+    if (ctx.nowMs >= npc.stateEndsAtMs) {
+      // Hop back to nearest land spot
+      const land = nearestLandSpot(npc);
+      startJourney(npc, land.x, land.y, ctx.nowMs, HOP_MS, false);
+      // If blocked (unusual), teleport back to home as a last resort
+      const afterSwimState = npc.state as FrogBehaviorState;
+      if (afterSwimState !== 'hopping') {
+        npc.x = npc.homeX;
+        npc.y = npc.homeY;
         settle(npc, ctx.nowMs);
       }
     }
@@ -281,6 +372,16 @@ export function stepFrogNpc(npc: FrogNpcState, ctx: NpcWorldContext): void {
     npc.stateEndsAtMs = ctx.nowMs + 4000;
     return;
   }
+
+  // Occasional leisurely hop into nearby water
+  if (hash(npc.seed, Math.floor(ctx.nowMs / 500), 6123) < SWIM_PROB) {
+    const waterPt = findNearbyWaterPoint(npc);
+    if (waterPt) {
+      startJourney(npc, waterPt.x, waterPt.y, ctx.nowMs, HOP_MS, true);
+      return;
+    }
+  }
+
   const roll = hash(npc.seed, Math.floor(ctx.nowMs / 500), 6117);
   if (roll < 0.35) {
     npc.state = 'croaking';

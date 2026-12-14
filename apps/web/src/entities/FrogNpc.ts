@@ -75,6 +75,13 @@ const FROG_ROWS: Record<FrogPose, readonly string[]> = {
     '.S........S.',
     'SS........SS',
   ],
+  // only the head and eyes poke above the waterline, body submerged
+  swim: [
+    '..HH....HH..',
+    '.HEPH..HPEH.',
+    '.HHHHHHHHHH.',
+    'HMMMMMMMMMMH',
+  ],
 };
 
 export function renderFrogPixels(pose: FrogPose): Pix {

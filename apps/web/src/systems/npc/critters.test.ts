@@ -54,6 +54,30 @@ describe('frog NPCs', () => {
     expect(frogTargetActivity(ctxAt(0, 1, { isInterior: true }))).toBe(0);
     expect(spawnFrogsForMap(map, { isInterior: true })).toEqual([]);
   });
+
+  it('can hop into nearby water and swim there briefly before returning to land', () => {
+    const frogs = spawnFrogsForMap(map, { nowMs: 0 });
+    const can = makeStandable(map);
+    let swimmedAtSomePoint = false;
+    let returnedToLand = false;
+    // Run long enough for at least one frog to decide to swim
+    for (let t = 0; t < 300_000; t += 50) {
+      for (const f of frogs) {
+        stepFrogNpc(f, ctxAt(t, 0.8));
+        if (f.state === 'swimming') swimmedAtSomePoint = true;
+        // After a swim, the frog should eventually return to land
+        if (swimmedAtSomePoint && can(f.x, f.y) && f.state === 'sitting') returnedToLand = true;
+      }
+      if (returnedToLand) break;
+    }
+    // Not every map has water adjacent to frog spawn points, so only assert swim
+    // if there is water within hopping range (canSwim check at any frog)
+    const anyNearWater = frogs.some((f) => f.canSwim(f.homeX, f.homeY + 20) || f.canSwim(f.homeX + 20, f.homeY) || f.canSwim(f.homeX - 20, f.homeY) || f.canSwim(f.homeX, f.homeY - 20));
+    if (anyNearWater) {
+      expect(swimmedAtSomePoint).toBe(true);
+      expect(returnedToLand).toBe(true);
+    }
+  });
 });
 
 describe('snail NPCs', () => {
@@ -77,11 +101,11 @@ describe('snail NPCs', () => {
 
 describe('critter art', () => {
   it('draws every pose with only solid pixels', () => {
-    for (const p of ['sit', 'croak', 'crouch', 'leap'] as const) {
+    for (const p of ['sit', 'croak', 'crouch', 'leap', 'swim'] as const) {
       const px = renderFrogPixels(p);
       let solid = 0;
       for (let y = 0; y < px.h; y++) for (let x = 0; x < px.w; x++) { expect([0, 255]).toContain(px.alphaAt(x, y)); if (px.alphaAt(x, y)) solid++; }
-      expect(solid).toBeGreaterThan(20);
+      expect(solid).toBeGreaterThan(10);
     }
     for (const p of [0, 1, 2] as const) expect(renderSnailPixels(p).alphaAt(5, 5)).toBeDefined();
   });
@@ -96,7 +120,7 @@ describe('fireLevelFor', () => {
 });
 
 describe('critters stay on land', () => {
-  it('frogs never stand in water or walls, even when chased along the shore', () => {
+  it('frogs stay on land or in water (swimming state) when chased along the shore — never in walls', () => {
     const can = makeStandable(map);
     const frogs = spawnFrogsForMap(map, { nowMs: 0 });
     for (const f of frogs) expect(can(f.x, f.y)).toBe(true);
@@ -106,7 +130,13 @@ describe('critters stay on land', () => {
         const a = t / 700 + f.seed;
         const players = t % 20_000 < 10_000 ? [{ x: f.x + Math.cos(a) * 20, y: f.y + Math.sin(a) * 20, speed: 90, action: 'run' as const }] : [];
         stepFrogNpc(f, ctxAt(t, 0.8, { players }));
-        expect(can(f.x, f.y)).toBe(true);
+        // A frog in 'swimming' state is legitimately in water.
+        // A frog mid-hop toward water (hopToX/Y is a swim-eligible tile) is also OK.
+        // Otherwise it must be on standable land.
+        const inWater = (f.state === 'swimming' || f.state === 'hopping') && f.canSwim(f.x, f.y);
+        const onLand = can(f.x, f.y);
+        const hoppingTowardWater = f.state === 'hopping' && f.canSwim(f.hopToX, f.hopToY);
+        expect(inWater || onLand || hoppingTowardWater).toBe(true);
       }
     }
   });

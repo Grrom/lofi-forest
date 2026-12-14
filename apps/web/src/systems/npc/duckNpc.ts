@@ -8,8 +8,8 @@ import { canopyMetrics, treeLook } from '../../engine/trees/treeArt';
 import { isMoving } from './stillness';
 import type { NpcWorldContext } from './types';
 
-export type DuckState = 'paddling' | 'floating' | 'dabbling' | 'fleeing' | 'sleeping';
-export type DuckPose = 'swim' | 'paddle' | 'dabble' | 'sleep';
+export type DuckState = 'paddling' | 'floating' | 'dabbling' | 'fleeing' | 'sleeping' | 'toBank' | 'onBank';
+export type DuckPose = 'swim' | 'paddle' | 'dabble' | 'sleep' | 'stand';
 
 export interface DuckNpcState {
   id: string;
@@ -34,15 +34,22 @@ export interface DuckNpcState {
   /** Open-water spots this duck swims between. */
   waypoints: ReadonlyArray<{ x: number; y: number }>;
   isWater: (x: number, y: number) => boolean;
+  /** Nearby dry-shore spots the duck can occasionally waddle onto. */
+  bankSpots: ReadonlyArray<{ x: number; y: number }>;
 }
 
 const PADDLE_PX_PER_S = 9;
+const WADDLE_PX_PER_S = 6;
 const FLEE_PX_PER_S = 34;
 const FLEE_RADIUS_PX = 60;
 const POOL_RADIUS_PX = 130;
 /** A duck is wider than a point: the water has to reach this far either side of it. */
 const MARGIN_X = 9;
 const MARGIN_Y = 6;
+/** How close a bank spot must be to the pool edge. */
+const BANK_SCAN_RADIUS_PX = 56;
+/** Probability of a floating duck choosing to waddle to a bank spot on each decision tick. */
+const BANK_PROB = 0.07;
 
 function hash(a: number, b: number, c: number): number {
   let n = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1442695041);
@@ -87,6 +94,21 @@ export function spawnDucksForMap(map: ParsedTiledMap, options: SpawnDucksOptions
     waterAt(x - MARGIN_X, y - MARGIN_Y) && waterAt(x + MARGIN_X, y - MARGIN_Y) &&
     waterAt(x - MARGIN_X, y + MARGIN_Y) && waterAt(x + MARGIN_X, y + MARGIN_Y);
 
+  /** True when a point is dry, within map bounds, and not under a tree canopy. */
+  const isDryShore = (x: number, y: number): boolean => {
+    const tx = Math.floor(x / tw);
+    const ty = Math.floor(y / th);
+    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return false;
+    if (covered(x, y)) return false;
+    // must not be water
+    if (waterAt(x, y)) return false;
+    // must not be blocked by an entity (e.g. tree trunk, bush)
+    const idx = ty * map.width + tx;
+    const e = map.entities[idx] ?? 0;
+    if (e !== 0 && e !== GID.TALL_GRASS) return false;
+    return true;
+  };
+
   const open: Array<{ x: number; y: number; order: number }> = [];
   for (let ty = 0; ty < map.height; ty++) {
     for (let tx = 0; tx < map.width; tx++) {
@@ -106,6 +128,30 @@ export function spawnDucksForMap(map: ParsedTiledMap, options: SpawnDucksOptions
     if (ducks.some((d) => Math.hypot(d.homeX - spot.x, d.homeY - spot.y) < spacing)) continue;
     const seed = ducks.length + 1;
     const waypoints = open.filter((o) => Math.hypot(o.x - spot.x, o.y - spot.y) <= POOL_RADIUS_PX).map(({ x, y }) => ({ x, y }));
+
+    // Find nearby dry-shore spots adjacent to this pool
+    const bankSpots: Array<{ x: number; y: number }> = [];
+    // Scan the nearby tiles for dry-shore candidates adjacent to water
+    const scanRadTiles = Math.ceil(BANK_SCAN_RADIUS_PX / tw) + 1;
+    const cx = Math.floor(spot.x / tw);
+    const cy = Math.floor(spot.y / th);
+    for (let dy = -scanRadTiles; dy <= scanRadTiles; dy++) {
+      for (let dx = -scanRadTiles; dx <= scanRadTiles; dx++) {
+        const bx = (cx + dx) * tw + tw / 2;
+        const by = (cy + dy) * th + th / 2;
+        if (Math.hypot(bx - spot.x, by - spot.y) > BANK_SCAN_RADIUS_PX) continue;
+        if (!isDryShore(bx, by)) continue;
+        // must be adjacent to at least one water tile
+        const adjWater = waterAt(bx - tw, by) || waterAt(bx + tw, by) || waterAt(bx, by - th) || waterAt(bx, by + th)
+          || waterAt(bx - tw * 0.5, by - th * 0.5) || waterAt(bx + tw * 0.5, by - th * 0.5)
+          || waterAt(bx - tw * 0.5, by + th * 0.5) || waterAt(bx + tw * 0.5, by + th * 0.5);
+        if (!adjWater) continue;
+        bankSpots.push({ x: bx, y: by });
+        if (bankSpots.length >= 3) break;
+      }
+      if (bankSpots.length >= 3) break;
+    }
+
     ducks.push({
       id: `duck_${ducks.length}`,
       kind: 'duck',
@@ -127,15 +173,33 @@ export function spawnDucksForMap(map: ParsedTiledMap, options: SpawnDucksOptions
       ringY: spot.y,
       waypoints,
       isWater,
+      bankSpots,
     });
   }
   return ducks;
 }
 
-function clearPath(duck: DuckNpcState, to: { x: number; y: number }): boolean {
+/**
+ * Returns true when the straight path from duck's current position to `to` is clear.
+ * When `fromDry` is true the duck may start from a non-water tile (e.g. a bank spot)
+ * but must end up in water; intermediate points starting from dry land are skipped
+ * until the path enters water, then it must stay in water.
+ */
+function clearPath(duck: DuckNpcState, to: { x: number; y: number }, fromDry = false): boolean {
   const n = Math.max(1, Math.ceil(Math.hypot(to.x - duck.x, to.y - duck.y) / 6));
+  let enteredWater = false;
   for (let i = 1; i <= n; i++) {
-    if (!duck.isWater(duck.x + ((to.x - duck.x) * i) / n, duck.y + ((to.y - duck.y) * i) / n)) return false;
+    const px = duck.x + ((to.x - duck.x) * i) / n;
+    const py = duck.y + ((to.y - duck.y) * i) / n;
+    const inWater = duck.isWater(px, py);
+    if (inWater) enteredWater = true;
+    if (!inWater) {
+      // Allow dry start if fromDry and we haven't entered water yet
+      if (fromDry && !enteredWater) continue;
+      // Allow dry end only for the last segment (the bank spot itself)
+      if (i === n && fromDry) continue;
+      return false;
+    }
   }
   return true;
 }
@@ -150,13 +214,15 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
   const { nowMs } = ctx;
   const dt = Math.max(0, Math.min(0.25, ctx.dtSec));
 
+  // Flee check: works from water and from bank
   const threat = ctx.players.find((p) => isMoving(p) && Math.hypot(duck.x - p.x, duck.y - p.y) < FLEE_RADIUS_PX);
   if (threat && duck.state !== 'fleeing') {
+    const onBank = duck.state === 'onBank' || duck.state === 'toBank';
     let best: { x: number; y: number } | null = null;
     let bestDistance = Math.hypot(duck.x - threat.x, duck.y - threat.y) + 8;
     for (const w of duck.waypoints) {
       const d = Math.hypot(w.x - threat.x, w.y - threat.y);
-      if (d > bestDistance && Math.hypot(w.x - duck.x, w.y - duck.y) < 80 && clearPath(duck, w)) {
+      if (d > bestDistance && Math.hypot(w.x - duck.x, w.y - duck.y) < 80 && clearPath(duck, w, onBank)) {
         best = w;
         bestDistance = d;
       }
@@ -169,22 +235,62 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
     }
   }
 
-  if (duck.state === 'fleeing' || duck.state === 'paddling') {
+  if (duck.state === 'fleeing' || duck.state === 'paddling' || duck.state === 'toBank') {
     const dx = duck.targetX - duck.x;
     const dy = duck.targetY - duck.y;
     const dist = Math.hypot(dx, dy);
-    const speed = duck.state === 'fleeing' ? FLEE_PX_PER_S : PADDLE_PX_PER_S;
+    const speed = duck.state === 'fleeing' ? FLEE_PX_PER_S : duck.state === 'toBank' ? WADDLE_PX_PER_S : PADDLE_PX_PER_S;
     if (dist <= Math.max(1, speed * dt)) {
       duck.x = duck.targetX;
       duck.y = duck.targetY;
-      duck.state = 'floating';
-      duck.untilMs = nowMs + 1200 + Math.round(hash(duck.seed, duck.step, 9107) * 3500);
+      if (duck.state === 'toBank') {
+        duck.state = 'onBank';
+        duck.pose = 'stand';
+        // Stay on the bank for 3-8 seconds
+        duck.untilMs = nowMs + 3000 + Math.round(hash(duck.seed, duck.step, 9113) * 5000);
+      } else {
+        duck.state = 'floating';
+        duck.untilMs = nowMs + 1200 + Math.round(hash(duck.seed, duck.step, 9107) * 3500);
+      }
     } else {
       duck.x += (dx / dist) * speed * dt;
       duck.y += (dy / dist) * speed * dt;
       if (Math.abs(dx) > 1) duck.facing = dx >= 0 ? 'right' : 'left';
-      duck.pose = Math.floor((nowMs + duck.seed * 71) / (duck.state === 'fleeing' ? 120 : 320)) % 2 === 0 ? 'swim' : 'paddle';
+      if (duck.state === 'toBank') {
+        duck.pose = 'stand';
+      } else {
+        duck.pose = Math.floor((nowMs + duck.seed * 71) / (duck.state === 'fleeing' ? 120 : 320)) % 2 === 0 ? 'swim' : 'paddle';
+      }
       if (duck.state === 'fleeing' && nowMs - duck.ringBornAtMs > 420) ripple(duck, nowMs);
+    }
+    return;
+  }
+
+  // On the bank: stand around for a while then waddle back to water
+  if (duck.state === 'onBank') {
+    duck.pose = 'stand';
+    if (nowMs >= duck.untilMs) {
+      // Waddle back to the nearest waypoint
+      let nearest: { x: number; y: number } | null = null;
+      let nearestDist = Infinity;
+      for (const w of duck.waypoints) {
+        const d = Math.hypot(w.x - duck.x, w.y - duck.y);
+        if (d < nearestDist) {
+          nearestDist = d;
+          nearest = w;
+        }
+      }
+      if (nearest) {
+        duck.state = 'paddling';
+        duck.targetX = nearest.x;
+        duck.targetY = nearest.y;
+      } else {
+        // Fallback: go home
+        duck.state = 'paddling';
+        duck.targetX = duck.homeX;
+        duck.targetY = duck.homeY;
+      }
+      duck.step += 1;
     }
     return;
   }
@@ -210,6 +316,17 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
   duck.pose = 'swim';
   if (nowMs < duck.untilMs) return;
   duck.step += 1;
+
+  // Occasional bank visit (only when awake, floating, and bank spots exist)
+  if (duck.bankSpots.length > 0 && hash(duck.seed, duck.step, 9115) < BANK_PROB) {
+    const bi = Math.floor(hash(duck.seed, duck.step, 9117) * duck.bankSpots.length);
+    const bank = duck.bankSpots[bi]!;
+    duck.state = 'toBank';
+    duck.targetX = bank.x;
+    duck.targetY = bank.y;
+    return;
+  }
+
   if (hash(duck.seed, duck.step, 9109) < 0.3) {
     duck.state = 'dabbling';
     duck.untilMs = nowMs + 1600;

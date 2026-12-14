@@ -196,7 +196,7 @@ describe('sparrows and robins', () => {
 });
 
 describe('ducks', () => {
-  it('stay on the water, dabble, flee someone running at the bank and sleep at night', () => {
+  it('paddle on the water, dabble, flee someone running at the bank and sleep at night', () => {
     const ducks = spawnDucksForMap(map, { nowMs: 0 });
     expect(ducks.length).toBeGreaterThan(0);
     const states = new Set<string>();
@@ -205,7 +205,9 @@ describe('ducks', () => {
       for (const d of ducks) {
         stepDuckNpc(d, ctxAt(t));
         states.add(d.state);
-        expect(d.isWater(d.x, d.y)).toBe(true);
+        // A duck is either in water, or on the bank (toBank/onBank states are legitimate dry-land positions)
+        const onBank = d.state === 'onBank' || d.state === 'toBank';
+        expect(d.isWater(d.x, d.y) || onBank).toBe(true);
       }
     }
     expect(states.has('paddling')).toBe(true);
@@ -215,6 +217,26 @@ describe('ducks', () => {
     expect(duck.state).toBe('fleeing');
     for (let i = 0; i < 200; i++, t += 50) stepDuckNpc(duck, ctxAt(t, {}, 'night'));
     expect(duck.state).toBe('sleeping');
+  });
+
+  it('occasionally waddle onto the bank and return to the water on their own', () => {
+    const ducks = spawnDucksForMap(map, { nowMs: 0 });
+    // Only run the test when at least one duck has bank spots (map-dependent)
+    const ducksWithBanks = ducks.filter((d) => d.bankSpots.length > 0);
+    if (ducksWithBanks.length === 0) return; // no bank spots on this map, skip
+    let onBankAtSomePoint = false;
+    let returnedToWaterAfterBank = false;
+    let wasOnBank = false;
+    for (let t = 0; t < 600_000; t += 50) {
+      for (const d of ducksWithBanks) {
+        stepDuckNpc(d, ctxAt(t));
+        if (d.state === 'onBank') { onBankAtSomePoint = true; wasOnBank = true; }
+        if (wasOnBank && d.isWater(d.x, d.y)) { returnedToWaterAfterBank = true; wasOnBank = false; }
+      }
+      if (returnedToWaterAfterBank) break;
+    }
+    expect(onBankAtSomePoint).toBe(true);
+    expect(returnedToWaterAfterBank).toBe(true);
   });
 });
 
@@ -272,7 +294,7 @@ describe('bird art', () => {
       expect(painted(renderBirdPixels('sparrow', pose))).toBe(true);
       expect(painted(renderBirdPixels('robin', pose))).toBe(true);
     }
-    for (const pose of ['swim', 'paddle', 'dabble', 'sleep'] as const) expect(painted(renderDuckPixels('drake', pose))).toBe(true);
+    for (const pose of ['swim', 'paddle', 'dabble', 'sleep', 'stand'] as const) expect(painted(renderDuckPixels('drake', pose))).toBe(true);
     for (const pose of ['front', 'side', 'blink'] as const) expect(painted(renderOwlPixels(pose))).toBe(true);
   });
 });
