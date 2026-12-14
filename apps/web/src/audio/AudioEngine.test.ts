@@ -182,23 +182,23 @@ describe('AudioEngine', () => {
 
   // Acceptance criterion:
   // AudioEngine creates the channel and applies pref changes (test with mock context).
-  it('AudioEngine creates the chatter channel and applies pref changes (test with mock context)', () => {
-    expect(engine.channels.chatter).toBeDefined();
-    expect(engine.channels.chatter.gain.value).toBe(0.5);
-    expect(engine.channels.chatter.connect).toHaveBeenCalledWith(engine.channels.master);
+  it('AudioEngine creates the npcs channel and applies pref changes (test with mock context)', () => {
+    expect(engine.channels.npcs).toBeDefined();
+    expect(engine.channels.npcs.gain.value).toBe(0.5);
+    expect(engine.channels.npcs.connect).toHaveBeenCalledWith(engine.channels.master);
 
     mockCtx.currentTime = 15.0;
-    StorageManager.update({ volumes: { chatter: 0.25 } });
+    StorageManager.update({ volumes: { npcs: 0.25 } });
 
-    expect(engine.channels.chatter.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+    expect(engine.channels.npcs.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
       0.25,
       15.0 + 0.05
     );
     expect(engine.channels.master.gain.linearRampToValueAtTime).not.toHaveBeenCalled();
 
     mockCtx.currentTime = 20.0;
-    engine.setVolume('chatter', 0.8);
-    expect(engine.channels.chatter.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
+    engine.setVolume('npcs', 0.8);
+    expect(engine.channels.npcs.gain.linearRampToValueAtTime).toHaveBeenCalledWith(
       0.8,
       20.0 + 0.05
     );
@@ -267,7 +267,7 @@ describe('AudioEngine', () => {
     await engine.emitters.register('fire_1', {
       x: 300,
       y: 100,
-      channel: 'campfire',
+      channel: 'environment',
       radius: 200,
       falloff: 1.5,
       volume: 0.8,
@@ -279,7 +279,7 @@ describe('AudioEngine', () => {
     expect(handle).toBeDefined();
     expect(handle.gainNode).not.toBeNull();
     expect(handle.pannerNode).not.toBeNull();
-    expect(handle.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.campfire);
+    expect(handle.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.environment);
 
     // Listener at emitter position -> gain = 0.8, pan = 0
     mockCtx.currentTime = 1.0;
@@ -317,27 +317,27 @@ describe('AudioEngine', () => {
     expect(handle.gainNode!.gain.value).toBe(0);
   });
 
-  it('routes emitters to campfire, ambience, and chatter channels and applies variation', async () => {
+  it('routes emitters to environment, environment, and npcs channels and applies variation', async () => {
     const mockBuffer = { duration: 12 } as AudioBuffer;
 
     await engine.emitters.register('e_campfire', {
       x: 0,
       y: 0,
-      channel: 'campfire',
+      channel: 'environment',
       radius: 200,
       buffer: mockBuffer,
     });
     await engine.emitters.register('e_ambience', {
       x: 100,
       y: 0,
-      channel: 'ambience',
+      channel: 'environment',
       radius: 200,
       buffer: mockBuffer,
     });
     await engine.emitters.register('e_chatter', {
       x: 200,
       y: 0,
-      channel: 'chatter',
+      channel: 'npcs',
       radius: 200,
       buffer: mockBuffer,
     });
@@ -346,9 +346,9 @@ describe('AudioEngine', () => {
     const amb = engine.emitters.get('e_ambience')!;
     const chat = engine.emitters.get('e_chatter')!;
 
-    expect(cf.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.campfire);
-    expect(amb.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.ambience);
-    expect(chat.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.chatter);
+    expect(cf.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.environment);
+    expect(amb.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.environment);
+    expect(chat.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.npcs);
 
     expect(cf.source!.loop).toBe(true);
     expect(cf.source!.playbackRate.value).not.toBe(amb.source!.playbackRate.value);
@@ -364,7 +364,7 @@ describe('AudioEngine', () => {
       await engine.emitters.register('timed_emitter', {
         x: 300,
         y: 100,
-        channel: 'campfire',
+        channel: 'environment',
         radius: 200,
         buffer: mockBuffer,
       });
@@ -419,7 +419,7 @@ describe('AudioEngine', () => {
           x: 128,
           y: 64,
           kind: 'loop',
-          channel: 'ambience',
+          channel: 'environment',
           src: 'vinyl',
           radius: 160,
         },
@@ -509,7 +509,7 @@ describe('AudioEngine', () => {
 
     const handle = engine.emitters.get('pub_record_player')!;
     expect(handle).toBeDefined();
-    expect(handle.spec.channel).toBe('ambience');
+    expect(handle.spec.channel).toBe('environment');
     expect(handle.filterNode).not.toBeNull();
     expect(handle.filterNode!.type).toBe('lowpass');
     expect(handle.source).not.toBeNull();
@@ -520,14 +520,14 @@ describe('AudioEngine', () => {
     expect(handle.source!.connect).toHaveBeenCalledWith(handle.filterNode);
     expect(handle.filterNode!.connect).toHaveBeenCalledWith(handle.gainNode);
     expect(handle.gainNode!.connect).toHaveBeenCalledWith(handle.pannerNode);
-    expect(handle.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.ambience);
+    expect(handle.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.environment);
 
     // Must NOT route to the music channel
     expect(handle.source!.connect).not.toHaveBeenCalledWith(engine.channels.music);
     expect(handle.filterNode!.connect).not.toHaveBeenCalledWith(engine.channels.music);
     expect(handle.gainNode!.connect).not.toHaveBeenCalledWith(engine.channels.music);
     expect(handle.pannerNode!.connect).not.toHaveBeenCalledWith(engine.channels.music);
-    expect(engine.channels.ambience.connect).not.toHaveBeenCalledWith(engine.channels.music);
+    expect(engine.channels.environment.connect).not.toHaveBeenCalledWith(engine.channels.music);
 
     // BGM stays music-only and never starts a crackle synth
     const bgmBuf = { duration: 30 } as AudioBuffer;
@@ -536,12 +536,12 @@ describe('AudioEngine', () => {
     const bufferSources = mockCtx.createBufferSource.mock.results.map((r: any) => r.value);
     const bgmSource = bufferSources.find((s: any) => s.buffer === bgmBuf);
     expect(bgmSource).toBeDefined();
-    expect(bgmSource.connect).not.toHaveBeenCalledWith(engine.channels.ambience);
+    expect(bgmSource.connect).not.toHaveBeenCalledWith(engine.channels.environment);
   });
 
   // Acceptance criterion:
   // "Entering a biome with `roomTone` ramps the chatter-channel room tone up; leaving ramps it down."
-  it('Entering a biome with roomTone ramps the chatter-channel room tone up; leaving ramps it down', () => {
+  it('Entering a biome with roomTone ramps the npcs-channel room tone up; leaving ramps it down', () => {
     const pubBiome: BiomeDef = {
       id: 'pub',
       name: 'Cozy Pub',
@@ -582,7 +582,7 @@ describe('AudioEngine', () => {
     });
 
     expect(engine.roomToneGain).toBeDefined();
-    expect(engine.roomToneGain.connect).toHaveBeenCalledWith(engine.channels.chatter);
+    expect(engine.roomToneGain.connect).toHaveBeenCalledWith(engine.channels.npcs);
     expect(engine.roomToneGain.gain.value).toBe(0);
 
     // Enter biome with roomTone
@@ -605,7 +605,7 @@ describe('AudioEngine', () => {
 
   // Acceptance criterion:
   // "Two chatter groups get different pitch/offset."
-  it('Two chatter groups get different pitch/offset and fade with proximity', async () => {
+  it('Two npcs groups get different pitch/offset and fade with proximity', async () => {
     await engine.syncMapEmitters({
       tileWidth: 32,
       tileHeight: 32,
@@ -616,7 +616,7 @@ describe('AudioEngine', () => {
           x: 100,
           y: 100,
           kind: 'chatter',
-          channel: 'chatter',
+          channel: 'npcs',
           radius: 160,
         },
         {
@@ -625,7 +625,7 @@ describe('AudioEngine', () => {
           x: 500,
           y: 100,
           kind: 'chatter',
-          channel: 'chatter',
+          channel: 'npcs',
           radius: 160,
         },
       ],
@@ -636,8 +636,8 @@ describe('AudioEngine', () => {
 
     expect(groupA.source).not.toBeNull();
     expect(groupB.source).not.toBeNull();
-    expect(groupA.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.chatter);
-    expect(groupB.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.chatter);
+    expect(groupA.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.npcs);
+    expect(groupB.pannerNode!.connect).toHaveBeenCalledWith(engine.channels.npcs);
 
     // Different pitch (playbackRate) and playback offset
     expect(groupA.source!.playbackRate.value).not.toBe(groupB.source!.playbackRate.value);
@@ -711,7 +711,7 @@ describe('AudioEngine', () => {
     await engine.emitters.register('vinyl_ok', {
       x: 100,
       y: 100,
-      channel: 'ambience',
+      channel: 'environment',
       kind: 'crackle',
       assetId: 'record_player',
       radius: 200,
@@ -719,7 +719,7 @@ describe('AudioEngine', () => {
     await engine.emitters.register('chatter_ok', {
       x: 200,
       y: 100,
-      channel: 'chatter',
+      channel: 'npcs',
       kind: 'chatter',
       assetId: 'npc_group',
       radius: 200,
@@ -736,7 +736,7 @@ describe('AudioEngine', () => {
     await engine.emitters.register('vinyl_fallback', {
       x: 100,
       y: 100,
-      channel: 'ambience',
+      channel: 'environment',
       kind: 'crackle',
       assetId: 'record_player',
       radius: 200,
@@ -744,7 +744,7 @@ describe('AudioEngine', () => {
     await engine.emitters.register('chatter_fallback', {
       x: 200,
       y: 100,
-      channel: 'chatter',
+      channel: 'npcs',
       kind: 'chatter',
       assetId: 'npc_group',
       radius: 200,
@@ -823,8 +823,8 @@ describe('AudioEngine', () => {
   it('synthesizes wind ambience fallback, swells during occasional gusts, and muffles indoors', async () => {
     const { evaluateWind, GUST_WINDOW_MS } = await import('../engine/wind');
     vi.spyOn(mockLoader, 'loadAudioBuffer').mockResolvedValue(null);
-    expect(engine.channels.wind).toBeDefined();
-    expect(engine.channels.wind.gain.value).toBe(0.5);
+    expect(engine.channels.weather).toBeDefined();
+    expect(engine.channels.weather.gain.value).toBe(0.5);
 
     await engine.startAmbience();
     expect(engine.isWindNoiseSource()).toBe(true);
@@ -871,7 +871,7 @@ describe('AudioEngine', () => {
     await engine.emitters.register('trees_0_0', {
       x: 100,
       y: 100,
-      channel: 'ambience',
+      channel: 'environment',
       kind: 'rustle',
       radius: 256,
       volume: 0.25,

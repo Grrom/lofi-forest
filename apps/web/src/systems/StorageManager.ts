@@ -14,21 +14,19 @@ export interface ProfilePrefs {
 export interface VolumePrefs {
   master: number;
   music: number;
-  rain: number;
-  wind: number;
-  campfire: number;
-  ambience: number;
-  chatter: number;
+  player: number;
+  npcs: number;
+  weather: number;
+  environment: number;
 }
 
 const VOLUME_KEYS: (keyof VolumePrefs)[] = [
   'master',
   'music',
-  'rain',
-  'wind',
-  'campfire',
-  'ambience',
-  'chatter',
+  'player',
+  'npcs',
+  'weather',
+  'environment',
 ];
 
 export type PomoPreset = '25/5' | '50/10' | 'custom';
@@ -82,11 +80,10 @@ export const DEFAULT_PREFERENCES: StoragePrefs = deepFreeze({
   volumes: {
     master: 0.8,
     music: 0.6,
-    rain: 0.5,
-    wind: 0.5,
-    campfire: 0.5,
-    ambience: 0.5,
-    chatter: 0.5,
+    player: 0.5,
+    npcs: 0.5,
+    weather: 0.5,
+    environment: 0.5,
   },
   pomo: {
     preset: '25/5',

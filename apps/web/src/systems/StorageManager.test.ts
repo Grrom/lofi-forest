@@ -23,11 +23,10 @@ const DOCUMENTED_DEFAULTS = {
   volumes: {
     master: 0.8,
     music: 0.6,
-    rain: 0.5,
-    wind: 0.5,
-    campfire: 0.5,
-    ambience: 0.5,
-    chatter: 0.5,
+    player: 0.5,
+    npcs: 0.5,
+    weather: 0.5,
+    environment: 0.5,
   },
   pomo: {
     preset: '25/5' as const,
@@ -64,11 +63,10 @@ describe('StorageManager', () => {
       volumes: {
         master: 0.8,
         music: 0.6,
-        rain: 0.5,
-        wind: 0.5,
-        campfire: 0.5,
-        ambience: 0.5,
-        chatter: 0.5,
+        player: 0.5,
+        npcs: 0.5,
+        weather: 0.5,
+        environment: 0.5,
       },
       pomo: {
         preset: '25/5',
@@ -185,17 +183,17 @@ describe('StorageManager', () => {
     it('performs deep partial merges on nested objects without overwriting siblings', () => {
       update({
         volumes: {
-          rain: 0.1,
+          player: 0.1,
         },
       });
 
       const prefs = get();
-      expect(prefs.volumes.rain).toBe(0.1);
+      expect(prefs.volumes.player).toBe(0.1);
       expect(prefs.volumes.master).toBe(DOCUMENTED_DEFAULTS.volumes.master);
       expect(prefs.volumes.music).toBe(DOCUMENTED_DEFAULTS.volumes.music);
-      expect(prefs.volumes.campfire).toBe(DOCUMENTED_DEFAULTS.volumes.campfire);
-      expect(prefs.volumes.ambience).toBe(DOCUMENTED_DEFAULTS.volumes.ambience);
-      expect(prefs.volumes.chatter).toBe(DOCUMENTED_DEFAULTS.volumes.chatter);
+      expect(prefs.volumes.environment).toBe(DOCUMENTED_DEFAULTS.volumes.environment);
+      expect(prefs.volumes.npcs).toBe(DOCUMENTED_DEFAULTS.volumes.npcs);
+      expect(prefs.volumes.npcs).toBe(DOCUMENTED_DEFAULTS.volumes.npcs);
     });
 
     it('drops unknown keys on load and sanitizes profile name', () => {
@@ -362,8 +360,8 @@ describe('StorageManager', () => {
 
     // Acceptance criterion:
     // Default prefs include `chatter: 0.5`; stored prefs without `chatter` load with the default.
-    it('default prefs include chatter: 0.5 and stored prefs without chatter load with the default', () => {
-      expect(get().volumes.chatter).toBe(0.5);
+    it('default prefs include npcs: 0.5 and stored prefs without npcs load with the default', () => {
+      expect(get().volumes.npcs).toBe(0.5);
 
       resetStorageManager();
       localStorage.setItem(
@@ -372,9 +370,8 @@ describe('StorageManager', () => {
           volumes: {
             master: 0.7,
             music: 0.4,
-            rain: 0.3,
-            campfire: 0.2,
-            ambience: 0.1,
+            player: 0.3,
+            environment: 0.2,
           },
         })
       );
@@ -383,48 +380,47 @@ describe('StorageManager', () => {
       expect(loaded.volumes).toEqual({
         master: 0.7,
         music: 0.4,
-        rain: 0.3,
-        wind: 0.5,
-        campfire: 0.2,
-        ambience: 0.1,
-        chatter: 0.5,
+        player: 0.3,
+        npcs: 0.5,
+        weather: 0.5,
+        environment: 0.2,
       });
     });
 
     // Acceptance criterion:
     // Out-of-range or wrong-type `chatter` is clamped or defaulted like other channels.
-    it('out-of-range or wrong-type chatter is clamped or defaulted like other channels', () => {
+    it('out-of-range or wrong-type npcs is clamped or defaulted like other channels', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { chatter: 3 } }));
-      expect(get().volumes.chatter).toBe(1);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { npcs: 3 } }));
+      expect(get().volumes.npcs).toBe(1);
 
       resetStorageManager();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { chatter: -0.4 } }));
-      expect(get().volumes.chatter).toBe(0);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { npcs: -0.4 } }));
+      expect(get().volumes.npcs).toBe(0);
 
       resetStorageManager();
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { chatter: 'loud' } }));
-      expect(get().volumes.chatter).toBe(0.5);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { npcs: 'loud' } }));
+      expect(get().volumes.npcs).toBe(0.5);
       expect(warnSpy).toHaveBeenCalledTimes(1);
 
-      update({ volumes: { chatter: 1.5 } });
-      expect(get().volumes.chatter).toBe(1);
+      update({ volumes: { npcs: 1.5 } });
+      expect(get().volumes.npcs).toBe(1);
 
-      update({ volumes: { chatter: -1 } });
-      expect(get().volumes.chatter).toBe(0);
+      update({ volumes: { npcs: -1 } });
+      expect(get().volumes.npcs).toBe(0);
 
-      update({ volumes: { chatter: 0.35 } });
-      update({ volumes: { chatter: 'invalid' as unknown as number } });
-      expect(get().volumes.chatter).toBe(0.35);
+      update({ volumes: { npcs: 0.35 } });
+      update({ volumes: { npcs: 'invalid' as unknown as number } });
+      expect(get().volumes.npcs).toBe(0.35);
     });
 
-    it('persists and validates wind volume and weather setting', () => {
-      expect(get().volumes.wind).toBe(0.5);
+    it('persists and validates weather volume and weather setting', () => {
+      expect(get().volumes.weather).toBe(0.5);
       expect(get().weather).toBe('auto');
 
-      update({ volumes: { wind: 0.72 }, weather: 'rain' });
-      expect(get().volumes.wind).toBe(0.72);
+      update({ volumes: { weather: 0.72 }, weather: 'rain' });
+      expect(get().volumes.weather).toBe(0.72);
       expect(get().weather).toBe('rain');
 
       // Wind is a base layer, not a weather setting; invalid values keep current/default
@@ -433,8 +429,8 @@ describe('StorageManager', () => {
 
       resetStorageManager();
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { wind: 2.5 }, weather: 'wind' }));
-      expect(get().volumes.wind).toBe(1);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify({ volumes: { weather: 2.5 }, weather: 'wind' }));
+      expect(get().volumes.weather).toBe(1);
       expect(get().weather).toBe('auto');
       expect(warnSpy).toHaveBeenCalledTimes(1);
     });

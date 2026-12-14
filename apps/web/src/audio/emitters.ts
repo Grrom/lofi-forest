@@ -7,7 +7,7 @@ import {
   type EmitterVariation,
 } from '@lofi/shared';
 
-export type EmitterChannel = 'campfire' | 'ambience' | 'chatter';
+export type EmitterChannel = 'environment' | 'npcs';
 
 export const DEFAULT_EMITTER_RADIUS = 320;
 export const DEFAULT_EMITTER_FALLOFF = 1.5;
@@ -154,7 +154,7 @@ export function treeEmittersFromParsedMap(
     spec: {
       x: cell.x / cell.count,
       y: cell.y / cell.count,
-      channel: 'ambience' as const,
+      channel: 'environment' as const,
       kind: 'rustle' as const,
       radius: TREE_RUSTLE_RADIUS,
       volume: 0.15 + 0.15 * Math.min(1, cell.count / 8),
@@ -278,9 +278,9 @@ export function variation(
 }
 
 export function channelForEmitterKind(kind: EmitterKind | string | undefined): EmitterChannel {
-  if (kind === 'crackle') return 'ambience';
-  if (kind === 'walla' || kind === 'chatter') return 'chatter';
-  return 'ambience';
+  if (kind === 'crackle') return 'environment';
+  if (kind === 'walla' || kind === 'chatter') return 'npcs';
+  return 'environment';
 }
 
 /**
@@ -371,7 +371,7 @@ export function mapEmittersFromParsedMap(
       spec: {
         x: cf.x + tw / 2,
         y: cf.y + th / 2,
-        channel: 'campfire',
+        channel: 'environment',
         kind: 'crackle',
         soundKey: cf.src || 'campfire',
         radius: cf.radius ?? DEFAULT_EMITTER_RADIUS,
@@ -394,7 +394,7 @@ export function mapEmittersFromParsedMap(
     const fallbackKey =
       kind === 'crackle' || kind === 'walla' || kind === 'chatter' || kind === 'rustle'
         ? undefined
-        : 'ambience';
+        : 'environment';
     const soundKey = src || em.assetId || fallbackKey;
     const variationBounds = asset?.emitter?.variation
       ? {

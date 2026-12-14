@@ -39,7 +39,7 @@ export const WIND_INDOOR_GAIN = 0.35;
 export const WIND_UPDATE_INTERVAL_MS = 250;
 export const WIND_RAMP_SEC = 0.28;
 
-export type MixerChannel = 'master' | 'music' | 'rain' | 'wind' | 'campfire' | 'ambience' | 'chatter';
+export type MixerChannel = 'master' | 'music' | 'player' | 'npcs' | 'weather' | 'environment';
 export type BiomeAmbienceChannel = 'forest' | 'rain' | 'pub';
 export type { EmitterChannel, EmitterSpec, MapEmittersSource } from './emitters';
 
@@ -224,7 +224,7 @@ export class EmitterManager {
     }
 
     gainNode.gain.value = initGain;
-    const destChannel = channels[entry.spec.channel] ?? channels.ambience;
+    const destChannel = channels[entry.spec.channel] ?? channels.environment;
 
     if (pannerNode) {
       pannerNode.pan.value = initPan;
@@ -445,7 +445,7 @@ export class AudioEngine {
   private unlockListeners = new Set<() => void>();
   private lastVolumes: VolumePrefs = { ...StorageManager.get().volumes };
 
-  // 7 mixer channels: master, music, rain, wind, campfire, ambience, chatter
+  // 6 mixer channels: master, music, player, npcs, weather, environment
   public channels!: Record<MixerChannel, GainNode>;
   // 3 global biome mix ambient channels: forest, rain, pub (campfire is spatial via EmitterManager)
   public biomeGains!: Record<BiomeAmbienceChannel, GainNode>;
@@ -587,52 +587,47 @@ export class AudioEngine {
     const masterGain = ctx.createGain();
     masterGain.connect(ctx.destination);
 
-    // 2. 5 mixer sub-channels -> master
+    // 2. 4 mixer sub-channels -> master
     const musicGain = ctx.createGain();
     musicGain.connect(masterGain);
 
-    const rainMixerGain = ctx.createGain();
-    rainMixerGain.connect(masterGain);
+    const playerMixerGain = ctx.createGain();
+    playerMixerGain.connect(masterGain);
 
-    const windMixerGain = ctx.createGain();
-    windMixerGain.connect(masterGain);
+    const npcsMixerGain = ctx.createGain();
+    npcsMixerGain.connect(masterGain);
 
-    const campfireMixerGain = ctx.createGain();
-    campfireMixerGain.connect(masterGain);
+    const weatherMixerGain = ctx.createGain();
+    weatherMixerGain.connect(masterGain);
 
-    const ambienceMixerGain = ctx.createGain();
-    ambienceMixerGain.connect(masterGain);
-
-    const chatterMixerGain = ctx.createGain();
-    chatterMixerGain.connect(masterGain);
+    const environmentMixerGain = ctx.createGain();
+    environmentMixerGain.connect(masterGain);
 
     this.channels = {
       master: masterGain,
       music: musicGain,
-      rain: rainMixerGain,
-      wind: windMixerGain,
-      campfire: campfireMixerGain,
-      ambience: ambienceMixerGain,
-      chatter: chatterMixerGain,
+      player: playerMixerGain,
+      npcs: npcsMixerGain,
+      weather: weatherMixerGain,
+      environment: environmentMixerGain,
     };
 
     // Initialize mixer gains from StorageManager
     const initialVols = StorageManager.get().volumes;
     masterGain.gain.value = initialVols.master;
     musicGain.gain.value = initialVols.music;
-    rainMixerGain.gain.value = initialVols.rain;
-    windMixerGain.gain.value = initialVols.wind;
-    campfireMixerGain.gain.value = initialVols.campfire;
-    ambienceMixerGain.gain.value = initialVols.ambience;
-    chatterMixerGain.gain.value = initialVols.chatter;
+    playerMixerGain.gain.value = initialVols.player;
+    npcsMixerGain.gain.value = initialVols.npcs;
+    weatherMixerGain.gain.value = initialVols.weather;
+    environmentMixerGain.gain.value = initialVols.environment;
     this.lastVolumes = { ...initialVols };
 
     // 3. Global biome ambient gain nodes (campfire uses spatial EmitterManager)
     const forestGain = ctx.createGain();
-    forestGain.connect(ambienceMixerGain);
+    forestGain.connect(environmentMixerGain);
 
     const pubGain = ctx.createGain();
-    pubGain.connect(ambienceMixerGain);
+    pubGain.connect(environmentMixerGain);
 
     // Rain low-pass filter (900 Hz in pub, 20000 Hz otherwise)
     const rainFilter = ctx.createBiquadFilter();
@@ -641,7 +636,7 @@ export class AudioEngine {
 
     const rainBiomeGain = ctx.createGain();
     rainBiomeGain.connect(rainFilter);
-    rainFilter.connect(rainMixerGain);
+    rainFilter.connect(weatherMixerGain);
 
     // Wind low-pass filter (750 Hz indoors / pub, 20000 Hz outdoors)
     const windFilter = ctx.createBiquadFilter();
@@ -650,10 +645,10 @@ export class AudioEngine {
 
     const windGain = ctx.createGain();
     windGain.connect(windFilter);
-    windFilter.connect(windMixerGain);
+    windFilter.connect(weatherMixerGain);
 
     const roomToneGain = ctx.createGain();
-    roomToneGain.connect(chatterMixerGain);
+    roomToneGain.connect(npcsMixerGain);
 
     this.rainFilter = rainFilter;
     this.windFilter = windFilter;
@@ -970,7 +965,7 @@ export class AudioEngine {
   }
 
   private applyVolumePrefs(volumes: VolumePrefs): void {
-    const keys: MixerChannel[] = ['master', 'music', 'rain', 'wind', 'campfire', 'ambience', 'chatter'];
+    const keys: MixerChannel[] = ['master', 'music', 'player', 'npcs', 'weather', 'environment'];
     for (const key of keys) {
       if (volumes[key] !== this.lastVolumes[key]) {
         this.setVolume(key, volumes[key]);
@@ -1457,7 +1452,7 @@ export class AudioEngine {
   /**
    * SFX playback (teleport, pomo_chime).
    */
-  /** Plays one footstep or jump landing on the ambience channel; silent until audio is unlocked. */
+  /** Plays one footstep or jump landing on the player channel; silent until audio is unlocked. */
   public playFootstep(surface: FootstepSurface, landing = false, muffled = false): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
@@ -1479,7 +1474,7 @@ export class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = (landing ? 0.5 : 0.35) * (muffled ? 0.55 : 1);
     source.connect(gain);
-    gain.connect(this.channels.ambience);
+    gain.connect(this.channels.player);
     source.onended = () => {
       source.disconnect();
       gain.disconnect();
@@ -1497,7 +1492,7 @@ export class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = Math.max(0, Math.min(1, loudness)) * (muffled ? 0.45 : 0.9);
     source.connect(gain);
-    gain.connect(this.channels.ambience);
+    gain.connect(this.channels.weather);
     source.onended = () => {
       source.disconnect();
       gain.disconnect();
@@ -1505,7 +1500,7 @@ export class AudioEngine {
     source.start();
   }
 
-  /** Plays one brush through foliage on the ambience channel; silent until audio is unlocked. */
+  /** Plays one brush through foliage on the environment channel; silent until audio is unlocked. */
   public playRustle(): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
@@ -1521,7 +1516,7 @@ export class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = 0.4;
     source.connect(gain);
-    gain.connect(this.channels.ambience);
+    gain.connect(this.channels.environment);
     source.onended = () => {
       source.disconnect();
       gain.disconnect();
@@ -1529,7 +1524,7 @@ export class AudioEngine {
     source.start();
   }
 
-  /** One chirp or hoot on the ambience channel; silent until audio is unlocked. */
+  /** One chirp or hoot on the npcs channel; silent until audio is unlocked. */
   public playBirdCall(call: 'chirp' | 'hoot', loudness: number): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
@@ -1544,7 +1539,7 @@ export class AudioEngine {
     const gain = ctx.createGain();
     gain.gain.value = Math.max(0, Math.min(1, loudness)) * 0.3;
     source.connect(gain);
-    gain.connect(this.channels.ambience);
+    gain.connect(this.channels.npcs);
     source.onended = () => {
       source.disconnect();
       gain.disconnect();

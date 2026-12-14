@@ -129,7 +129,7 @@ describe('audio/emitters', () => {
             width: 32,
             height: 32,
             kind: 'chatter',
-            channel: 'chatter',
+            channel: 'npcs',
             src: 'pub_chatter',
             radius: 200,
             falloff: 2,
@@ -145,7 +145,7 @@ describe('audio/emitters', () => {
         spec: {
           x: 80,
           y: 112,
-          channel: 'campfire',
+          channel: 'environment',
           soundKey: 'campfire',
         },
       });
@@ -154,7 +154,7 @@ describe('audio/emitters', () => {
         spec: {
           x: 336,
           y: 176,
-          channel: 'chatter',
+          channel: 'npcs',
           soundKey: 'pub_chatter',
           radius: 200,
           falloff: 2,
@@ -164,11 +164,11 @@ describe('audio/emitters', () => {
       });
     });
 
-    it('routes crackle props to ambience channel and resolves catalog emitter defaults', () => {
-      expect(channelForEmitterKind('crackle')).toBe('ambience');
-      expect(channelForEmitterKind('walla')).toBe('chatter');
-      expect(channelForEmitterKind('chatter')).toBe('chatter');
-      expect(channelForEmitterKind('loop')).toBe('ambience');
+    it('routes crackle props to environment channel and resolves catalog emitter defaults', () => {
+      expect(channelForEmitterKind('crackle')).toBe('environment');
+      expect(channelForEmitterKind('walla')).toBe('npcs');
+      expect(channelForEmitterKind('chatter')).toBe('npcs');
+      expect(channelForEmitterKind('loop')).toBe('environment');
 
       const recordPlayerAsset: AssetDef = {
         schemaVersion: 1,
@@ -200,7 +200,7 @@ describe('audio/emitters', () => {
       expect(direct).toMatchObject({
         x: 100,
         y: 200,
-        channel: 'ambience',
+        channel: 'environment',
         kind: 'crackle',
         src: '/assets/audio/vinyl.ogg',
         assetId: 'record_player',
@@ -233,7 +233,7 @@ describe('audio/emitters', () => {
         spec: {
           x: 80,
           y: 112,
-          channel: 'ambience',
+          channel: 'environment',
           kind: 'crackle',
           src: '/assets/audio/vinyl.ogg',
           assetId: 'record_player',
@@ -249,7 +249,7 @@ describe('campfire and tree sounds', () => {
       campfires: [{ id: 1, name: 'fire', x: 0, y: 0 }],
     });
     expect(fire.spec.kind).toBe('crackle');
-    expect(fire.spec.channel).toBe('campfire');
+    expect(fire.spec.channel).toBe('environment');
   });
 
   it('shares one rustle source per cluster of trees', () => {
@@ -261,7 +261,7 @@ describe('campfire and tree sounds', () => {
     const trees = treeEmittersFromParsedMap({ width, entities });
 
     expect(trees).toHaveLength(2);
-    expect(trees[0].spec).toMatchObject({ kind: 'rustle', channel: 'ambience', x: 48, y: 16 });
+    expect(trees[0].spec).toMatchObject({ kind: 'rustle', channel: 'environment', x: 48, y: 16 });
     expect(trees[0].spec.volume!).toBeGreaterThan(trees[1].spec.volume!);
   });
 

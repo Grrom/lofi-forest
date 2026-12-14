@@ -9,15 +9,14 @@ interface MixerPanelProps {
 const CHANNEL_LABELS: Record<MixerChannel, string> = {
   master: 'Master',
   music: 'Music',
-  rain: 'Rain',
-  wind: 'Wind',
-  campfire: 'Campfire',
-  ambience: 'Ambience',
-  chatter: 'Chatter / Crowd',
+  player: 'Player',
+  npcs: 'NPCs & Crowd',
+  weather: 'Weather',
+  environment: 'Environment',
 };
 
 const MAIN_CHANNELS: MixerChannel[] = ['master', 'music'];
-const MORE_CHANNELS: MixerChannel[] = ['rain', 'wind', 'campfire', 'ambience', 'chatter'];
+const MORE_CHANNELS: MixerChannel[] = ['player', 'npcs', 'weather', 'environment'];
 
 export const MixerPanel: React.FC<MixerPanelProps> = ({ engine = audioEngine }) => {
   const prefs = usePrefs();

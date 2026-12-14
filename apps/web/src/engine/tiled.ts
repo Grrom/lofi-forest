@@ -479,7 +479,7 @@ export function parseTiledMap(raw: TiledMapJson): ParsedTiledMap {
 
       const rawChannel = getPropValue(obj.properties, 'channel');
       const channel: EmitterChannel =
-        rawChannel === 'campfire' || rawChannel === 'ambience' || rawChannel === 'chatter'
+        rawChannel === 'environment' || rawChannel === 'npcs'
           ? rawChannel
           : channelForEmitterKind(kind);
 
