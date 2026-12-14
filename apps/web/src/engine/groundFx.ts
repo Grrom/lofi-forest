@@ -601,13 +601,17 @@ export function sampleGroundDrift(
     if (c.x < minX || c.x > maxX || c.y < minY || c.y > maxY) continue;
 
     const w = evaluateWind(nowMs, c.x, windProfile, false);
-    // 1 subtle leaf stream per ~2nd tree when calm; passing gusts shake loose leaves from additional trees
+    // Baseline calm share always sheds on a slow cycle; a gust widens that share continuously (w.level 0..2,
+    // w.gust 0..1) so more canopies join in and shed faster as the gust builds, with no fixed on/off split.
     const treeRoll = hash(Math.round(c.x), Math.round(c.y), 907);
-    const gustExtraTree = treeRoll > 0.52 && treeRoll <= 0.88;
-    if (treeRoll > 0.88) continue;
-    if (gustExtraTree && !w.isGusting) continue;
+    const neverSheds = treeRoll > 0.88;
+    if (neverSheds) continue;
+    const calmShare = 0.52;
+    const gustShare = (0.88 - calmShare) * Math.max(w.gust, w.level / 2);
+    const isGustRecruit = treeRoll > calmShare;
+    if (isGustRecruit && treeRoll > calmShare + gustShare) continue;
 
-    const cycleMs = gustExtraTree
+    const cycleMs = isGustRecruit
       ? 5200 + Math.round(hash(i, 3, 911) * 2600)
       : 9500 + Math.round(hash(i, 3, 911) * 5500);
     const phaseMs = Math.round(hash(i, 7, 919) * cycleMs);
