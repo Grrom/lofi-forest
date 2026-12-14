@@ -232,6 +232,16 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
         bestDistance = d;
       }
     }
+    // Cornered with no further water to swim to: scramble up the bank instead, same as a real duck would.
+    if (!best && !onBank) {
+      for (const w of duck.bankSpots) {
+        const d = Math.hypot(w.x - threat.x, w.y - threat.y);
+        if (d > bestDistance && clearPath(duck, w, true)) {
+          best = w;
+          bestDistance = d;
+        }
+      }
+    }
     if (best) {
       duck.state = 'fleeing';
       duck.targetX = best.x;
@@ -245,10 +255,11 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
     const dy = duck.targetY - duck.y;
     const dist = Math.hypot(dx, dy);
     const speed = duck.state === 'fleeing' ? FLEE_PX_PER_S : duck.state === 'toBank' ? WADDLE_PX_PER_S : PADDLE_PX_PER_S;
+    const landedOnBank = duck.state === 'toBank' || (duck.state === 'fleeing' && !duck.isWater(duck.targetX, duck.targetY));
     if (dist <= Math.max(1, speed * dt)) {
       duck.x = duck.targetX;
       duck.y = duck.targetY;
-      if (duck.state === 'toBank') {
+      if (landedOnBank) {
         duck.state = 'onBank';
         duck.pose = 'stand';
         // Stay on the bank for 3-8 seconds
@@ -261,6 +272,8 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
       duck.x += (dx / dist) * speed * dt;
       duck.y += (dy / dist) * speed * dt;
       if (Math.abs(dx) > 1) duck.facing = dx >= 0 ? 'right' : 'left';
+      // Mid-flight toward a bank spot, a fleeing duck is still swimming until the final dry step; only
+      // 'toBank' (the unhurried leisure waddle, which starts from dry land already) poses as 'stand' throughout.
       if (duck.state === 'toBank') {
         duck.pose = 'stand';
       } else {

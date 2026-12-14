@@ -238,6 +238,28 @@ describe('ducks', () => {
     expect(onBankAtSomePoint).toBe(true);
     expect(returnedToWaterAfterBank).toBe(true);
   });
+
+  it('scrambles onto the bank when cornered with no further water to flee into', () => {
+    const ducks = spawnDucksForMap(map, { nowMs: 0 });
+    const duck = ducks.find((d) => d.bankSpots.length > 0);
+    if (!duck) return; // no bank spots on this map, skip
+    const bank = duck.bankSpots[0]!;
+    // Put the duck in the water just off its bank spot, with the threat on the far side so every open-water
+    // waypoint is a dead end: the only way to gain distance is to scramble up the bank.
+    const dirX = bank.x - duck.homeX, dirY = bank.y - duck.homeY;
+    const len = Math.hypot(dirX, dirY) || 1;
+    duck.x = bank.x - (dirX / len) * 20;
+    duck.y = bank.y - (dirY / len) * 20;
+    duck.untilMs = -1; // already 'floating' from spawn
+    const threat = { x: duck.x - (dirX / len) * 40, y: duck.y - (dirY / len) * 40, speed: 40, action: 'run' as const };
+
+    let reachedBank = false;
+    for (let t = 0; t < 30_000; t += 50) {
+      stepDuckNpc(duck, ctxAt(t, { players: [threat] }));
+      if (duck.state === 'onBank') { reachedBank = true; break; }
+    }
+    expect(reachedBank).toBe(true);
+  });
 });
 
 describe('the owl', () => {
