@@ -109,6 +109,26 @@ describe('sparrows and robins', () => {
     expect(moved).toBe(true);
   });
 
+  it('does not restart its escape hop every tick while a walker keeps pace close by (would otherwise shake in place)', () => {
+    const [bird] = flock();
+    let restarted = 0;
+    let lastHopStartMs = bird!.hopStartMs;
+    let t = 0;
+    for (; t < 2000; t += 50) {
+      // a player following right on the bird's tail: close enough to stay inside WALK_SHY_PX every tick
+      const walker = playerBy(bird!, { x: bird!.x + 14, y: bird!.y, speed: 40, action: 'walk' });
+      stepBirds([bird!], ctxAt(t, { players: [walker] }));
+      if (bird!.mode === 'flying') break;
+      if (bird!.hopStartMs !== lastHopStartMs) {
+        // a hop may only restart once the one before it has landed
+        expect(bird!.hopStartMs - lastHopStartMs).toBeGreaterThanOrEqual(170);
+        restarted += 1;
+        lastHopStartMs = bird!.hopStartMs;
+      }
+    }
+    expect(restarted).toBeGreaterThan(0);
+  });
+
   it('come close after a minute of quiet, land on your head after ten, and leave when you get up', () => {
     const birds = flock();
     const sitter = (stillMs: number): NpcPlayerSample => ({ ...playerBy(birds[0]!), action: 'sit', stillMs });
@@ -124,6 +144,34 @@ describe('sparrows and robins', () => {
     expect(visitors.every((b) => b.mode === 'visiting' && !birdIsOverhead(b))).toBe(true);
     run(birds, t, 100, { players: [{ ...me, speed: 40, action: 'walk' }] });
     expect(birds.filter((b) => b.visit)).toHaveLength(0);
+  });
+
+  it('a seated visitor does not flap back off the seat when `sit` flickers off for a frame (used to shake wildly)', () => {
+    const birds = flock();
+    const sitter = (stillMs: number): NpcPlayerSample => ({ ...playerBy(birds[0]!), action: 'sit', stillMs });
+    const me = sitter(0);
+    const at = (stillMs: number): NpcPlayerSample => ({ ...me, stillMs });
+    let t = run(birds, 0, 3000, { players: [at(TRUST_NEAR_MS - 5000)] });
+    t = run(birds, t, 4000, { players: [at(TRUST_NEAR_MS)] });
+    t = run(birds, t, 5000, { players: [at(TRUST_TOUCH_MS)] });
+    const seated = birds.find((b) => b.visit?.spot === 'seat')!;
+    expect(seated).toBeDefined();
+
+    // staying put and trusted, but the sit action reads differently almost every tick (e.g. a UI or animation
+    // readback quirk): the bird should stay seated rather than retargeting its flight on every toggle
+    let flights = 0;
+    let lastFlightStartMs = seated.flight?.startMs ?? -1;
+    for (let i = 0; i < 20; i++, t += 500) {
+      const action = i % 2 === 0 ? 'sit' : 'idle';
+      stepBirds(birds, ctxAt(t, { players: [{ ...me, stillMs: TRUST_TOUCH_MS + 9000, action }] }));
+      const startMs = seated.flight?.startMs ?? -1;
+      if (startMs !== lastFlightStartMs) {
+        flights += 1;
+        lastFlightStartMs = startMs;
+      }
+    }
+    expect(flights).toBe(0);
+    expect(seated.visit?.spot).toBe('seat');
   });
 
   it('shelter in the rain and sleep in the trees at night', () => {

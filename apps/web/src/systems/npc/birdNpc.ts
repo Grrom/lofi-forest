@@ -296,7 +296,11 @@ function assignVisitors(birds: readonly BirdNpcState[], ctx: NpcWorldContext): v
     if (still < TRUST_NEAR_MS || isMoving(p)) continue;
     const mine = birds.filter((b) => b.visit && Math.hypot(b.visit.playerX - p.x, b.visit.playerY - p.y) <= 4);
     const touching = still >= TRUST_TOUCH_MS;
-    const beside: VisitSpot = touching && p.action === 'sit' ? 'seat' : 'near';
+    const groundVisitor = mine.find((b) => b.visit!.spot !== 'head');
+    // once up on the seat, a bird stays there while you're trusted and near, even if `sit` flickers off for a
+    // frame (re-deriving this from the live action every tick sent it back and forth between seat and near)
+    const alreadySeated = groundVisitor?.visit!.spot === 'seat';
+    const beside: VisitSpot = touching && (p.action === 'sit' || alreadySeated) ? 'seat' : 'near';
     const wanted: VisitSpot[] = touching ? [beside, 'head'] : [beside];
     for (const spot of wanted) {
       const existing = mine.find((b) => (spot === 'head' ? b.visit!.spot === 'head' : b.visit!.spot !== 'head'));
@@ -441,8 +445,11 @@ function stepOne(bird: BirdNpcState, ctx: NpcWorldContext): void {
   }
   bird.altitude = 0;
 
-  // keep clear of anyone walking up, watching them as it goes
-  const near = ctx.players.find((p) => isMoving(p) && Math.hypot(bird.x - p.x, bird.y - p.y) < WALK_SHY_PX);
+  // keep clear of anyone walking up, watching them as it goes; mid-hop already, so wait for it to land
+  // rather than restarting it every frame they stay close, which is what made birds shake in place
+  const near =
+    nowMs - bird.hopStartMs >= HOP_MS &&
+    ctx.players.find((p) => isMoving(p) && Math.hypot(bird.x - p.x, bird.y - p.y) < WALK_SHY_PX);
   if (near) {
     const away = Math.atan2((bird.y - near.y) / 0.6, bird.x - near.x);
     const escaped = [0, 0.7, -0.7].some((turn) => startHop(bird, away + turn, HOP_PX * 1.6, nowMs));
