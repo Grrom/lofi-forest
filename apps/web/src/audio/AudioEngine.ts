@@ -1243,6 +1243,24 @@ export class AudioEngine {
   /**
    * BGM Queue with 3 s crossfade looping the list.
    */
+  /**
+   * A copy of everything that reaches the speakers, for recording. `input` takes extra sound (a music track) that is
+   * both heard and recorded. Call `release` when done.
+   */
+  public createCaptureStream(): { stream: MediaStream; input: AudioNode; ctx: AudioContext; release: () => void } | null {
+    const ctx = this.getContext();
+    const master = this.channels?.master;
+    if (!ctx || !master || typeof ctx.createMediaStreamDestination !== 'function') return null;
+    const tap = ctx.createMediaStreamDestination();
+    master.connect(tap);
+    return {
+      stream: tap.stream,
+      input: master,
+      ctx,
+      release: () => master.disconnect(tap),
+    };
+  }
+
   public currentTrack(): { title: string; artist: string } | null {
     if (this.currentBgmIndex >= 0 && this.currentBgmIndex < this.bgmQueue.length) {
       const track = this.bgmQueue[this.currentBgmIndex];

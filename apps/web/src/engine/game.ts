@@ -20,7 +20,7 @@ import { Atmosphere } from './atmosphere';
 import { projectDominantSilhouettes, type SilhouetteCaster } from './castShadows';
 import type { WaterReflector } from './waterFx';
 import type { GroundPlayerSample } from './groundFx';
-import { NpcManager } from '../systems/npc/NpcManager';
+import { NpcManager, type NpcManagerOptions } from '../systems/npc/NpcManager';
 import type { NpcPlayerSample } from '../systems/npc/types';
 import { gameEvents } from './events';
 import { LocalPlayer, isInputFocused } from '../entities/LocalPlayer';
@@ -31,8 +31,10 @@ import type {
   BiomeId,
   CabinPermissionMode,
   EmoteId,
+  PlayerAction,
   PomoBadge,
 } from '@lofi/shared';
+import type { ShadowStyle } from './ambientFx';
 import { ART_PALETTE, TILE_SIZE, parseSpectatorParams, type SpectatorParams } from '@lofi/shared';
 import { pomodoroController } from '../systems/PomodoroController';
 import { createTransport } from '../net/createTransport';
@@ -106,6 +108,27 @@ export interface LoadMapOptions {
   repositionPlayer?: boolean;
 }
 
+/** Anyone drawn as a character in the world: lit, shadowed, reflected and leaving tracks like a player. */
+export interface SceneCharacter {
+  x: number;
+  y: number;
+  action: PlayerAction;
+  destroyed: boolean;
+  visible: boolean;
+  baseSprite: Sprite;
+  setShadowStyle?(style: ShadowStyle): void;
+  setLightTint?(tint: number): void;
+}
+
+/** What director mode (src/director) plugs in to run the world with no local player, session or network. */
+export interface DirectorHooks {
+  /** The size of the picture in pixels, independent of the window. */
+  output: { w: number; h: number };
+  /** Called every frame before the world is drawn: place the cast and the camera. */
+  frame(nowMs: number, dtSec: number): void;
+  characters(): Iterable<[string, SceneCharacter]>;
+}
+
 export class GameEngine {
   public app!: Application;
   public worldContainer!: Container;
@@ -122,6 +145,7 @@ export class GameEngine {
   private pendingTransport?: TransportAdapter;
   public netSync?: NetSync;
   public isDebug = false;
+  private director?: DirectorHooks;
 
   public isDecorating = false;
   public selectedDecorAssetId: string | null = null;
@@ -704,6 +728,7 @@ export class GameEngine {
     this.npcManager = new NpcManager(this.layers.entityLayer, parsed, {
       isInterior: this.currentMapId === 'cabin',
       waterContainer: this.mapRenderer?.waterNpcContainer,
+      ...this.birdOptions(),
     });
 
     if (this.player?.container) {
@@ -1029,7 +1054,20 @@ export class GameEngine {
     this.cabinGridOverlay = g;
   }
 
-  public async init(canvasContainer?: HTMLElement): Promise<Application> {
+  /** Where birds fly and perch, and how they are heard: quieter the further off they are. */
+  private birdOptions(): Pick<NpcManagerOptions, 'overheadContainer' | 'onCall'> {
+    return {
+      overheadContainer: this.layers?.canopyLayer,
+      onCall: ({ call, x, y }) => {
+        const ear = this.player ?? this.camera;
+        const loudness = 1 - Math.hypot(x - ear.x, y - ear.y) / 360;
+        if (loudness > 0) audioEngine.playBirdCall(call, loudness);
+      },
+    };
+  }
+
+  public async init(canvasContainer?: HTMLElement, director?: DirectorHooks): Promise<Application> {
+    this.director = director;
     // 1. Ensure nearest neighbor scaleMode
     setupPixi();
 
@@ -1050,15 +1088,18 @@ export class GameEngine {
     // antialias:false, roundPixels:true, resolution matches the display so that
     // every art pixel covers a whole number of device pixels, resizes with window
     this.app = new Application();
-    const resolution = devicePixelRatioNow();
+    // a director's picture is exactly the video's pixels; the page only scales it to fit
+    const resolution = director ? 1 : devicePixelRatioNow();
 
     await this.app.init({
       antialias: false,
       roundPixels: true,
       resolution,
-      resizeTo: typeof window !== 'undefined' ? window : undefined,
+      ...(director
+        ? { width: director.output.w, height: director.output.h }
+        : { resizeTo: typeof window !== 'undefined' ? window : undefined }),
       backgroundColor: ART_PALETTE.foliage.deep,
-      autoDensity: true,
+      autoDensity: !director,
     });
 
     if (canvasContainer) {
@@ -1106,8 +1147,8 @@ export class GameEngine {
 
     // 6. Camera setup
     this.camera = new Camera();
-    const initW = typeof window !== 'undefined' ? window.innerWidth : 800;
-    const initH = typeof window !== 'undefined' ? window.innerHeight : 600;
+    const initW = director?.output.w ?? (typeof window !== 'undefined' ? window.innerWidth : 800);
+    const initH = director?.output.h ?? (typeof window !== 'undefined' ? window.innerHeight : 600);
     this.camera.updateViewport(initW, initH);
 
     // 7. Atmosphere & NPC setup
@@ -1116,12 +1157,22 @@ export class GameEngine {
     this.npcManager = new NpcManager(this.layers.entityLayer, this.parsedMap, {
       isInterior: this.currentMapId === 'cabin',
       waterContainer: this.mapRenderer?.waterNpcContainer,
+      ...this.birdOptions(),
     });
     this.unsubPrefs?.();
-    this.unsubPrefs = StorageManager.subscribe((prefs) => {
-      this.atmosphere?.setTimeOfDay(prefs.timeOfDay);
-      this.atmosphere?.setWeather(prefs.weather);
-    });
+    // in director mode the scene owns the sky, not the player's settings
+    this.unsubPrefs = director
+      ? undefined
+      : StorageManager.subscribe((prefs) => {
+          this.atmosphere?.setTimeOfDay(prefs.timeOfDay);
+          this.atmosphere?.setWeather(prefs.weather);
+        });
+
+    if (director) {
+      this.lastTickMs = Date.now();
+      this.app.ticker.add(() => this.tick());
+      return this.app;
+    }
 
     // 8. LocalPlayer / Spectator session setup
     await this.setupSession();
@@ -1209,13 +1260,56 @@ export class GameEngine {
     return this.app;
   }
 
+  /** Director mode: change the size of the picture. */
+  public setOutputSize(w: number, h: number): void {
+    if (!this.director) return;
+    this.director.output = { w, h };
+    this.app?.renderer.resize(w, h);
+    this.camera.updateViewport(w, h);
+  }
+
+  /** Director mode: light and sound of a biome, without moving the camera. */
+  public setBiomeLook(biome: BiomeId): void {
+    this.currentBiome = biome;
+    this.atmosphere?.setBiome(biome);
+    audioEngine.setBiome(biome);
+  }
+
+  /** Director mode: start the map's critters over. */
+  public rebuildCritters(): void {
+    if (!this.parsedMap || !this.layers) return;
+    this.npcManager?.destroy();
+    this.npcManager = new NpcManager(this.layers.entityLayer, this.parsedMap, {
+      isInterior: this.currentMapId === 'cabin',
+      waterContainer: this.mapRenderer?.waterNpcContainer,
+      ...this.birdOptions(),
+    });
+  }
+
+  /** Start the map's positional sounds, listened to from the camera. Director mode calls this once audio is unlocked. */
+  public startWorldAudio(): void {
+    this.syncAudioEmitters();
+  }
+
+  /** Everyone in the world besides the local player: network peers, and the director's cast. */
+  private *characters(): Generator<[string, SceneCharacter]> {
+    for (const [peerId, rp] of this.netSync?.remotePlayers.entries() ?? []) {
+      if (!rp.destroyed) yield [`remote:${peerId}`, rp];
+    }
+    for (const [id, c] of this.director?.characters() ?? []) {
+      if (!c.destroyed && c.visible) yield [`cast:${id}`, c];
+    }
+  }
+
   public tick(): void {
     const now = Date.now();
     const dt = Math.min(0.1, (now - this.lastTickMs) / 1000);
     this.lastTickMs = now;
 
     // Sync camera viewport size
-    if (typeof window !== 'undefined') {
+    if (this.director) {
+      this.director.frame(now, dt);
+    } else if (typeof window !== 'undefined') {
       if (
         this.camera.viewportW !== window.innerWidth ||
         this.camera.viewportH !== window.innerHeight
@@ -1271,17 +1365,13 @@ export class GameEngine {
           action: this.player.action,
         });
       }
-      if (this.netSync?.remotePlayers) {
-        for (const rp of this.netSync.remotePlayers.values()) {
-          if (!rp.destroyed) {
-            players.push({
-              x: rp.x,
-              y: rp.y,
-              speed: rp.action === 'run' ? 95 : rp.action === 'walk' ? 40 : 0,
-              action: rp.action,
-            });
-          }
-        }
+      for (const [, rp] of this.characters()) {
+        players.push({
+          x: rp.x,
+          y: rp.y,
+          speed: rp.action === 'run' ? 95 : rp.action === 'walk' ? 40 : 0,
+          action: rp.action,
+        });
       }
       const npcLights = this.npcManager.update({
         nowMs: now,
@@ -1342,25 +1432,21 @@ export class GameEngine {
             kind: 'character',
           });
         }
-        if (this.netSync?.remotePlayers) {
-          for (const rp of this.netSync.remotePlayers.values()) {
-            if (!rp.destroyed) {
-              rp.setShadowStyle?.(shadow);
-              rp.setLightTint?.(this.atmosphere.getCharacterLightTint(rp.x, rp.y, now));
-              const rpBase = rp.baseSprite;
-              if (rpBase) {
-                casters.push({
-                  source: rpBase,
-                  footX: rp.x,
-                  footY: rp.y,
-                  anchorX: rpBase.anchor.x,
-                  anchorY: rpBase.anchor.y,
-                  flipX: rpBase.scale.x < 0 ? -1 : 1,
-                  liftPx: Math.max(0, -rpBase.y),
-                  kind: 'character',
-                });
-              }
-            }
+        for (const [, rp] of this.characters()) {
+          rp.setShadowStyle?.(shadow);
+          rp.setLightTint?.(this.atmosphere.getCharacterLightTint(rp.x, rp.y, now));
+          const rpBase = rp.baseSprite;
+          if (rpBase) {
+            casters.push({
+              source: rpBase,
+              footX: rp.x,
+              footY: rp.y,
+              anchorX: rpBase.anchor.x,
+              anchorY: rpBase.anchor.y,
+              flipX: rpBase.scale.x < 0 ? -1 : 1,
+              liftPx: Math.max(0, -rpBase.y),
+              kind: 'character',
+            });
           }
         }
         const nightFactor = Math.min(1, dayNight.fireflyAlpha + this.atmosphere.currentWeatherDarkness * 0.45);
@@ -1391,22 +1477,19 @@ export class GameEngine {
               kind: 'character',
             });
           }
-          if (this.netSync?.remotePlayers) {
-            for (const rp of this.netSync.remotePlayers.values()) {
-              if (!rp.destroyed && rp.baseSprite) {
-                const rpBase = rp.baseSprite;
-                dynamicReflectors.push({
-                  source: rpBase,
-                  footX: rp.x,
-                  footY: rp.y,
-                  anchorX: rpBase.anchor.x,
-                  anchorY: rpBase.anchor.y,
-                  flipX: rpBase.scale.x < 0 ? -1 : 1,
-                  liftPx: Math.max(0, -rpBase.y),
-                  kind: 'character',
-                });
-              }
-            }
+          for (const [, rp] of this.characters()) {
+            const rpBase = rp.baseSprite;
+            if (!rpBase) continue;
+            dynamicReflectors.push({
+              source: rpBase,
+              footX: rp.x,
+              footY: rp.y,
+              anchorX: rpBase.anchor.x,
+              anchorY: rpBase.anchor.y,
+              flipX: rpBase.scale.x < 0 ? -1 : 1,
+              liftPx: Math.max(0, -rpBase.y),
+              kind: 'character',
+            });
           }
           this.mapRenderer.updateWater({
             dayNight,
@@ -1431,18 +1514,14 @@ export class GameEngine {
               jumpEndsAtMs: this.player.jumpEndsAtMs,
             });
           }
-          if (this.netSync?.remotePlayers) {
-            for (const [peerId, rp] of this.netSync.remotePlayers.entries()) {
-              if (!rp.destroyed) {
-                groundPlayers.push({
-                  id: `remote:${peerId}`,
-                  x: rp.x,
-                  y: rp.y,
-                  speed: rp.action === 'run' ? 95 : rp.action === 'walk' ? 40 : 0,
-                  action: rp.action,
-                });
-              }
-            }
+          for (const [id, rp] of this.characters()) {
+            groundPlayers.push({
+              id,
+              x: rp.x,
+              y: rp.y,
+              speed: rp.action === 'run' ? 95 : rp.action === 'walk' ? 40 : 0,
+              action: rp.action,
+            });
           }
           this.mapRenderer.updateGroundFx({
             dayNight,
@@ -1456,12 +1535,10 @@ export class GameEngine {
             players: groundPlayers,
           });
         }
-      } else if (this.netSync?.remotePlayers) {
-        for (const rp of this.netSync.remotePlayers.values()) {
-          if (!rp.destroyed) {
-            rp.setShadowStyle?.(shadow);
-            rp.setLightTint?.(this.atmosphere.getCharacterLightTint(rp.x, rp.y, now));
-          }
+      } else {
+        for (const [, rp] of this.characters()) {
+          rp.setShadowStyle?.(shadow);
+          rp.setLightTint?.(this.atmosphere.getCharacterLightTint(rp.x, rp.y, now));
         }
       }
     }

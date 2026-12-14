@@ -408,6 +408,12 @@ export class PlayerAvatar extends Container {
     }
   }
 
+  /** Remove sparks, hearts and Zzz still in the air. */
+  public clearParticles(): void {
+    for (const p of this.particles) p.sprite.destroy();
+    this.particles.length = 0;
+  }
+
   private clearZzzParticles(): void {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       if (this.particles[i].sprite.label === 'zzzParticle') {

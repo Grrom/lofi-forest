@@ -5,6 +5,7 @@
   "scripts": {
     "dev": "tsx --conditions=development scripts/gen-catalog.ts && vite --host",
     "studio": "tsx --conditions=development scripts/gen-catalog.ts && vite --host localhost --open /studio.html",
+    "director": "tsx --conditions=development scripts/gen-catalog.ts && vite --host localhost --open /director.html",
     "build": "tsx --conditions=development scripts/gen-catalog.ts && tsc && vite build",
     "preview": "vite preview --host",
     "typecheck": "tsc --noEmit",
