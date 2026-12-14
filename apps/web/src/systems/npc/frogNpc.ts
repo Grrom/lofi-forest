@@ -230,7 +230,7 @@ function startHop(npc: FrogNpcState, nowMs: number, durationMs: number, allowWat
 }
 
 /** Try to find a nearby water point a frog could hop into. Returns null when none in range. */
-function findNearbyWaterPoint(npc: FrogNpcState): { x: number; y: number } | null {
+export function findNearbyWaterPoint(npc: FrogNpcState): { x: number; y: number } | null {
   // Try a handful of hop-length-scaled offsets in random directions (similar to birdNpc's flyDown candidate loop)
   const angles = [0, Math.PI / 4, Math.PI / 2, (3 * Math.PI) / 4, Math.PI, (5 * Math.PI) / 4, (3 * Math.PI) / 2, (7 * Math.PI) / 4];
   for (const angle of angles) {
@@ -244,7 +244,7 @@ function findNearbyWaterPoint(npc: FrogNpcState): { x: number; y: number } | nul
 }
 
 /** Find the nearest known land spot to return to after a swim. */
-function nearestLandSpot(npc: FrogNpcState): { x: number; y: number } {
+export function nearestLandSpot(npc: FrogNpcState): { x: number; y: number } {
   // Try spots, then home
   let best: { x: number; y: number } = { x: npc.homeX, y: npc.homeY };
   let bestDist = Math.hypot(npc.homeX - npc.x, npc.homeY - npc.y);
@@ -393,4 +393,31 @@ export function stepFrogNpc(npc: FrogNpcState, ctx: NpcWorldContext): void {
     const a = hash(npc.seed, Math.floor(ctx.nowMs / 700), 6121) * Math.PI * 2;
     startJourney(npc, near ? npc.homeX + Math.cos(a) * 30 : spot.x, near ? npc.homeY + Math.sin(a) * 18 : spot.y, ctx.nowMs, HOP_MS);
   }
+}
+
+/**
+ * Debug-only commands for manually sending a frog into the water or back onto land, bypassing the
+ * usual random decision. Used by the dev NPC debug panel to demonstrate the behaviour on demand.
+ */
+export function debugSendFrogToWater(npc: FrogNpcState, nowMs: number): boolean {
+  if (npc.state === 'swimming') return false;
+  const waterPt = findNearbyWaterPoint(npc);
+  if (!waterPt) return false;
+  npc.x = waterPt.x;
+  npc.y = waterPt.y;
+  npc.altitude = 0;
+  npc.state = 'swimming';
+  npc.pose = 'swim';
+  npc.stateEndsAtMs = nowMs + 999_999_000; // held open; debugSendFrogToLand ends it on demand
+  return true;
+}
+
+export function debugSendFrogToLand(npc: FrogNpcState, nowMs: number): boolean {
+  if (npc.state !== 'swimming') return false;
+  const land = nearestLandSpot(npc);
+  npc.x = land.x;
+  npc.y = land.y;
+  npc.altitude = 0;
+  settle(npc, nowMs);
+  return true;
 }

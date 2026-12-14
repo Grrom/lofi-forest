@@ -363,3 +363,36 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
   }
   duck.untilMs = nowMs + 2000;
 }
+
+/**
+ * Debug-only commands for manually driving a duck to the bank or back to water, bypassing the
+ * usual random decision. Used by the dev NPC debug panel to demonstrate the behaviour on demand.
+ */
+export function debugSendDuckToBank(duck: DuckNpcState): boolean {
+  if (duck.bankSpots.length === 0 || duck.state === 'onBank' || duck.state === 'toBank') return false;
+  const bank = duck.bankSpots[Math.floor(hash(duck.seed, duck.step, 9201) * duck.bankSpots.length)]!;
+  duck.state = 'toBank';
+  duck.targetX = bank.x;
+  duck.targetY = bank.y;
+  duck.step += 1;
+  return true;
+}
+
+export function debugSendDuckToWater(duck: DuckNpcState): boolean {
+  if (duck.state !== 'onBank' && duck.state !== 'toBank') return false;
+  let nearest: { x: number; y: number } | null = null;
+  let nearestDist = Infinity;
+  for (const w of duck.waypoints) {
+    const d = Math.hypot(w.x - duck.x, w.y - duck.y);
+    if (d < nearestDist) {
+      nearestDist = d;
+      nearest = w;
+    }
+  }
+  const target = nearest ?? { x: duck.homeX, y: duck.homeY };
+  duck.state = 'paddling';
+  duck.targetX = target.x;
+  duck.targetY = target.y;
+  duck.step += 1;
+  return true;
+}

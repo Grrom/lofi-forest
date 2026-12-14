@@ -27,6 +27,7 @@ import { gameEvents } from './engine/events';
 import { WardrobePanel } from './ui/WardrobePanel';
 import { EmoteBar } from './components/EmoteBar';
 import { BiomeDiscoveryToast } from './components/BiomeDiscoveryToast';
+import { NpcDebugPanel } from './components/NpcDebugPanel'; // TEMPORARY: see NpcDebugPanel.tsx
 import { PomoCard } from './components/PomoCard';
 import { RosterPanel } from './components/RosterPanel';
 import { RoomControls } from './components/RoomControls';
@@ -553,6 +554,7 @@ export default function App({ search }: { search?: string } = {}) {
         <WardrobePanel isLobby={isPublic} serverName={assignedName} onClose={() => setOpenPanel(null)} />
       )}
       <BiomeDiscoveryToast />
+      {import.meta.env.DEV && <NpcDebugPanel />}
     </div>
   );
 }
