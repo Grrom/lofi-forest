@@ -77,7 +77,9 @@ describe('NPC pixel art & NpcManager (Fireflies, Butterflies, Fish, Frogs and Sn
     expect(mgr.butterflies.length).toBeGreaterThan(0);
     expect(mgr.fishes.length).toBeGreaterThan(0);
     expect(entityLayer.children.length).toBe(
-      mgr.fireflies.length + mgr.butterflies.length + mgr.frogs.length + mgr.snails.length
+      mgr.fireflies.length + mgr.butterflies.length + mgr.frogs.length + mgr.snails.length +
+        // each bird has a shadow; with no overhead layer given, the owl shares this one too
+        mgr.birds.length * 2 + mgr.ducks.length + mgr.owls.length
     );
     expect(waterContainer.children.length).toBe(mgr.fishes.length);
 

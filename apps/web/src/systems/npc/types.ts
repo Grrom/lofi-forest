@@ -1,7 +1,7 @@
 import type { PlayerAction } from '@lofi/shared';
 import type { DayNightState } from '../../engine/dayNight';
 
-export type NpcKind = 'firefly' | 'butterfly' | 'fish' | 'frog' | 'snail';
+export type NpcKind = 'firefly' | 'butterfly' | 'fish' | 'frog' | 'snail' | 'bird' | 'duck' | 'owl';
 
 export interface NpcPlayerSample {
   x: number;
@@ -9,6 +9,8 @@ export interface NpcPlayerSample {
   /** Current movement speed in world px/s. */
   speed: number;
   action: PlayerAction;
+  /** How long they have been quiet in one spot (stamped by NpcManager). */
+  stillMs?: number;
 }
 
 export interface NpcWorldContext {

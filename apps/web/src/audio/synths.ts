@@ -539,3 +539,28 @@ export function createFootstepBuffer(
 
   return buffer;
 }
+
+/** A bird call made from sine sweeps: a quick run of high chirps, or an owl's two low hoots. */
+export function createBirdCallBuffer(ctx: AudioContext, call: 'chirp' | 'hoot'): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  // [start s, length s, from Hz, to Hz, loudness]
+  const notes: ReadonlyArray<readonly [number, number, number, number, number]> =
+    call === 'chirp'
+      ? [[0, 0.06, 3200, 4600, 0.7], [0.09, 0.05, 4100, 3300, 0.5], [0.17, 0.07, 3000, 4800, 0.6]]
+      : [[0, 0.28, 390, 340, 0.8], [0.42, 0.55, 380, 300, 0.7]];
+  const seconds = Math.max(...notes.map(([start, length]) => start + length));
+  const size = Math.ceil(sampleRate * seconds);
+  const buffer = ctx.createBuffer(1, size, sampleRate);
+  const data = buffer.getChannelData(0);
+  for (const [start, length, from, to, loud] of notes) {
+    const first = Math.floor(start * sampleRate);
+    const count = Math.floor(length * sampleRate);
+    let phase = 0;
+    for (let i = 0; i < count && first + i < size; i++) {
+      const t = i / count;
+      phase += (2 * Math.PI * (from + (to - from) * t)) / sampleRate;
+      data[first + i] = Math.sin(phase) * Math.sin(Math.PI * t) * loud;
+    }
+  }
+  return buffer;
+}

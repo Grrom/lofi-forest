@@ -19,6 +19,7 @@ import {
 import {
   createBrownNoiseBuffer,
   createCrackleBuffer,
+  createBirdCallBuffer,
   createBushRustleBuffer,
   createThunderBuffer,
   createFootstepBuffer,
@@ -1501,6 +1502,29 @@ export class AudioEngine {
     if (source.playbackRate) source.playbackRate.value = 0.85 + Math.random() * 0.3;
     const gain = ctx.createGain();
     gain.gain.value = 0.4;
+    source.connect(gain);
+    gain.connect(this.channels.ambience);
+    source.onended = () => {
+      source.disconnect();
+      gain.disconnect();
+    };
+    source.start();
+  }
+
+  /** One chirp or hoot on the ambience channel; silent until audio is unlocked. */
+  public playBirdCall(call: 'chirp' | 'hoot', loudness: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    let buffer = this.footstepBuffers.get(call);
+    if (!buffer) {
+      buffer = createBirdCallBuffer(ctx, call);
+      this.footstepBuffers.set(call, buffer);
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    if (source.playbackRate) source.playbackRate.value = 0.92 + Math.random() * 0.16;
+    const gain = ctx.createGain();
+    gain.gain.value = Math.max(0, Math.min(1, loudness)) * 0.3;
     source.connect(gain);
     gain.connect(this.channels.ambience);
     source.onended = () => {

@@ -90,7 +90,7 @@ function getFishTexture(
 }
 
 /** Crisp 1:1 art-pixel oval nibble/splash ring on the water surface. */
-function drawSurfaceRing(
+export function drawSurfaceRing(
   g: Graphics,
   cx: number,
   cy: number,
