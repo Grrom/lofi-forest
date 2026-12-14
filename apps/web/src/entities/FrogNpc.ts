@@ -24,7 +24,7 @@ function fromRows(rows: readonly string[], legend: Record<string, Rgb>, w: numbe
   return p;
 }
 
-const FROG_LEGEND: Record<string, Rgb> = { H: FO.highlight, M: FO.mid, S: FO.shadow, B: SW.cream, E: SW.cream, P: OL.character };
+const FROG_LEGEND: Record<string, Rgb> = { H: FO.highlight, M: FO.mid, S: FO.shadow, B: SW.cream, E: SW.cream, P: OL.character, F: OL.character };
 
 // Seen from the front: bulging eyes on top, a wide mouth, a pale belly and splayed feet.
 const FROG_ROWS: Record<FrogPose, readonly string[]> = {
@@ -38,6 +38,7 @@ const FROG_ROWS: Record<FrogPose, readonly string[]> = {
     'SMMBBBBBBMMS',
     'SSMMBBBBMMSS',
     'SSS......SSS',
+    'FF........FF',
   ],
   // the throat swells while it croaks
   croak: [
@@ -50,6 +51,7 @@ const FROG_ROWS: Record<FrogPose, readonly string[]> = {
     'SBBBBBBBBBBS',
     'SSBBBBBBBBSS',
     'SSS......SSS',
+    'FF........FF',
   ],
   // squashed down, ready to spring
   crouch: [
@@ -61,6 +63,7 @@ const FROG_ROWS: Record<FrogPose, readonly string[]> = {
     'SMMMMMMMMMMS',
     'SSSMMMMMMSSS',
     'SSSS....SSSS',
+    'FFF......FFF',
   ],
   // stretched out in the air, legs trailing
   leap: [
@@ -75,8 +78,15 @@ const FROG_ROWS: Record<FrogPose, readonly string[]> = {
     '.S........S.',
     'SS........SS',
   ],
-  // only the head and eyes poke above the waterline, body submerged
+  // only the head and eyes poke above the waterline, body submerged. Blank rows above the head push it
+  // down to the bottom of the canvas (the anchor point, at the waterline) instead of floating mid-air.
   swim: [
+    '............',
+    '............',
+    '............',
+    '............',
+    '............',
+    '............',
     '..HH....HH..',
     '.HEPH..HPEH.',
     '.HHHHHHHHHH.',
