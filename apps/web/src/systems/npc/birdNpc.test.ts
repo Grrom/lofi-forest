@@ -316,7 +316,7 @@ describe('bird art', () => {
       expect(painted(renderBirdPixels('sparrow', pose))).toBe(true);
       expect(painted(renderBirdPixels('robin', pose))).toBe(true);
     }
-    for (const pose of ['swim', 'paddle', 'dabble', 'sleep', 'stand'] as const) expect(painted(renderDuckPixels('drake', pose))).toBe(true);
+    for (const pose of ['swim', 'paddle', 'dabble', 'sleep', 'stand', 'walk1', 'walk2'] as const) expect(painted(renderDuckPixels('drake', pose))).toBe(true);
     for (const pose of ['front', 'side', 'blink'] as const) expect(painted(renderOwlPixels(pose))).toBe(true);
   });
 });

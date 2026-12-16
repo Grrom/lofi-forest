@@ -13,6 +13,8 @@ const { wood: WO, stone: ST, swatch: SW, outline: OL, foliage: FO, dirt: DI } = 
 const DUCK_W = 16;
 const DUCK_H = 12;
 const RING_LIFE_MS = 1100;
+/** How long each waddle step holds before swapping feet (ms). */
+const WADDLE_STEP_MS = 260;
 
 // G head, g head shine, N collar, M back, H back light, C chest, S wing and tail, E eye, K bill and feet
 const LEGENDS: Record<DuckNpcState['species'], Record<string, Rgb>> = {
@@ -70,7 +72,13 @@ const ROWS: Record<DuckPose, readonly string[]> = {
     '.SMSSSSMMMCC....',
     '..SMMMMMMMM.....',
   ],
-  // standing/preening on dry bank: full body visible, two webbed feet planted apart, head up
+  // standing/preening on dry bank. Below the belly sits a full, solid haunch row (the lower-body
+  // volume a standing duck needs — losing this row is what made an earlier pass look like it had
+  // no lower body at all) and only THEN the legs and feet, which keep a clear 3px-wide gap down
+  // the middle: the outline pass fills an EMPTY cell that touches a FILLED one on any of its four
+  // sides, so a gap narrower than this always gets bridged shut from one side or the other — the
+  // middle column needs no filled neighbour in any direction to survive outlining and render as
+  // two genuinely separate feet.
   stand: [
     '.........ggG....',
     '........gGGEG...',
@@ -80,9 +88,37 @@ const ROWS: Record<DuckPose, readonly string[]> = {
     '........MCCC....',
     '......MMMCCCC...',
     '.....SSSMMCCC...',
-    '....SM....MMCC..',
-    '....KK....KKC...',
-    '...KKK....KKK...',
+    '....S.MM..CC.C..',
+    '......S....M....',
+    '.....KKK...KKK..',
+  ],
+  // waddle step: front leg forward and planted flat, back leg trailing with only the toe down (heel lifted)
+  walk1: [
+    '.........ggG....',
+    '........gGGEG...',
+    '........GGGGKKK.',
+    '........GGG.....',
+    '.........NN.....',
+    '........MCCC....',
+    '......MMMCCCC...',
+    '.....SSSMMCCC...',
+    '....S.MM..CC.C..',
+    '.....S......M...',
+    '....KKK.....KKK.',
+  ],
+  // waddle step: mirror of walk1 — back leg forward and planted, front leg trailing with only the toe down
+  walk2: [
+    '.........ggG....',
+    '........gGGEG...',
+    '........GGGGKKK.',
+    '........GGG.....',
+    '.........NN.....',
+    '........MCCC....',
+    '......MMMCCCC...',
+    '.....SSSMMCCC...',
+    '....S.MM..CC.C..',
+    '.......M....S...',
+    '......KK...KKK..',
   ],
 };
 
@@ -92,6 +128,11 @@ export function renderDuckPixels(species: DuckNpcState['species'], pose: DuckPos
 
 const duckTexture = (species: DuckNpcState['species'], pose: DuckPose): Texture =>
   textureOf(`npc:duck:${species}:${pose}`, () => renderDuckPixels(species, pose));
+
+/** Alternates `walk1`/`walk2` on wall-clock time, phase-offset per duck so a flock doesn't step in unison. */
+export function waddlePose(seed: number, nowMs: number): DuckPose {
+  return Math.floor((nowMs + seed * 97) / WADDLE_STEP_MS) % 2 === 0 ? 'walk1' : 'walk2';
+}
 
 export class DuckNpcEntity {
   public readonly state: DuckNpcState;
@@ -117,10 +158,13 @@ export class DuckNpcEntity {
 
   private sync(nowMs: number): void {
     const s = this.state;
-    const texKey = `${s.species}:${s.pose}`;
+    // 'toBank' is the duck waddling on dry land: step the walk cycle by wall-clock time instead of
+    // holding a single frozen 'stand' pose, so the feet actually move while it crosses the bank.
+    const pose = s.state === 'toBank' ? waddlePose(s.seed, nowMs) : s.pose;
+    const texKey = `${s.species}:${pose}`;
     if (texKey !== this.lastTexKey) {
       this.lastTexKey = texKey;
-      this.sprite.texture = duckTexture(s.species, s.pose);
+      this.sprite.texture = duckTexture(s.species, pose);
     }
     const onBank = s.state === 'onBank' || s.state === 'toBank';
     // bob only applies on water; no bob when on the bank

@@ -9,7 +9,7 @@ import { isMoving } from './stillness';
 import type { NpcWorldContext } from './types';
 
 export type DuckState = 'paddling' | 'floating' | 'dabbling' | 'fleeing' | 'sleeping' | 'toBank' | 'onBank';
-export type DuckPose = 'swim' | 'paddle' | 'dabble' | 'sleep' | 'stand';
+export type DuckPose = 'swim' | 'paddle' | 'dabble' | 'sleep' | 'stand' | 'walk1' | 'walk2';
 
 export interface DuckNpcState {
   id: string;
