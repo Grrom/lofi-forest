@@ -2,19 +2,19 @@ import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { textureOf } from '../engine/art/artTextures';
 import { PAL } from '../engine/art/palette';
 import type { Pix, Rgb } from '../engine/art/pix';
-import { selOut } from '../engine/art/selout';
-import { stepDuckNpc, type DuckNpcState, type DuckPose } from '../systems/npc/duckNpc';
+import { getSelOutColor, selOut } from '../engine/art/selout';
+import { stepDuckNpc, waddlePose, type DuckNpcState, type DuckPose } from '../systems/npc/duckNpc';
 import type { NpcWorldContext } from '../systems/npc/types';
 import { drawSurfaceRing } from './FishNpc';
 import { pixFromRows } from './pixRows';
 
+export { waddlePose };
+
 const { wood: WO, stone: ST, swatch: SW, outline: OL, foliage: FO, dirt: DI } = PAL;
 
 const DUCK_W = 16;
-const DUCK_H = 12;
+const DUCK_H = 16;
 const RING_LIFE_MS = 1100;
-/** How long each waddle step holds before swapping feet (ms). */
-const WADDLE_STEP_MS = 260;
 
 // G head, g head shine, N collar, M back, H back light, C chest, S wing and tail, E eye, K bill and feet
 const LEGENDS: Record<DuckNpcState['species'], Record<string, Rgb>> = {
@@ -22,19 +22,21 @@ const LEGENDS: Record<DuckNpcState['species'], Record<string, Rgb>> = {
   hen: { G: DI.mid, g: DI.highlight, N: DI.highlight, M: WO.highlight, H: DI.highlight, C: WO.mid, S: WO.shadow, E: OL.character, K: SW.rust },
 };
 
-const ROWS: Record<DuckPose, readonly string[]> = {
-  swim: [
-    '.........ggG....',
-    '........gGGEG...',
-    '........GGGGKKK.',
-    '........GGG.....',
-    '.........NN.....',
-    'S.......MCCC....',
-    'SSHHHHMMCCCC....',
-    '.SHHSSSMMCCC....',
-    '.SMSSSSMMMCC....',
-    '..SMMMMMMMM.....',
-  ],
+const SWIM_BODY = [
+  '.........ggG....',
+  '........gGGEG...',
+  '........GGGGKKK.',
+  '........GGG.....',
+  '.........NN.....',
+  'S.......MCCC....',
+  'SSHHHHMMCCCC....',
+  '.SHHSSSMMCCC....',
+  '.SMSSSSMMMCC....',
+  '..SMMMMMMMM.....',
+] as const;
+
+const WATER_ROWS: Record<'swim' | 'paddle' | 'dabble' | 'sleep', readonly string[]> = {
+  swim: SWIM_BODY,
   paddle: [
     '................',
     '.........ggG....',
@@ -72,67 +74,169 @@ const ROWS: Record<DuckPose, readonly string[]> = {
     '.SMSSSSMMMCC....',
     '..SMMMMMMMM.....',
   ],
-  // standing/preening on dry bank. Below the belly sits a full, solid haunch row (the lower-body
-  // volume a standing duck needs — losing this row is what made an earlier pass look like it had
-  // no lower body at all) and only THEN the legs and feet, which keep a clear 3px-wide gap down
-  // the middle: the outline pass fills an EMPTY cell that touches a FILLED one on any of its four
-  // sides, so a gap narrower than this always gets bridged shut from one side or the other — the
-  // middle column needs no filled neighbour in any direction to survive outlining and render as
-  // two genuinely separate feet.
-  stand: [
-    '.........ggG....',
-    '........gGGEG...',
-    '........GGGGKKK.',
-    '........GGG.....',
-    '.........NN.....',
-    '........MCCC....',
-    '......MMMCCCC...',
-    '.....SSSMMCCC...',
-    '....S.MM..CC.C..',
-    '......S....M....',
-    '.....KKK...KKK..',
-  ],
-  // waddle step: front leg forward and planted flat, back leg trailing with only the toe down (heel lifted)
-  walk1: [
-    '.........ggG....',
-    '........gGGEG...',
-    '........GGGGKKK.',
-    '........GGG.....',
-    '.........NN.....',
-    '........MCCC....',
-    '......MMMCCCC...',
-    '.....SSSMMCCC...',
-    '....S.MM..CC.C..',
-    '.....S......M...',
-    '....KKK.....KKK.',
-  ],
-  // waddle step: mirror of walk1 — back leg forward and planted, front leg trailing with only the toe down
-  walk2: [
-    '.........ggG....',
-    '........gGGEG...',
-    '........GGGGKKK.',
-    '........GGG.....',
-    '.........NN.....',
-    '........MCCC....',
-    '......MMMCCCC...',
-    '.....SSSMMCCC...',
-    '....S.MM..CC.C..',
-    '.......M....S...',
-    '......KK...KKK..',
-  ],
+};
+
+// Land poses pair the swim torso with short, centered 2-row legs & forward-pointing webbed feet.
+// Outlining the body first (with inner-AA softening) and stamping the legs second (with crisp outer
+// sel-out only, no inner-AA softening, and a preserved 1px gap between feet) keeps tiny orange/rust
+// toes bright and readable instead of bloating or muddying them.
+const LAND_POSES: Record<
+  Exclude<DuckPose, 'swim' | 'paddle' | 'dabble' | 'sleep'>,
+  { readonly body: readonly string[]; readonly legs: readonly string[] }
+> = {
+  stand: {
+    body: SWIM_BODY,
+    legs: [
+      '.....K..K.......',
+      '.....KK.KK......',
+    ],
+  },
+  idle: {
+    body: [
+      '.........ggG....',
+      '........gGGEG...',
+      '........GGGGKKK.',
+      '.........NN.....',
+      'S.......MCCC....',
+      'SSHHHHMMCCCC....',
+      '.SHHSSSMMCCC....',
+      '.SMSSSSMMMCC....',
+      '..SMMMMMMMM.....',
+    ],
+    legs: [
+      '.....K..K.......',
+      '.....KK.KK......',
+    ],
+  },
+  preen: {
+    body: [
+      '......ggG.......',
+      '.....gGGEG......',
+      '....KKGGGG......',
+      '.....KGGGNN.....',
+      'S...SSHMMCCC....',
+      'SSHHHHMMCCCC....',
+      '.SHHSSSMMCCC....',
+      '.SMSSSSMMMCC....',
+      '..SMMMMMMMM.....',
+    ],
+    legs: [
+      '.....K..K.......',
+      '.....KK.KK......',
+    ],
+  },
+  walk1: {
+    body: [
+      '.........ggG....',
+      '........gGGEG...',
+      '........GGGGKKK.',
+      '........GGG.....',
+      'S........NN.....',
+      'S.......MCCC....',
+      'SSHHHHMMCCCC....',
+      '.SHHSSSMMCCC....',
+      '.SMSSSSMMMCC....',
+      '..SMMMMMMMM.....',
+    ],
+    legs: [
+      '....KK..K.......',
+      '........KK......',
+    ],
+  },
+  walk2: {
+    body: SWIM_BODY,
+    legs: [
+      '.....K..K.......',
+      '.....K..KK......',
+    ],
+  },
+  walk3: {
+    body: [
+      '.........ggG....',
+      '........gGGEG...',
+      '........GGGGKKK.',
+      '........GGG.....',
+      '.........NN.....',
+      '........MCCC....',
+      'SSHHHHMMCCCC....',
+      '.SHHSSSMMCCC....',
+      '.SMSSSSMMMCC....',
+      '..SMMMMMMMM.....',
+    ],
+    legs: [
+      '.....K...KK.....',
+      '.....KK.........',
+    ],
+  },
+  walk4: {
+    body: SWIM_BODY,
+    legs: [
+      '.....K...K......',
+      '.....KK..K......',
+    ],
+  },
 };
 
 export function renderDuckPixels(species: DuckNpcState['species'], pose: DuckPose): Pix {
-  return selOut(pixFromRows(ROWS[pose], LEGENDS[species], DUCK_W, DUCK_H), true);
+  const legend = LEGENDS[species];
+  if (pose === 'swim' || pose === 'paddle' || pose === 'dabble' || pose === 'sleep') {
+    return selOut(pixFromRows(WATER_ROWS[pose], legend, DUCK_W, DUCK_H), true);
+  }
+  const { body, legs: legRows } = LAND_POSES[pose];
+  const paddedBody = [...body, ...Array.from({ length: legRows.length }, () => '................')];
+  const p = selOut(pixFromRows(paddedBody, legend, DUCK_W, DUCK_H), true);
+  const legs = pixFromRows(legRows, legend, DUCK_W, DUCK_H);
+
+  const legCols: number[] = [];
+  for (let x = 0; x < DUCK_W; x++) {
+    for (let y = DUCK_H - legRows.length; y < DUCK_H; y++) {
+      if (legs.get(x, y) >= 0) {
+        legCols.push(x);
+        break;
+      }
+    }
+  }
+  const gapCols = new Set<number>();
+  for (let i = 1; i < legCols.length; i++) {
+    const prev = legCols[i - 1]!;
+    const cur = legCols[i]!;
+    if (cur - prev > 1) gapCols.add(Math.floor((prev + cur) / 2));
+  }
+
+  for (let y = 0; y < DUCK_H; y++) {
+    for (let x = 0; x < DUCK_W; x++) {
+      const c = legs.get(x, y);
+      if (c >= 0) p.set(x, y, c);
+    }
+  }
+
+  for (let y = DUCK_H - legRows.length; y < DUCK_H; y++) {
+    for (let x = 0; x < DUCK_W; x++) {
+      if (gapCols.has(x) || p.alphaAt(x, y) > 0) continue;
+      const l = x > 0 ? legs.get(x - 1, y) : -1;
+      const r = x < DUCK_W - 1 ? legs.get(x + 1, y) : -1;
+      const u = y > 0 ? legs.get(x, y - 1) : -1;
+      const d = y < DUCK_H - 1 ? legs.get(x, y + 1) : -1;
+      const beside = [l, r, u, d].find((c) => c >= 0);
+      if (beside !== undefined) {
+        p.set(x, y, getSelOutColor(beside, u < 0 && l < 0));
+      }
+    }
+  }
+
+  for (const gx of gapCols) {
+    for (let y = DUCK_H - 2; y < DUCK_H; y++) {
+      if (legs.get(gx, y) < 0) {
+        const o = (y * DUCK_W + gx) * 4;
+        p.data.fill(0, o, o + 4);
+      }
+    }
+  }
+  return p;
 }
 
 const duckTexture = (species: DuckNpcState['species'], pose: DuckPose): Texture =>
   textureOf(`npc:duck:${species}:${pose}`, () => renderDuckPixels(species, pose));
-
-/** Alternates `walk1`/`walk2` on wall-clock time, phase-offset per duck so a flock doesn't step in unison. */
-export function waddlePose(seed: number, nowMs: number): DuckPose {
-  return Math.floor((nowMs + seed * 97) / WADDLE_STEP_MS) % 2 === 0 ? 'walk1' : 'walk2';
-}
 
 export class DuckNpcEntity {
   public readonly state: DuckNpcState;
@@ -158,25 +262,26 @@ export class DuckNpcEntity {
 
   private sync(nowMs: number): void {
     const s = this.state;
-    // 'toBank' is the duck waddling on dry land: step the walk cycle by wall-clock time instead of
-    // holding a single frozen 'stand' pose, so the feet actually move while it crosses the bank.
-    const pose = s.state === 'toBank' ? waddlePose(s.seed, nowMs) : s.pose;
+    const pose = s.pose;
     const texKey = `${s.species}:${pose}`;
     if (texKey !== this.lastTexKey) {
       this.lastTexKey = texKey;
       this.sprite.texture = duckTexture(s.species, pose);
     }
-    const onBank = s.state === 'onBank' || s.state === 'toBank';
-    // bob only applies on water; no bob when on the bank
-    const bob = onBank ? 0 : Math.floor((nowMs + s.seed * 413) / 900) % 2;
+    const inWater = s.isWater(s.x, s.y);
+    // bob only applies on water; no bob when on dry land
+    const bob = inWater ? Math.floor((nowMs + s.seed * 413) / 900) % 2 : 0;
     const x = Math.round(s.x);
     const y = Math.round(s.y);
     this.sprite.scale.x = s.facing === 'left' ? -1 : 1;
     this.sprite.position.set(x, y + bob);
     this.water.clear();
-    if (!onBank) {
+    if (inWater) {
       // the waterline under the body
       this.water.rect(x - 7, y + 1, 14, 1).fill({ color: PAL.water.shimmer, alpha: 0.45 });
+    } else {
+      // subtle contact shadow when standing/waddling on dry land
+      this.water.rect(x - 5, y, 10, 2).fill({ color: PAL.outline.character, alpha: 0.25 });
     }
     const age = nowMs - s.ringBornAtMs;
     if (age >= 0 && age < RING_LIFE_MS) {

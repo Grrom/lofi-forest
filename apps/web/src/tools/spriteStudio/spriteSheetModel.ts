@@ -385,7 +385,7 @@ export const NPC_POSES: {
   bird: readonly BirdPose[];
   owl: readonly OwlPose[];
 } = {
-  duck: ['swim', 'paddle', 'dabble', 'sleep', 'stand', 'walk1', 'walk2'],
+  duck: ['swim', 'paddle', 'dabble', 'sleep', 'stand', 'idle', 'preen', 'walk1', 'walk2', 'walk3', 'walk4'],
   frog: ['sit', 'croak', 'crouch', 'leap', 'swim'],
   bird: ['stand', 'peck', 'tug', 'flyUp', 'flyDown', 'sleep'],
   owl: ['front', 'side', 'blink'],

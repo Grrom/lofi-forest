@@ -15,6 +15,8 @@ import { fence, FENCE_H, FENCE_V_H, FENCE_W } from '../src/engine/art/fences';
 import { yardProp } from '../src/engine/art/yardProps';
 import { renderFrogPixels } from '../src/entities/FrogNpc';
 import { renderSnailPixels } from '../src/entities/SnailNpc';
+import { renderDuckPixels } from '../src/entities/DuckNpc';
+import type { DuckPose } from '../src/systems/npc/duckNpc';
 import { TALL_GRASS_FRAMES, TALL_GRASS_H, TALL_GRASS_PARTED, TALL_GRASS_VARIANTS, TALL_GRASS_W, tallGrass } from '../src/engine/art/tallGrass';
 import { renderCanopy, renderTrunk, SHAPES_PER_VARIANT, SWAY_FRAMES, TREE_VARIANTS, canopyMetrics } from '../src/engine/trees/treeArt';
 import { renderPose } from '../src/engine/character/rig';
@@ -196,7 +198,17 @@ function hats(): Sheet {
   return s;
 }
 
-const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, tiles, icons, trees, character, hats, grass, critters };
+/** Ducks: drake and hen in every pose. */
+function ducks(): Sheet {
+  const poses: readonly DuckPose[] = ['swim', 'paddle', 'dabble', 'sleep', 'stand', 'idle', 'preen', 'walk1', 'walk2', 'walk3', 'walk4'];
+  const s = new Sheet(18 * poses.length, 18 * 2 + 2);
+  (['drake', 'hen'] as const).forEach((species, r) => {
+    poses.forEach((pose, c) => s.blit(renderDuckPixels(species, pose), c * 18 + 1, r * 18 + 2));
+  });
+  return s;
+}
+
+const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, tiles, icons, trees, character, hats, grass, critters, ducks };
 const [name, out, zoom = '6'] = process.argv.slice(2);
 if (!name || !out || !sheets[name]) {
   console.error(`usage: art:preview <${Object.keys(sheets).join('|')}> <out.png> [zoom]`);

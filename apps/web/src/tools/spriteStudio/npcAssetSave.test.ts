@@ -31,7 +31,7 @@ function fakeServer(existing: string | null, saveError?: string) {
 }
 
 const solid = (rgb: [number, number, number]) => {
-  const rgba = new Uint8ClampedArray(16 * 12 * 4);
+  const rgba = new Uint8ClampedArray(16 * 16 * 4);
   for (let i = 0; i < rgba.length; i += 4) rgba.set([...rgb, 255], i);
   return rgba;
 };
@@ -65,8 +65,8 @@ describe('buildNpcAssetDef', () => {
       translucent: false,
       castsShadow: true,
       visual: { kind: 'pixels', behavior: 'proc:npc', colors: { a: 'wood.mid' }, sets: { 'npc:duck:drake:stand': ['a.'] } },
-      baseY: 12,
-      size: { w: 16, h: 12 },
+      baseY: 16,
+      size: { w: 16, h: 16 },
     });
     expect(validateAssetDef(def).ok).toBe(true);
   });
@@ -103,7 +103,7 @@ describe('saveNpcPixels', () => {
     const key = 'npc:duck:drake:stand';
     await saveNpcPixels({ ...drake, pixelOverrides: { [key]: solid([0, 0, 0]) }, fetchFn: server.fetchFn });
     const rgba = solid([0, 0, 0]);
-    const { rows, colors } = rgbaToPixelRowsAndPalette(rgba, 16, 12);
+    const { rows, colors } = rgbaToPixelRowsAndPalette(rgba, 16, 16);
     expect(picture(server.def(), key)).toEqual(renderRows(rows, colors).data);
   });
 
@@ -125,15 +125,15 @@ describe('saveNpcPixels', () => {
 
   it('saves every pose at a taller canvas size, bottom-aligned', async () => {
     const server = fakeServer(null);
-    const edited = new Uint8ClampedArray(16 * 15 * 4);
+    const edited = new Uint8ClampedArray(16 * 19 * 4);
     edited.set([0, 0, 0, 255], 0); // one pixel in the new top row
     const key = 'npc:duck:drake:stand';
-    const res = await saveNpcPixels({ ...drake, canvasSize: { w: 16, h: 15 }, pixelOverrides: { [key]: edited }, fetchFn: server.fetchFn });
+    const res = await saveNpcPixels({ ...drake, canvasSize: { w: 16, h: 19 }, pixelOverrides: { [key]: edited }, fetchFn: server.fetchFn });
     expect(res.ok).toBe(true);
     const def = server.def();
-    expect(def).toMatchObject({ baseY: 15, size: { w: 16, h: 15 } });
+    expect(def).toMatchObject({ baseY: 19, size: { w: 16, h: 19 } });
     if (def.visual.kind !== 'pixels') throw new Error('not pixels');
-    for (const rows of Object.values(def.visual.sets!)) expect(rows).toHaveLength(15);
+    for (const rows of Object.values(def.visual.sets!)) expect(rows).toHaveLength(19);
     expect(def.visual.sets![key]![0]![0]).not.toBe('.');
     const native = renderNpcFrameBuffer('duck', 'drake', 'swim').rgba;
     const swim = new Uint8ClampedArray(picture(def, 'npc:duck:drake:swim'));
@@ -143,10 +143,10 @@ describe('saveNpcPixels', () => {
 
   it('keeps an earlier save\'s size when saving again without resizing', async () => {
     const first = fakeServer(null);
-    await saveNpcPixels({ ...drake, canvasSize: { w: 16, h: 15 }, pixelOverrides: {}, fetchFn: first.fetchFn });
+    await saveNpcPixels({ ...drake, canvasSize: { w: 16, h: 19 }, pixelOverrides: {}, fetchFn: first.fetchFn });
     const second = fakeServer(first.posted[0]!.text);
     await saveNpcPixels({ ...drake, pixelOverrides: { 'npc:duck:drake:swim': solid([0, 0, 0]) }, fetchFn: second.fetchFn });
-    expect(second.def().size).toEqual({ w: 16, h: 15 });
+    expect(second.def().size).toEqual({ w: 16, h: 19 });
     expect(picture(second.def(), 'npc:duck:drake:stand')).toEqual(picture(first.def(), 'npc:duck:drake:stand'));
   });
 
@@ -154,14 +154,14 @@ describe('saveNpcPixels', () => {
     const first = fakeServer(null);
     await saveNpcPixels({ ...drake, pixelOverrides: {}, fetchFn: first.fetchFn });
     const second = fakeServer(first.posted[0]!.text);
-    await saveNpcPixels({ ...drake, canvasSize: { w: 16, h: 14 }, pixelOverrides: {}, fetchFn: second.fetchFn });
+    await saveNpcPixels({ ...drake, canvasSize: { w: 16, h: 18 }, pixelOverrides: {}, fetchFn: second.fetchFn });
     const swim = new Uint8ClampedArray(picture(second.def(), 'npc:duck:drake:swim'));
     expect(swim.slice(16 * 2 * 4)).toEqual(new Uint8ClampedArray(picture(first.def(), 'npc:duck:drake:swim')));
   });
 
   it('refuses a buffer that does not match the canvas size', async () => {
     const server = fakeServer(null);
-    const res = await saveNpcPixels({ ...drake, pixelOverrides: { 'npc:duck:drake:swim': new Uint8ClampedArray(17 * 12 * 4) }, fetchFn: server.fetchFn });
+    const res = await saveNpcPixels({ ...drake, pixelOverrides: { 'npc:duck:drake:swim': new Uint8ClampedArray(17 * 16 * 4) }, fetchFn: server.fetchFn });
     expect(res).toMatchObject({ ok: false, error: expect.stringContaining('"swim"') });
     expect(server.posted).toEqual([]);
   });

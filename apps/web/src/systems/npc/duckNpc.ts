@@ -9,7 +9,26 @@ import { isMoving } from './stillness';
 import type { NpcWorldContext } from './types';
 
 export type DuckState = 'paddling' | 'floating' | 'dabbling' | 'fleeing' | 'sleeping' | 'toBank' | 'onBank';
-export type DuckPose = 'swim' | 'paddle' | 'dabble' | 'sleep' | 'stand' | 'walk1' | 'walk2';
+export type DuckPose = 'swim' | 'paddle' | 'dabble' | 'sleep' | 'stand' | 'idle' | 'preen' | 'walk1' | 'walk2' | 'walk3' | 'walk4';
+
+/** How long each waddle frame holds before advancing (ms). */
+const WADDLE_STEP_MS = 165;
+const WALK_FRAMES: readonly DuckPose[] = ['walk1', 'walk2', 'walk3', 'walk4'];
+const LAND_IDLE_STEP_MS = 650;
+
+/** Cycles through the 4-frame waddle on wall-clock time, phase-offset per duck so a flock doesn't step in unison. */
+export function waddlePose(seed: number, nowMs: number): DuckPose {
+  const idx = Math.floor((nowMs + seed * 97) / WADDLE_STEP_MS) % WALK_FRAMES.length;
+  return WALK_FRAMES[idx < 0 ? idx + WALK_FRAMES.length : idx]!;
+}
+
+/** Cycles through subtle standing/breathing and preening poses while idling on the bank. */
+export function landIdlePose(seed: number, nowMs: number): DuckPose {
+  const phase = Math.floor((nowMs + seed * 313) / LAND_IDLE_STEP_MS) % 7;
+  const p = phase < 0 ? phase + 7 : phase;
+  if (p === 4 || p === 5) return 'preen';
+  return p % 2 === 0 ? 'stand' : 'idle';
+}
 
 export interface DuckNpcState {
   id: string;
@@ -254,16 +273,17 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
     const dx = duck.targetX - duck.x;
     const dy = duck.targetY - duck.y;
     const dist = Math.hypot(dx, dy);
-    const speed = duck.state === 'fleeing' ? FLEE_PX_PER_S : duck.state === 'toBank' ? WADDLE_PX_PER_S : PADDLE_PX_PER_S;
+    const inWater = duck.isWater(duck.x, duck.y);
+    const speed = duck.state === 'fleeing' ? FLEE_PX_PER_S : inWater ? PADDLE_PX_PER_S : WADDLE_PX_PER_S;
     const landedOnBank = duck.state === 'toBank' || (duck.state === 'fleeing' && !duck.isWater(duck.targetX, duck.targetY));
     if (dist <= Math.max(1, speed * dt)) {
       duck.x = duck.targetX;
       duck.y = duck.targetY;
       if (landedOnBank) {
         duck.state = 'onBank';
-        duck.pose = 'stand';
-        // Stay on the bank for 3-8 seconds
-        duck.untilMs = nowMs + 3000 + Math.round(hash(duck.seed, duck.step, 9113) * 5000);
+        duck.pose = landIdlePose(duck.seed, nowMs);
+        // Stay on the bank for 4-9 seconds
+        duck.untilMs = nowMs + 4000 + Math.round(hash(duck.seed, duck.step, 9113) * 5000);
       } else {
         duck.state = 'floating';
         duck.untilMs = nowMs + 1200 + Math.round(hash(duck.seed, duck.step, 9107) * 3500);
@@ -272,21 +292,21 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
       duck.x += (dx / dist) * speed * dt;
       duck.y += (dy / dist) * speed * dt;
       if (Math.abs(dx) > 1) duck.facing = dx >= 0 ? 'right' : 'left';
-      // Mid-flight toward a bank spot, a fleeing duck is still swimming until the final dry step; only
-      // 'toBank' (the unhurried leisure waddle, which starts from dry land already) poses as 'stand' throughout.
-      if (duck.state === 'toBank') {
-        duck.pose = 'stand';
-      } else {
+      // Pose follows whether the duck's updated position is in water or on dry land,
+      // so a duck swimming across the pond toward a bank spot never walks on water.
+      if (duck.isWater(duck.x, duck.y)) {
         duck.pose = Math.floor((nowMs + duck.seed * 71) / (duck.state === 'fleeing' ? 120 : 320)) % 2 === 0 ? 'swim' : 'paddle';
+        if (duck.state === 'fleeing' && nowMs - duck.ringBornAtMs > 420) ripple(duck, nowMs);
+      } else {
+        duck.pose = waddlePose(duck.seed, nowMs);
       }
-      if (duck.state === 'fleeing' && nowMs - duck.ringBornAtMs > 420) ripple(duck, nowMs);
     }
     return;
   }
 
-  // On the bank: stand around for a while then waddle back to water
+  // On the bank: idle (breathe/bob and occasionally preen) for a while then waddle back to water
   if (duck.state === 'onBank') {
-    duck.pose = 'stand';
+    duck.pose = landIdlePose(duck.seed, nowMs);
     if (nowMs >= duck.untilMs) {
       // Waddle back to the nearest waypoint
       let nearest: { x: number; y: number } | null = null;
