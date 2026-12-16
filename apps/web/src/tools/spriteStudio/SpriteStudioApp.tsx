@@ -13,23 +13,37 @@ import {
   STUDIO_FRAME_H,
   STUDIO_FRAME_W,
   STUDIO_RIG_SCALE,
+  NPC_POSES,
+  NPC_SPECIES,
   applyPixelEdit,
   formatAllFramesPoseSnippet,
   formatPoseSnippet,
+  npcFrameKey,
   paletteSwatchesOf,
   parseAllFramesPoseJson,
   parsePoseJson,
   readPixelHex,
+  computePlayerFeetAnchor,
   renderFrameBuffer,
+  renderNpcFrameBuffer,
+  resizeRgbaCanvas,
   screenDeltaToPoseDelta,
+  formatPixelsJson,
+  parsePixelsJson,
+  parseSizedPixelsJson,
+  isValidRgbaLength,
+  type NpcKind,
   type RenderedFrameBuffer,
+  type RenderedNpcFrameBuffer,
 } from './spriteSheetModel';
+import { npcAssetId, saveNpcPixels } from './npcAssetSave';
 
 type BgMode = 'forest' | 'dark' | 'light' | 'checker';
 type EditTab = 'pixel' | 'pose';
 type PixelTool = 'pencil' | 'eraser' | 'eyedropper';
 type JointHandleId = 'nearHand' | 'farHand' | 'nearElbow' | 'farElbow';
 type PlayerMode = 'animate' | 'sideBySide';
+type Subject = 'player' | NpcKind;
 
 const DEG = Math.PI / 180;
 const RAD_TO_DEG = 180 / Math.PI;
@@ -45,6 +59,8 @@ function drawBufferToCanvas(
   canvas: HTMLCanvasElement | null,
   rgba: Uint8ClampedArray,
   zoom: number,
+  frameW: number,
+  frameH: number,
   options?: {
     showGround?: boolean;
     showGrid?: boolean;
@@ -55,8 +71,8 @@ function drawBufferToCanvas(
   }
 ) {
   if (!canvas) return;
-  const w = STUDIO_FRAME_W * zoom;
-  const h = STUDIO_FRAME_H * zoom;
+  const w = frameW * zoom;
+  const h = frameH * zoom;
   if (canvas.width !== w) canvas.width = w;
   if (canvas.height !== h) canvas.height = h;
   const ctx = canvas.getContext('2d');
@@ -64,34 +80,42 @@ function drawBufferToCanvas(
   ctx.clearRect(0, 0, w, h);
 
   const off = document.createElement('canvas');
-  off.width = STUDIO_FRAME_W;
-  off.height = STUDIO_FRAME_H;
+  off.width = frameW;
+  off.height = frameH;
   const offCtx = off.getContext('2d');
   if (!offCtx) return;
 
   ctx.imageSmoothingEnabled = false;
   if (options?.onionRgba) {
-    offCtx.putImageData(new ImageData(new Uint8ClampedArray(options.onionRgba), STUDIO_FRAME_W, STUDIO_FRAME_H), 0, 0);
-    ctx.save();
-    ctx.globalAlpha = 0.28;
-    ctx.drawImage(off, 0, 0, w, h);
-    ctx.restore();
+    if (!isValidRgbaLength(options.onionRgba, frameW, frameH)) {
+      console.error(`drawBufferToCanvas: onionRgba length mismatch (got ${options.onionRgba.length}, expected ${frameW * frameH * 4} for ${frameW}x${frameH})`);
+    } else {
+      offCtx.putImageData(new ImageData(new Uint8ClampedArray(options.onionRgba), frameW, frameH), 0, 0);
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.drawImage(off, 0, 0, w, h);
+      ctx.restore();
+    }
   }
 
-  const img = new ImageData(new Uint8ClampedArray(rgba), STUDIO_FRAME_W, STUDIO_FRAME_H);
+  if (!isValidRgbaLength(rgba, frameW, frameH)) {
+    console.error(`drawBufferToCanvas: rgba length mismatch (got ${rgba.length}, expected ${frameW * frameH * 4} for ${frameW}x${frameH})`);
+    return;
+  }
+  const img = new ImageData(new Uint8ClampedArray(rgba), frameW, frameH);
   offCtx.putImageData(img, 0, 0);
   ctx.drawImage(off, 0, 0, w, h);
 
   if (options?.showGrid && zoom >= 4) {
     ctx.strokeStyle = 'rgba(255,255,255,0.12)';
     ctx.lineWidth = 1;
-    for (let x = 0; x <= STUDIO_FRAME_W; x++) {
+    for (let x = 0; x <= frameW; x++) {
       ctx.beginPath();
       ctx.moveTo(x * zoom + 0.5, 0);
       ctx.lineTo(x * zoom + 0.5, h);
       ctx.stroke();
     }
-    for (let y = 0; y <= STUDIO_FRAME_H; y++) {
+    for (let y = 0; y <= frameH; y++) {
       ctx.beginPath();
       ctx.moveTo(0, y * zoom + 0.5);
       ctx.lineTo(w, y * zoom + 0.5);
@@ -99,7 +123,7 @@ function drawBufferToCanvas(
     }
   }
 
-  if (options?.showGround) {
+  if (options?.showGround && frameW === STUDIO_FRAME_W && frameH === STUDIO_FRAME_H) {
     ctx.fillStyle = 'rgba(255, 196, 92, 0.55)';
     ctx.fillRect(0, STUDIO_FEET_Y * zoom, w, Math.max(1, Math.floor(zoom / 3)));
   }
@@ -196,7 +220,105 @@ async function copyTextToClipboard(text: string): Promise<boolean> {
   }
 }
 
+// ── Error boundary ───────────────────────────────────────────────────────────
+interface SpriteStudioErrorBoundaryState {
+  error: Error | null;
+}
+
+export class SpriteStudioErrorBoundary extends React.Component<
+  { children: React.ReactNode; onReset?: () => void },
+  SpriteStudioErrorBoundaryState
+> {
+  constructor(props: { children: React.ReactNode; onReset?: () => void }) {
+    super(props);
+    this.state = { error: null };
+  }
+
+  static getDerivedStateFromError(error: Error): SpriteStudioErrorBoundaryState {
+    return { error };
+  }
+
+  componentDidCatch(error: Error, info: React.ErrorInfo) {
+    console.error('[SpriteStudioErrorBoundary] Uncaught render error:', error, info);
+  }
+
+  render() {
+    if (this.state.error) {
+      return (
+        <div
+          style={{
+            display: 'flex',
+            flexDirection: 'column',
+            alignItems: 'center',
+            justifyContent: 'center',
+            height: '100vh',
+            background: '#14161a',
+            color: '#e3dac9',
+            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
+            gap: 16,
+            padding: 32,
+            boxSizing: 'border-box',
+          }}
+        >
+          <div style={{ fontSize: 16, color: '#e07a7a', fontWeight: 'bold' }}>
+            Sprite Studio encountered an error
+          </div>
+          <pre
+            style={{
+              fontSize: 11,
+              color: '#c95656',
+              background: '#1a1c23',
+              border: '1px solid #3b404a',
+              borderRadius: 6,
+              padding: 12,
+              maxWidth: 600,
+              overflow: 'auto',
+              whiteSpace: 'pre-wrap',
+              wordBreak: 'break-word',
+            }}
+          >
+            {this.state.error.message}
+          </pre>
+          <button
+            style={{
+              padding: '6px 16px',
+              fontSize: 12,
+              borderRadius: 4,
+              border: '1px solid #c95656',
+              background: '#2a2d38',
+              color: '#e07a7a',
+              cursor: 'pointer',
+              fontFamily: 'inherit',
+            }}
+            onClick={() => {
+              this.setState({ error: null });
+              this.props.onReset?.();
+            }}
+          >
+            Reset
+          </button>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export const SpriteStudioApp: React.FC = () => {
+  // ── Subject selector ──────────────────────────────────────────────────────
+  const [subject, setSubject] = useState<Subject>('player');
+
+  // NPC state
+  const [npcKind, setNpcKind] = useState<NpcKind>('duck');
+  const [npcSpecies, setNpcSpecies] = useState<string | null>('drake');
+  const [npcPoseIndex, setNpcPoseIndex] = useState(0);
+
+  const isNpc = subject !== 'player';
+  const activeNpcKind: NpcKind = subject === 'player' ? 'duck' : (subject as NpcKind);
+  const npcPoseList = isNpc ? NPC_POSES[activeNpcKind] : NPC_POSES.duck;
+  const npcPose = npcPoseList[npcPoseIndex % npcPoseList.length] ?? npcPoseList[0];
+
+  // ── Player state ──────────────────────────────────────────────────────────
   const [action, setAction] = useState<PlayerAction>('run');
   const [facing, setFacing] = useState<Facing>('up-right');
   const [frameIndex, setFrameIndex] = useState(0);
@@ -222,21 +344,73 @@ export const SpriteStudioApp: React.FC = () => {
   const [mirrorPaint, setMirrorPaint] = useState(false);
   const [showPixelGrid, setShowPixelGrid] = useState(true);
   const [copiedNotice, setCopiedNotice] = useState<'idle' | 'copied' | 'show'>('idle');
+  const [saveNotice, setSaveNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [saving, setSaving] = useState(false);
+  const saveNoticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [showPoseJson, setShowPoseJson] = useState(false);
   const [poseJsonDraft, setPoseJsonDraft] = useState('');
   const [poseJsonError, setPoseJsonError] = useState<string | null>(null);
   const jsonEditingRef = useRef(false);
 
-  // Per-frame overrides keyed by `${action}|${facing}|${frameIndex}`
+  const [showPixelJson, setShowPixelJson] = useState(false);
+  const [pixelJsonDraft, setPixelJsonDraft] = useState('');
+  const [pixelJsonError, setPixelJsonError] = useState<string | null>(null);
+  const pixelJsonEditingRef = useRef(false);
+
+  // Per-frame overrides keyed by `${action}|${facing}|${frameIndex}` for player,
+  // or `npc:${kind}:${species}:${pose}` for NPCs.
   const [poseOverrides, setPoseOverrides] = useState<Record<string, Partial<Pose>>>({});
   const [pixelOverrides, setPixelOverrides] = useState<Record<string, Uint8ClampedArray>>({});
   const [pixelUndo, setPixelUndo] = useState<Record<string, Uint8ClampedArray[]>>({});
 
+  // Canvas size overrides, per subject (and per NPC species): no entry means "use native size".
+  const [canvasSizes, setCanvasSizes] = useState<Record<string, { w: number; h: number }>>({});
+  const sizeKey = isNpc ? npcAssetId(activeNpcKind, npcSpecies) : 'player';
+  const canvasWidthOverride = canvasSizes[sizeKey]?.w ?? null;
+  const canvasHeightOverride = canvasSizes[sizeKey]?.h ?? null;
+
   const totalFrames = CLIPS[action].frames;
   const safeFrame = selectedFrame !== null ? ((selectedFrame % totalFrames) + totalFrames) % totalFrames : ((frameIndex % totalFrames) + totalFrames) % totalFrames;
-  const frameKey = `${action}|${facing}|${safeFrame}`;
+  const frameKey = isNpc
+    ? npcFrameKey(activeNpcKind, npcSpecies, npcPose as string)
+    : `${action}|${facing}|${safeFrame}`;
 
-  // Wall-clock Date.now() playback on setInterval (AGENTS.md rules 1 & 2)
+  // ── Subject change handlers ───────────────────────────────────────────────
+  const handleSubjectChange = (s: Subject) => {
+    setSubject(s);
+    setNpcPoseIndex(0);
+    setPlaying(false);
+    if (s !== 'player') {
+      setEditTab('pixel');
+      const kind = s as NpcKind;
+      const speciesList = NPC_SPECIES[kind];
+      setNpcSpecies(speciesList ? speciesList[0] : null);
+      setNpcKind(kind);
+    } else {
+      setEditTab('pose');
+    }
+  };
+
+  // ── NPC render data ───────────────────────────────────────────────────────
+  const npcFrameData = useMemo((): RenderedNpcFrameBuffer & { finalRgba: Uint8ClampedArray } | null => {
+    if (!isNpc) return null;
+    const w = canvasWidthOverride ?? undefined;
+    const h = canvasHeightOverride ?? undefined;
+    const rendered = renderNpcFrameBuffer(activeNpcKind, npcSpecies, npcPose as string, w, h);
+    const key = npcFrameKey(activeNpcKind, npcSpecies, npcPose as string);
+    const ov = pixelOverrides[key];
+    return { ...rendered, finalRgba: (ov && isValidRgbaLength(ov, rendered.width, rendered.height)) ? ov : rendered.rgba };
+  }, [isNpc, activeNpcKind, npcSpecies, npcPose, pixelOverrides, canvasWidthOverride, canvasHeightOverride]);
+
+  // Current frame width/height: respects canvasWidthOverride/canvasHeightOverride when set;
+  // otherwise falls back to native NPC size or STUDIO_FRAME_W/H for player (unchanged behavior).
+  const activeFrameW = canvasWidthOverride ?? (isNpc ? (npcFrameData?.width ?? STUDIO_FRAME_W) : STUDIO_FRAME_W);
+  const activeFrameH = canvasHeightOverride ?? (isNpc ? (npcFrameData?.height ?? STUDIO_FRAME_H) : STUDIO_FRAME_H);
+
+  // Pixel-editor zoom: for small NPC sprites (< 32px), boost to 16x so they're not tiny
+  const pixelEditorZoom = Math.min(activeFrameW, activeFrameH) <= 16 ? 16 : 8;
+
+  // ── Player playback timer (wall-clock, per AGENTS.md) ────────────────────
   const lastStepAtRef = useRef<number>(Date.now());
   useEffect(() => {
     setFrameIndex(0);
@@ -245,7 +419,7 @@ export const SpriteStudioApp: React.FC = () => {
   }, [action]);
 
   useEffect(() => {
-    if (!playing) return;
+    if (!playing || isNpc) return;
     lastStepAtRef.current = Date.now();
     const intervalMs = Math.max(16, Math.round(CLIPS[action].frameMs / speed));
     const timer = window.setInterval(() => {
@@ -259,21 +433,32 @@ export const SpriteStudioApp: React.FC = () => {
       }
     }, Math.min(30, intervalMs));
     return () => window.clearInterval(timer);
-  }, [playing, action, speed]);
+  }, [playing, action, speed, isNpc]);
 
+  // ── NPC pose navigation ───────────────────────────────────────────────────
+  const npcPrev = () => setNpcPoseIndex((i) => (i - 1 + npcPoseList.length) % npcPoseList.length);
+  const npcNext = () => setNpcPoseIndex((i) => (i + 1) % npcPoseList.length);
+
+  // ── Player look/frame data ────────────────────────────────────────────────
   const look = useMemo(() => lookFor(outfit, hat), [outfit, hat]);
   const swatches = useMemo(() => paletteSwatchesOf(look), [look]);
 
   const getFrameData = useCallback(
     (f: Facing, idx: number): RenderedFrameBuffer & { finalRgba: Uint8ClampedArray } => {
       const k = `${action}|${f}|${idx}`;
-      const rendered = renderFrameBuffer(action, f, idx, outfit, hat, poseOverrides[k]);
+      const hasOverride = canvasWidthOverride !== null || canvasHeightOverride !== null;
+      const fw = canvasWidthOverride ?? STUDIO_FRAME_W;
+      const fh = canvasHeightOverride ?? STUDIO_FRAME_H;
+      const { feetX: fX, feetY: fY } = hasOverride
+        ? computePlayerFeetAnchor(fw, fh)
+        : { feetX: STUDIO_FEET_X, feetY: STUDIO_FEET_Y };
+      const rendered = renderFrameBuffer(action, f, idx, outfit, hat, poseOverrides[k], fw, fh, fX, fY);
       return {
         ...rendered,
         finalRgba: pixelOverrides[k] ?? rendered.rgba,
       };
     },
-    [action, outfit, hat, poseOverrides, pixelOverrides]
+    [action, outfit, hat, poseOverrides, pixelOverrides, canvasWidthOverride, canvasHeightOverride]
   );
 
   const activeData = useMemo(() => getFrameData(facing, safeFrame), [getFrameData, facing, safeFrame]);
@@ -295,25 +480,47 @@ export const SpriteStudioApp: React.FC = () => {
   );
 
   useEffect(() => {
-    if (!showPoseJson || jsonEditingRef.current) return;
+    if (!showPoseJson || jsonEditingRef.current || isNpc) return;
     setPoseJsonDraft(currentPoseJson);
     setPoseJsonError(null);
-  }, [showPoseJson, action, facing, selectedFrame, currentPoseJson]);
+  }, [showPoseJson, action, facing, selectedFrame, currentPoseJson, isNpc]);
 
-  // Draw main player canvas
+  const currentPixelsJson = useMemo(() => {
+    const rgba = isNpc
+      ? (npcFrameData?.finalRgba ?? new Uint8ClampedArray(activeFrameW * activeFrameH * 4))
+      : activeData.finalRgba;
+    return formatPixelsJson(rgba, activeFrameW, activeFrameH);
+  }, [isNpc, npcFrameData, activeData, activeFrameW, activeFrameH]);
+
+  useEffect(() => {
+    if (!showPixelJson || pixelJsonEditingRef.current) return;
+    setPixelJsonDraft(currentPixelsJson);
+    setPixelJsonError(null);
+  }, [showPixelJson, frameKey, currentPixelsJson]);
+
+  // ── Player canvas ─────────────────────────────────────────────────────────
   const playerCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const draggingJointRef = useRef<{ id: JointHandleId; targetFrame: number; lastX: number; lastY: number } | null>(null);
   const suppressNextSelectRef = useRef(false);
   useEffect(() => {
-    if (playerMode !== 'animate') return;
-    drawBufferToCanvas(playerCanvasRef.current, activeData.finalRgba, zoom, {
+    if (isNpc || playerMode !== 'animate') return;
+    drawBufferToCanvas(playerCanvasRef.current, activeData.finalRgba, zoom, activeFrameW, activeFrameH, {
       showGround,
       joints: showJoints ? activeData.joints : undefined,
       mirrored: activeData.mirrored,
       activeJoint,
       onionRgba: showOnionNext ? nextFrameData.finalRgba : undefined,
     });
-  }, [playerMode, activeData, nextFrameData, zoom, showGround, showJoints, activeJoint, showOnionNext]);
+  }, [isNpc, playerMode, activeData, nextFrameData, zoom, activeFrameW, activeFrameH, showGround, showJoints, activeJoint, showOnionNext]);
+
+  // NPC main canvas
+  const npcCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  useEffect(() => {
+    if (!isNpc || !npcFrameData) return;
+    drawBufferToCanvas(npcCanvasRef.current, npcFrameData.finalRgba, zoom, npcFrameData.width, npcFrameData.height, {
+      showGround: false,
+    });
+  }, [isNpc, npcFrameData, zoom]);
 
   const hitTestJointOn = (
     canvas: HTMLCanvasElement | null,
@@ -394,27 +601,32 @@ export const SpriteStudioApp: React.FC = () => {
     }
   };
 
-  // Draw pixel editor canvas (fixed 8x zoom)
+  // ── Pixel editor ──────────────────────────────────────────────────────────
   const editorCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const paintingRef = useRef(false);
   useEffect(() => {
     if (editTab !== 'pixel') return;
-    drawBufferToCanvas(editorCanvasRef.current, activeData.finalRgba, 8, {
-      showGround,
+    const rgba = isNpc ? (npcFrameData?.finalRgba ?? new Uint8ClampedArray(activeFrameW * activeFrameH * 4)) : activeData.finalRgba;
+    drawBufferToCanvas(editorCanvasRef.current, rgba, pixelEditorZoom, activeFrameW, activeFrameH, {
+      showGround: !isNpc && showGround,
       showGrid: showPixelGrid,
     });
-  }, [editTab, activeData, showGround, showPixelGrid]);
+  }, [editTab, isNpc, npcFrameData, activeData, showGround, showPixelGrid, activeFrameW, activeFrameH, pixelEditorZoom]);
 
   const handlePixelPointer = (e: React.PointerEvent<HTMLCanvasElement>, isStart: boolean) => {
     const canvas = editorCanvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
-    const x = Math.floor(((e.clientX - rect.left) / rect.width) * STUDIO_FRAME_W);
-    const y = Math.floor(((e.clientY - rect.top) / rect.height) * STUDIO_FRAME_H);
-    if (x < 0 || y < 0 || x >= STUDIO_FRAME_W || y >= STUDIO_FRAME_H) return;
+    const x = Math.floor(((e.clientX - rect.left) / rect.width) * activeFrameW);
+    const y = Math.floor(((e.clientY - rect.top) / rect.height) * activeFrameH);
+    if (x < 0 || y < 0 || x >= activeFrameW || y >= activeFrameH) return;
+
+    const currentRgba = isNpc
+      ? (npcFrameData?.finalRgba ?? new Uint8ClampedArray(activeFrameW * activeFrameH * 4))
+      : activeData.finalRgba;
 
     if (pixelTool === 'eyedropper') {
-      const picked = readPixelHex(activeData.finalRgba, x, y);
+      const picked = readPixelHex(currentRgba, x, y, activeFrameW, activeFrameH);
       if (picked) {
         setActiveColor(picked);
         setPixelTool('pencil');
@@ -425,16 +637,18 @@ export const SpriteStudioApp: React.FC = () => {
     if (isStart) {
       setPixelUndo((prev) => ({
         ...prev,
-        [frameKey]: [...(prev[frameKey] ?? []).slice(-29), activeData.finalRgba],
+        [frameKey]: [...(prev[frameKey] ?? []).slice(-29), currentRgba],
       }));
     }
 
     const next = applyPixelEdit(
-      activeData.finalRgba,
+      currentRgba,
       x,
       y,
       pixelTool === 'eraser' ? null : activeColor,
-      mirrorPaint
+      mirrorPaint,
+      activeFrameW,
+      activeFrameH
     );
     setPixelOverrides((prev) => ({ ...prev, [frameKey]: next }));
   };
@@ -445,6 +659,65 @@ export const SpriteStudioApp: React.FC = () => {
     const prevBuf = stack[stack.length - 1];
     setPixelUndo((prev) => ({ ...prev, [frameKey]: stack.slice(0, -1) }));
     setPixelOverrides((prev) => ({ ...prev, [frameKey]: prevBuf }));
+  };
+
+  /** An NPC's poses share one size (they are saved together), so a resize remaps all of them. */
+  const remapToSize = (newW: number, newH: number) => {
+    const keys = isNpc ? npcPoseList.map((p) => npcFrameKey(activeNpcKind, npcSpecies, p as string)) : [frameKey];
+    const resize = (buf: Uint8ClampedArray) => resizeRgbaCanvas(buf, activeFrameW, activeFrameH, newW, newH);
+    setPixelOverrides((prev) => {
+      const next = { ...prev };
+      for (const k of keys) if (prev[k]) next[k] = resize(prev[k]);
+      return next;
+    });
+    setPixelUndo((prev) => {
+      const next = { ...prev };
+      for (const k of keys) if (prev[k]) next[k] = prev[k].map(resize);
+      return next;
+    });
+  };
+
+  /** Applied on blur, not per keystroke: deleting a row mid-edit is valid JSON and would crop the other poses. */
+  const applyResizedPixelsJson = () => {
+    const parsed = parseSizedPixelsJson(pixelJsonDraft);
+    if (!parsed.ok || (parsed.width === activeFrameW && parsed.height === activeFrameH)) return false;
+    remapToSize(parsed.width, parsed.height);
+    setPixelOverrides((prev) => ({ ...prev, [frameKey]: parsed.rgba }));
+    setCanvasSizes((prev) => ({ ...prev, [sizeKey]: { w: parsed.width, h: parsed.height } }));
+    setPixelJsonError(null);
+    return true;
+  };
+
+  const handleResetToNative = () => {
+    let nativeW = STUDIO_FRAME_W;
+    let nativeH = STUDIO_FRAME_H;
+    if (isNpc) {
+      const native = renderNpcFrameBuffer(activeNpcKind, npcSpecies, npcPose as string);
+      nativeW = native.width;
+      nativeH = native.height;
+    }
+    remapToSize(nativeW, nativeH);
+    setCanvasSizes((prev) => {
+      const next = { ...prev };
+      delete next[sizeKey];
+      return next;
+    });
+  };
+
+  const handleSaveNpc = async () => {
+    clearTimeout(saveNoticeTimer.current);
+    setSaving(true);
+    setSaveNotice(null);
+    const res = await saveNpcPixels({
+      kind: activeNpcKind,
+      species: npcSpecies,
+      pixelOverrides,
+      canvasSize: canvasSizes[sizeKey] ?? null,
+    });
+    setSaving(false);
+    setSaveNotice(res.ok ? { ok: true, text: `Saved ${res.path}` } : { ok: false, text: `Save failed: ${res.error}` });
+    // Failures stay up until the next attempt; they usually say what to do.
+    if (res.ok) saveNoticeTimer.current = setTimeout(() => setSaveNotice(null), 2500);
   };
 
   const updatePoseField = <K extends keyof Pose>(field: K, value: Pose[K]) => {
@@ -486,25 +759,75 @@ export const SpriteStudioApp: React.FC = () => {
     updatePoseField('elbows', baseElbows);
   };
 
+  // ── Export handlers ───────────────────────────────────────────────────────
   const handleExportSheet = () => {
-    const rows = sheetAllFacings ? ALL_FACINGS : [facing];
-    const sheetW = totalFrames * STUDIO_FRAME_W;
-    const sheetH = rows.length * STUDIO_FRAME_H;
-    const out = new Uint8ClampedArray(sheetW * sheetH * 4);
-    rows.forEach((f, r) => {
-      for (let c = 0; c < totalFrames; c++) {
-        const buf = getFrameData(f, c).finalRgba;
-        for (let y = 0; y < STUDIO_FRAME_H; y++) {
-          const srcStart = y * STUDIO_FRAME_W * 4;
-          const dstStart = ((r * STUDIO_FRAME_H + y) * sheetW + c * STUDIO_FRAME_W) * 4;
-          out.set(buf.subarray(srcStart, srcStart + STUDIO_FRAME_W * 4), dstStart);
+    if (isNpc) {
+      // NPC export: one row per species (or one row if no species), all poses as columns
+      const poses = npcPoseList;
+      const speciesList = NPC_SPECIES[activeNpcKind];
+      const rows = speciesList ? [...speciesList] : [null];
+
+      // Render one sample frame to get dimensions
+      const sample = renderNpcFrameBuffer(activeNpcKind, rows[0], poses[0] as string);
+      const sizeOf = (sp: string | null) => canvasSizes[npcAssetId(activeNpcKind, sp)] ?? { w: sample.width, h: sample.height };
+      const fw = Math.max(...rows.map((sp) => sizeOf(sp).w));
+      const fh = Math.max(...rows.map((sp) => sizeOf(sp).h));
+
+      const sheetW = poses.length * fw;
+      const sheetH = rows.length * fh;
+      const out = new Uint8ClampedArray(sheetW * sheetH * 4);
+
+      rows.forEach((sp, r) => {
+        poses.forEach((p, c) => {
+          const key = npcFrameKey(activeNpcKind, sp, p as string);
+          const { w, h } = sizeOf(sp);
+          const rendered = renderNpcFrameBuffer(activeNpcKind, sp, p as string, w, h);
+          const override = pixelOverrides[key];
+          const frame = (override && isValidRgbaLength(override, w, h)) ? override : rendered.rgba;
+          const buf = resizeRgbaCanvas(frame, w, h, fw, fh);
+          for (let y = 0; y < fh; y++) {
+            const srcStart = y * fw * 4;
+            const dstStart = ((r * fh + y) * sheetW + c * fw) * 4;
+            out.set(buf.subarray(srcStart, srcStart + fw * 4), dstStart);
+          }
+        });
+      });
+
+      downloadRgbaPng(`lofi-forest-npc-${activeNpcKind}-${rows.length}x${poses.length}.png`, sheetW, sheetH, out);
+    } else {
+      const rows = sheetAllFacings ? ALL_FACINGS : [facing];
+      const sheetW = totalFrames * STUDIO_FRAME_W;
+      const sheetH = rows.length * STUDIO_FRAME_H;
+      const out = new Uint8ClampedArray(sheetW * sheetH * 4);
+      rows.forEach((f, r) => {
+        for (let c = 0; c < totalFrames; c++) {
+          const buf = getFrameData(f, c).finalRgba;
+          for (let y = 0; y < STUDIO_FRAME_H; y++) {
+            const srcStart = y * STUDIO_FRAME_W * 4;
+            const dstStart = ((r * STUDIO_FRAME_H + y) * sheetW + c * STUDIO_FRAME_W) * 4;
+            out.set(buf.subarray(srcStart, srcStart + STUDIO_FRAME_W * 4), dstStart);
+          }
         }
-      }
-    });
-    downloadRgbaPng(`lofi-forest-${action}-${rows.length}x${totalFrames}.png`, sheetW, sheetH, out);
+      });
+      downloadRgbaPng(`lofi-forest-${action}-${rows.length}x${totalFrames}.png`, sheetW, sheetH, out);
+    }
   };
 
   const sheetFacings = sheetAllFacings ? ALL_FACINGS : [facing];
+
+  // ── Pixel palette for NPC ─────────────────────────────────────────────────
+  // Collect unique colors from NPC frame; shown below the pixel editor
+  const npcSwatches = useMemo<string[]>(() => {
+    if (!isNpc || !npcFrameData) return [];
+    const seen = new Set<string>();
+    const rgba = npcFrameData.finalRgba;
+    for (let i = 0; i < rgba.length; i += 4) {
+      if (rgba[i + 3] === 0) continue;
+      const hex = `#${((rgba[i] << 16) | (rgba[i + 1] << 8) | rgba[i + 2]).toString(16).padStart(6, '0')}`;
+      seen.add(hex);
+    }
+    return Array.from(seen);
+  }, [isNpc, npcFrameData]);
 
   return (
     <div style={styles.shell}>
@@ -514,125 +837,199 @@ export const SpriteStudioApp: React.FC = () => {
           <strong>lofi-forest</strong> <span style={{ color: '#9ca3ab' }}>Sprite Studio</span>
         </div>
 
-        <Section title="Action">
+        {/* Subject selector — always at top */}
+        <Section title="Subject">
           <div style={styles.chipGrid}>
-            {ALL_ACTIONS.map((a) => (
+            {(['player', 'duck', 'frog', 'bird', 'owl'] as Subject[]).map((s) => (
               <button
-                key={a}
-                style={chipStyle(action === a)}
-                onClick={() => setAction(a)}
+                key={s}
+                style={chipStyle(subject === s)}
+                onClick={() => handleSubjectChange(s)}
               >
-                {a} ({CLIPS[a].frames})
+                {s}
               </button>
             ))}
           </div>
+          {isNpc && NPC_SPECIES[activeNpcKind] !== null && (
+            <div style={{ ...styles.chipGrid, marginTop: 6 }}>
+              {NPC_SPECIES[activeNpcKind]!.map((sp) => (
+                <button
+                  key={sp}
+                  style={chipStyle(npcSpecies === sp)}
+                  onClick={() => setNpcSpecies(sp)}
+                >
+                  {sp}
+                </button>
+              ))}
+            </div>
+          )}
         </Section>
 
-        <Section title="Facing">
-          <div style={styles.chipGrid}>
-            {ALL_FACINGS.map((f) => (
-              <button key={f} style={chipStyle(facing === f)} onClick={() => setFacing(f)}>
-                {f}
-              </button>
-            ))}
-          </div>
-          <label style={styles.checkRow}>
-            <input
-              type="checkbox"
-              checked={showAllFacingsPlayer}
-              onChange={(e) => setShowAllFacingsPlayer(e.target.checked)}
-            />
-            Play all 8 facings simultaneously
-          </label>
-        </Section>
+        {isNpc ? (
+          /* ── NPC controls ─────────────────────────────────────────────── */
+          <Section title="Pose">
+            <div style={styles.chipGrid}>
+              {npcPoseList.map((p, idx) => (
+                <button
+                  key={p as string}
+                  style={chipStyle(npcPoseIndex % npcPoseList.length === idx)}
+                  onClick={() => setNpcPoseIndex(idx)}
+                >
+                  {p as string}
+                </button>
+              ))}
+            </div>
+          </Section>
+        ) : (
+          /* ── Player controls ──────────────────────────────────────────── */
+          <>
+            <Section title="Action">
+              <div style={styles.chipGrid}>
+                {ALL_ACTIONS.map((a) => (
+                  <button
+                    key={a}
+                    style={chipStyle(action === a)}
+                    onClick={() => setAction(a)}
+                  >
+                    {a} ({CLIPS[a].frames})
+                  </button>
+                ))}
+              </div>
+            </Section>
 
-        <Section title="Look & Viewport">
-          <div style={styles.row}>
-            {OUTFIT_SWATCHES.map((hex) => (
-              <button
-                key={hex}
-                title={hex}
-                onClick={() => setOutfit(hex)}
-                style={{
-                  ...styles.swatchBtn,
-                  background: hex,
-                  outline: outfit === hex ? '2px solid #ffc45c' : '1px solid #3b404a',
-                }}
-              />
-            ))}
-            <input
-              type="color"
-              value={outfit}
-              onChange={(e) => setOutfit(e.target.value)}
-              style={{ width: 28, height: 24, border: 'none', background: 'transparent', cursor: 'pointer' }}
-            />
-          </div>
-          <div style={styles.row}>
-            {ALL_HATS.map((h) => (
-              <button key={h} style={chipStyle(hat === h)} onClick={() => setHat(h)}>
-                {h}
-              </button>
-            ))}
-          </div>
-          <div style={styles.row}>
-            {(['forest', 'dark', 'light', 'checker'] as BgMode[]).map((b) => (
-              <button key={b} style={chipStyle(bgMode === b)} onClick={() => setBgMode(b)}>
-                {b}
-              </button>
-            ))}
-          </div>
-          <label style={styles.checkRow}>
-            <input type="checkbox" checked={showGround} onChange={(e) => setShowGround(e.target.checked)} />
-            Ground line (FEET_Y = {STUDIO_FEET_Y})
-          </label>
-          <label style={styles.checkRow}>
-            <input type="checkbox" checked={showJoints} onChange={(e) => setShowJoints(e.target.checked)} />
-            Skeleton / joint overlay
-          </label>
-        </Section>
+            <Section title="Facing">
+              <div style={styles.chipGrid}>
+                {ALL_FACINGS.map((f) => (
+                  <button key={f} style={chipStyle(facing === f)} onClick={() => setFacing(f)}>
+                    {f}
+                  </button>
+                ))}
+              </div>
+              <label style={styles.checkRow}>
+                <input
+                  type="checkbox"
+                  checked={showAllFacingsPlayer}
+                  onChange={(e) => setShowAllFacingsPlayer(e.target.checked)}
+                />
+                Play all 8 facings simultaneously
+              </label>
+            </Section>
+
+            <Section title="Look & Viewport">
+              <div style={styles.row}>
+                {OUTFIT_SWATCHES.map((hex) => (
+                  <button
+                    key={hex}
+                    title={hex}
+                    onClick={() => setOutfit(hex)}
+                    style={{
+                      ...styles.swatchBtn,
+                      background: hex,
+                      outline: outfit === hex ? '2px solid #ffc45c' : '1px solid #3b404a',
+                    }}
+                  />
+                ))}
+                <input
+                  type="color"
+                  value={outfit}
+                  onChange={(e) => setOutfit(e.target.value)}
+                  style={{ width: 28, height: 24, border: 'none', background: 'transparent', cursor: 'pointer' }}
+                />
+              </div>
+              <div style={styles.row}>
+                {ALL_HATS.map((h) => (
+                  <button key={h} style={chipStyle(hat === h)} onClick={() => setHat(h)}>
+                    {h}
+                  </button>
+                ))}
+              </div>
+              <div style={styles.row}>
+                {(['forest', 'dark', 'light', 'checker'] as BgMode[]).map((b) => (
+                  <button key={b} style={chipStyle(bgMode === b)} onClick={() => setBgMode(b)}>
+                    {b}
+                  </button>
+                ))}
+              </div>
+              <label style={styles.checkRow}>
+                <input type="checkbox" checked={showGround} onChange={(e) => setShowGround(e.target.checked)} />
+                Ground line (FEET_Y = {STUDIO_FEET_Y})
+              </label>
+              <label style={styles.checkRow}>
+                <input type="checkbox" checked={showJoints} onChange={(e) => setShowJoints(e.target.checked)} />
+                Skeleton / joint overlay
+              </label>
+            </Section>
+          </>
+        )}
+
+        {/* Background mode is useful for NPCs too */}
+        {isNpc && (
+          <Section title="Background">
+            <div style={styles.row}>
+              {(['forest', 'dark', 'light', 'checker'] as BgMode[]).map((b) => (
+                <button key={b} style={chipStyle(bgMode === b)} onClick={() => setBgMode(b)}>
+                  {b}
+                </button>
+              ))}
+            </div>
+          </Section>
+        )}
       </aside>
 
-      {/* Center: Player + Sprite Sheet */}
+      {/* Center: Player/NPC canvas + Sprite Sheet */}
       <main style={styles.center}>
         <section style={styles.card}>
           <div style={styles.toolbar}>
             <div style={styles.row}>
-              <button
-                style={chipStyle(playerMode === 'animate')}
-                onClick={() => setPlayerMode('animate')}
-              >
-                Play Animation
-              </button>
-              <button
-                style={chipStyle(playerMode === 'sideBySide')}
-                onClick={() => {
-                  setPlaying(false);
-                  setPlayerMode('sideBySide');
-                }}
-              >
-                Side-by-Side
-              </button>
-              {playerMode === 'animate' && (
+              {!isNpc && (
+                <>
+                  <button
+                    style={chipStyle(playerMode === 'animate')}
+                    onClick={() => setPlayerMode('animate')}
+                  >
+                    Play Animation
+                  </button>
+                  <button
+                    style={chipStyle(playerMode === 'sideBySide')}
+                    onClick={() => {
+                      setPlaying(false);
+                      setPlayerMode('sideBySide');
+                    }}
+                  >
+                    Side-by-Side
+                  </button>
+                </>
+              )}
+              {(!isNpc && playerMode === 'animate') || isNpc ? (
                 <>
                   <button
                     style={styles.btnPrimary}
-                    onClick={() =>
-                      setPlaying((p) => {
-                        const next = !p;
-                        if (next) setSelectedFrame(null);
-                        return next;
-                      })
-                    }
+                    onClick={() => {
+                      if (isNpc) {
+                        // NPC: toggle simple looping playback
+                        setPlaying((p) => !p);
+                      } else {
+                        setPlaying((p) => {
+                          const next = !p;
+                          if (next) setSelectedFrame(null);
+                          return next;
+                        });
+                      }
+                    }}
                   >
                     {playing ? 'Pause' : 'Play'}
                   </button>
                   <button
                     style={styles.btn}
                     onClick={() => {
-                      setPlaying(false);
-                      const nextIdx = (safeFrame - 1 + totalFrames) % totalFrames;
-                      setFrameIndex(nextIdx);
-                      setSelectedFrame(nextIdx);
+                      if (isNpc) {
+                        npcPrev();
+                      } else {
+                        setPlaying(false);
+                        const nextIdx = (safeFrame - 1 + totalFrames) % totalFrames;
+                        setFrameIndex(nextIdx);
+                        setSelectedFrame(nextIdx);
+                      }
                     }}
                   >
                     Prev
@@ -640,30 +1037,38 @@ export const SpriteStudioApp: React.FC = () => {
                   <button
                     style={styles.btn}
                     onClick={() => {
-                      setPlaying(false);
-                      const nextIdx = (safeFrame + 1) % totalFrames;
-                      setFrameIndex(nextIdx);
-                      setSelectedFrame(nextIdx);
+                      if (isNpc) {
+                        npcNext();
+                      } else {
+                        setPlaying(false);
+                        const nextIdx = (safeFrame + 1) % totalFrames;
+                        setFrameIndex(nextIdx);
+                        setSelectedFrame(nextIdx);
+                      }
                     }}
                   >
                     Next
                   </button>
-                  <label style={styles.checkRow}>
-                    <input
-                      type="checkbox"
-                      checked={showOnionNext}
-                      onChange={(e) => setShowOnionNext(e.target.checked)}
-                    />
-                    Next frame ghost
-                  </label>
+                  {!isNpc && (
+                    <label style={styles.checkRow}>
+                      <input
+                        type="checkbox"
+                        checked={showOnionNext}
+                        onChange={(e) => setShowOnionNext(e.target.checked)}
+                      />
+                      Next frame ghost
+                    </label>
+                  )}
                 </>
-              )}
+              ) : null}
               <span style={{ fontSize: 12, color: '#9ca3ab', marginLeft: 4 }}>
-                Frame {safeFrame + 1}/{totalFrames} ({CLIPS[action].frameMs} ms)
+                {isNpc
+                  ? `Pose ${(npcPoseIndex % npcPoseList.length) + 1}/${npcPoseList.length}`
+                  : `Frame ${safeFrame + 1}/${totalFrames} (${CLIPS[action].frameMs} ms)`}
               </span>
             </div>
             <div style={styles.row}>
-              {playerMode === 'animate' && (
+              {!isNpc && playerMode === 'animate' && (
                 <>
                   <span style={styles.label}>Speed</span>
                   {[0.25, 0.5, 1, 1.5, 2].map((s) => (
@@ -686,10 +1091,15 @@ export const SpriteStudioApp: React.FC = () => {
             style={{
               ...styles.stage,
               background: BG_COLORS[bgMode],
-              justifyContent: playerMode === 'sideBySide' ? 'flex-start' : 'center',
+              justifyContent: !isNpc && playerMode === 'sideBySide' ? 'flex-start' : 'center',
             }}
           >
-            {playerMode === 'sideBySide' ? (
+            {isNpc ? (
+              <canvas
+                ref={npcCanvasRef}
+                style={{ imageRendering: 'pixelated' }}
+              />
+            ) : playerMode === 'sideBySide' ? (
               <div style={{ display: 'flex', alignItems: 'flex-end', gap: 0 }}>
                 {Array.from({ length: totalFrames }, (_, idx) => {
                   const frameData = getFrameData(facing, idx);
@@ -800,23 +1210,29 @@ export const SpriteStudioApp: React.FC = () => {
         <section style={{ ...styles.card, flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column' }}>
           <div style={styles.toolbar}>
             <div style={styles.row}>
-              <strong style={{ fontSize: 13 }}>Sprite Sheet — {action}</strong>
-              <label style={styles.checkRow}>
-                <input
-                  type="checkbox"
-                  checked={sheetAllFacings}
-                  onChange={(e) => setSheetAllFacings(e.target.checked)}
-                />
-                All 8 facings
-              </label>
-              <label style={styles.checkRow}>
-                <input
-                  type="checkbox"
-                  checked={sheetSideBySide}
-                  onChange={(e) => setSheetSideBySide(e.target.checked)}
-                />
-                Side-by-side
-              </label>
+              <strong style={{ fontSize: 13 }}>
+                {isNpc ? `Sprite Sheet — ${activeNpcKind}` : `Sprite Sheet — ${action}`}
+              </strong>
+              {!isNpc && (
+                <>
+                  <label style={styles.checkRow}>
+                    <input
+                      type="checkbox"
+                      checked={sheetAllFacings}
+                      onChange={(e) => setSheetAllFacings(e.target.checked)}
+                    />
+                    All 8 facings
+                  </label>
+                  <label style={styles.checkRow}>
+                    <input
+                      type="checkbox"
+                      checked={sheetSideBySide}
+                      onChange={(e) => setSheetSideBySide(e.target.checked)}
+                    />
+                    Side-by-side
+                  </label>
+                </>
+              )}
             </div>
             <button style={styles.btn} onClick={handleExportSheet}>
               Export Sheet PNG
@@ -824,35 +1240,68 @@ export const SpriteStudioApp: React.FC = () => {
           </div>
 
           <div style={{ ...styles.sheetScroll, background: BG_COLORS[bgMode] }}>
-            {sheetFacings.map((f) => (
-              <div key={f} style={{ ...styles.sheetRow, gap: sheetSideBySide ? 0 : 6 }}>
-                <div style={styles.sheetFacingLabel}>{f}</div>
-                {Array.from({ length: totalFrames }, (_, idx) => {
-                  const isSelected = f === facing && selectedFrame === idx;
-                  const cellData = getFrameData(f, idx);
-                  return (
-                    <SheetCell
-                      key={idx}
-                      data={cellData}
-                      selected={isSelected}
-                      sideBySide={sheetSideBySide}
-                      showGround={showGround}
-                      showJoints={showJoints}
-                      onClick={() => {
-                        setPlaying(false);
-                        if (f === facing && selectedFrame === idx) {
-                          setSelectedFrame(null);
-                        } else {
-                          setFacing(f);
-                          setFrameIndex(idx);
-                          setSelectedFrame(idx);
-                        }
-                      }}
-                    />
-                  );
-                })}
-              </div>
-            ))}
+            {isNpc ? (
+              /* NPC sheet: one row per species, columns per pose */
+              (() => {
+                const poses = npcPoseList;
+                const speciesList = NPC_SPECIES[activeNpcKind];
+                const rows = speciesList ? [...speciesList] : [null];
+                return rows.map((sp) => (
+                  <div key={sp ?? 'default'} style={{ ...styles.sheetRow, gap: 6 }}>
+                    <div style={styles.sheetFacingLabel}>{sp ?? activeNpcKind}</div>
+                    {poses.map((p, idx) => {
+                      const isSelected = sp === npcSpecies && npcPoseIndex % npcPoseList.length === idx;
+                      return (
+                        <NpcSheetCell
+                          key={p as string}
+                          kind={activeNpcKind}
+                          species={sp}
+                          pose={p as string}
+                          selected={isSelected}
+                          size={canvasSizes[npcAssetId(activeNpcKind, sp)]}
+                          pixelOverride={pixelOverrides[npcFrameKey(activeNpcKind, sp, p as string)]}
+                          bgColor={BG_COLORS[bgMode]}
+                          onClick={() => {
+                            setNpcSpecies(sp);
+                            setNpcPoseIndex(idx);
+                          }}
+                        />
+                      );
+                    })}
+                  </div>
+                ));
+              })()
+            ) : (
+              sheetFacings.map((f) => (
+                <div key={f} style={{ ...styles.sheetRow, gap: sheetSideBySide ? 0 : 6 }}>
+                  <div style={styles.sheetFacingLabel}>{f}</div>
+                  {Array.from({ length: totalFrames }, (_, idx) => {
+                    const isSelected = f === facing && selectedFrame === idx;
+                    const cellData = getFrameData(f, idx);
+                    return (
+                      <SheetCell
+                        key={idx}
+                        data={cellData}
+                        selected={isSelected}
+                        sideBySide={sheetSideBySide}
+                        showGround={showGround}
+                        showJoints={showJoints}
+                        onClick={() => {
+                          setPlaying(false);
+                          if (f === facing && selectedFrame === idx) {
+                            setSelectedFrame(null);
+                          } else {
+                            setFacing(f);
+                            setFrameIndex(idx);
+                            setSelectedFrame(idx);
+                          }
+                        }}
+                      />
+                    );
+                  })}
+                </div>
+              ))
+            )}
           </div>
         </section>
       </main>
@@ -860,27 +1309,36 @@ export const SpriteStudioApp: React.FC = () => {
       {/* Right Sidebar: Editing Tools */}
       <aside style={styles.editorPanel}>
         <div style={styles.tabBar}>
-          <button style={chipStyle(editTab === 'pose')} onClick={() => setEditTab('pose')}>
-            Rig / Pose Editor
-          </button>
+          {!isNpc && (
+            <button style={chipStyle(editTab === 'pose')} onClick={() => setEditTab('pose')}>
+              Rig / Pose Editor
+            </button>
+          )}
           <button style={chipStyle(editTab === 'pixel')} onClick={() => setEditTab('pixel')}>
             Pixel Editor
           </button>
         </div>
 
-        <div style={{ fontSize: 12, color: '#9ca3ab', marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
-          <span>
-            Editing <code>{action}</code> · <code>{facing}</code> ·{' '}
-            {selectedFrame === null ? <code>all frames (0–{totalFrames - 1})</code> : <>frame <code>{selectedFrame}</code></>}
-          </span>
-          {selectedFrame !== null && (
-            <button style={styles.btn} onClick={() => setSelectedFrame(null)}>
-              All frames
-            </button>
-          )}
-        </div>
+        {!isNpc && (
+          <div style={{ fontSize: 12, color: '#9ca3ab', marginBottom: 8, display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+            <span>
+              Editing <code>{action}</code> · <code>{facing}</code> ·{' '}
+              {selectedFrame === null ? <code>all frames (0–{totalFrames - 1})</code> : <>frame <code>{selectedFrame}</code></>}
+            </span>
+            {selectedFrame !== null && (
+              <button style={styles.btn} onClick={() => setSelectedFrame(null)}>
+                All frames
+              </button>
+            )}
+          </div>
+        )}
+        {isNpc && (
+          <div style={{ fontSize: 12, color: '#9ca3ab', marginBottom: 8 }}>
+            Editing <code>{activeNpcKind}</code>{npcSpecies ? <> · <code>{npcSpecies}</code></> : null} · <code>{npcPose as string}</code>
+          </div>
+        )}
 
-        {editTab === 'pose' ? (
+        {!isNpc && editTab === 'pose' ? (
           <div style={styles.editorScroll}>
             <div style={styles.row}>
               <button
@@ -1049,6 +1507,18 @@ export const SpriteStudioApp: React.FC = () => {
               </label>
             </div>
             <div style={styles.row}>
+              <span style={styles.label}>Canvas Size</span>
+              <span style={{ fontSize: 11, color: '#e3dac9', minWidth: 44 }}>{activeFrameW} × {activeFrameH}</span>
+              {(canvasWidthOverride !== null || canvasHeightOverride !== null) && (
+                <button
+                  style={styles.btn}
+                  onClick={handleResetToNative}
+                >
+                  Reset to native
+                </button>
+              )}
+            </div>
+            <div style={styles.row}>
               <button style={styles.btn} onClick={handleUndoPixel} disabled={!pixelUndo[frameKey]?.length}>
                 Undo
               </button>
@@ -1066,23 +1536,123 @@ export const SpriteStudioApp: React.FC = () => {
               </button>
               <button
                 style={styles.btn}
-                onClick={() =>
-                  downloadRgbaPng(
-                    `lofi-forest-${action}-${facing}-f${safeFrame}.png`,
-                    STUDIO_FRAME_W,
-                    STUDIO_FRAME_H,
-                    activeData.finalRgba
-                  )
-                }
+                onClick={() => {
+                  const fname = isNpc
+                    ? `lofi-forest-npc-${activeNpcKind}${npcSpecies ? `-${npcSpecies}` : ''}-${npcPose as string}.png`
+                    : `lofi-forest-${action}-${facing}-f${safeFrame}.png`;
+                  const rgba = isNpc
+                    ? (npcFrameData?.finalRgba ?? new Uint8ClampedArray(activeFrameW * activeFrameH * 4))
+                    : activeData.finalRgba;
+                  downloadRgbaPng(fname, activeFrameW, activeFrameH, rgba);
+                }}
               >
                 Export PNG
               </button>
             </div>
 
+            <div style={styles.row}>
+              <button
+                style={styles.btn}
+                onClick={async () => {
+                  const ok = await copyTextToClipboard(currentPixelsJson);
+                  setCopiedNotice(ok ? 'copied' : 'show');
+                  setTimeout(() => setCopiedNotice('idle'), 1500);
+                }}
+              >
+                {copiedNotice === 'copied' ? 'Copied!' : 'Copy Pixels JSON'}
+              </button>
+              <button style={styles.btn} onClick={() => setShowPixelJson((v) => !v)}>
+                {showPixelJson ? 'Hide JSON' : 'Edit JSON'}
+              </button>
+              <button
+                style={styles.btn}
+                onClick={() => {
+                  setPixelOverrides((prev) => {
+                    const next = { ...prev };
+                    delete next[frameKey];
+                    return next;
+                  });
+                  setPixelJsonError(null);
+                }}
+              >
+                Reset Pixels JSON
+              </button>
+            </div>
+            {isNpc && (
+              <div style={{ marginBottom: 8 }}>
+                <button style={styles.btnPrimary} onClick={handleSaveNpc} disabled={saving}>
+                  {saving ? 'Saving…' : 'Save to Disk'}
+                </button>
+                {saveNotice && (
+                  <div role="status" style={{ fontSize: 11, color: saveNotice.ok ? '#fff3a8' : '#e07a7a', marginTop: 3 }}>
+                    {saveNotice.text}
+                  </div>
+                )}
+                <div style={{ fontSize: 10, color: '#9ca3ab', marginTop: 3 }}>
+                  Writes every pose to <code>defs/character/{npcAssetId(activeNpcKind, npcSpecies)}/asset.json</code>.
+                  The dev server hot-reloads it; an NPC already on screen changes at its next pose change.
+                </div>
+              </div>
+            )}
+            {showPixelJson && (
+              <div style={{ marginBottom: 8 }}>
+                <textarea
+                  value={pixelJsonDraft}
+                  spellCheck={false}
+                  onFocus={() => {
+                    pixelJsonEditingRef.current = true;
+                  }}
+                  onBlur={() => {
+                    pixelJsonEditingRef.current = false;
+                    if (applyResizedPixelsJson()) return;
+                    if (!pixelJsonError) {
+                      setPixelJsonDraft(currentPixelsJson);
+                    }
+                  }}
+                  onChange={(e) => {
+                    const text = e.currentTarget.value;
+                    setPixelJsonDraft(text);
+                    const parsed = parsePixelsJson(text, activeFrameW, activeFrameH);
+                    if (parsed.ok) {
+                      setPixelJsonError(null);
+                      setPixelOverrides((prev) => ({ ...prev, [frameKey]: parsed.rgba }));
+                    } else {
+                      const sized = parseSizedPixelsJson(text);
+                      setPixelJsonError(
+                        sized.ok ? `New size ${sized.width} × ${sized.height}: click outside the box to apply` : parsed.error
+                      );
+                    }
+                  }}
+                  style={{
+                    width: '100%',
+                    height: 160,
+                    padding: 6,
+                    boxSizing: 'border-box',
+                    fontFamily: 'inherit',
+                    fontSize: 11,
+                    background: '#14161a',
+                    color: '#e3dac9',
+                    border: `1px solid ${pixelJsonError ? '#c95656' : '#3b404a'}`,
+                    borderRadius: 4,
+                    resize: 'vertical',
+                  }}
+                />
+                {pixelJsonError && (
+                  <div style={{ fontSize: 11, color: '#e07a7a', marginTop: 3 }}>
+                    {pixelJsonError}
+                  </div>
+                )}
+              </div>
+            )}
             <div style={{ ...styles.pixelCanvasWrap, background: BG_COLORS[bgMode] }}>
               <canvas
                 ref={editorCanvasRef}
-                style={{ width: 256, height: 256, imageRendering: 'pixelated', cursor: 'crosshair' }}
+                style={{
+                  width: activeFrameW * pixelEditorZoom,
+                  height: activeFrameH * pixelEditorZoom,
+                  imageRendering: 'pixelated',
+                  cursor: 'crosshair',
+                }}
                 onPointerDown={(e) => {
                   paintingRef.current = true;
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -1099,7 +1669,7 @@ export const SpriteStudioApp: React.FC = () => {
 
             <div style={styles.subhead}>Palette Swatches</div>
             <div style={styles.swatchWrap}>
-              {swatches.map((hex) => (
+              {(isNpc ? npcSwatches : swatches).map((hex) => (
                 <button
                   key={hex}
                   title={hex}
@@ -1183,7 +1753,7 @@ const SheetCell: React.FC<{
 }> = ({ data, selected, sideBySide, showGround, showJoints, onClick }) => {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
-    drawBufferToCanvas(ref.current, data.finalRgba, 1, {
+    drawBufferToCanvas(ref.current, data.finalRgba, 1, STUDIO_FRAME_W, STUDIO_FRAME_H, {
       showGround,
       joints: showJoints ? data.joints : undefined,
       mirrored: data.mirrored,
@@ -1212,6 +1782,42 @@ const SheetCell: React.FC<{
   );
 };
 
+const NpcSheetCell: React.FC<{
+  kind: NpcKind;
+  species: string | null;
+  pose: string;
+  selected: boolean;
+  size: { w: number; h: number } | undefined;
+  pixelOverride: Uint8ClampedArray | undefined;
+  bgColor: string;
+  onClick: () => void;
+}> = ({ kind, species, pose, selected, size, pixelOverride, bgColor, onClick }) => {
+  const ref = useRef<HTMLCanvasElement | null>(null);
+  const data = useMemo(() => renderNpcFrameBuffer(kind, species, pose, size?.w, size?.h), [kind, species, pose, size]);
+  const finalRgba = pixelOverride ?? data.rgba;
+  useEffect(() => {
+    drawBufferToCanvas(ref.current, finalRgba, 2, data.width, data.height, {});
+  }, [finalRgba, data.width, data.height]);
+  return (
+    <button
+      onClick={onClick}
+      title={`${species ?? kind} ${pose}`}
+      style={{
+        padding: 2,
+        background: selected ? 'rgba(255, 196, 92, 0.22)' : bgColor,
+        border: selected ? '2px solid #ffc45c' : '1px solid rgba(255,255,255,0.12)',
+        borderRadius: 4,
+        cursor: 'pointer',
+      }}
+    >
+      <canvas
+        ref={ref}
+        style={{ width: data.width * 2, height: data.height * 2, imageRendering: 'pixelated', display: 'block' }}
+      />
+    </button>
+  );
+};
+
 const SideBySidePlayerCell: React.FC<{
   index: number;
   data: RenderedFrameBuffer & { finalRgba: Uint8ClampedArray };
@@ -1227,7 +1833,7 @@ const SideBySidePlayerCell: React.FC<{
 }> = ({ index, data, zoom, selected, showGround, showJoints, activeJoint, onSelect, onPointerDown, onPointerMove, onPointerUp }) => {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
-    drawBufferToCanvas(ref.current, data.finalRgba, zoom, {
+    drawBufferToCanvas(ref.current, data.finalRgba, zoom, STUDIO_FRAME_W, STUDIO_FRAME_H, {
       showGround,
       joints: showJoints ? data.joints : undefined,
       mirrored: data.mirrored,
@@ -1269,7 +1875,7 @@ const MiniPlayerCell: React.FC<{
 }> = ({ facing, selected, data, zoom, showGround, showJoints, onClick }) => {
   const ref = useRef<HTMLCanvasElement | null>(null);
   useEffect(() => {
-    drawBufferToCanvas(ref.current, data.finalRgba, zoom, {
+    drawBufferToCanvas(ref.current, data.finalRgba, zoom, STUDIO_FRAME_W, STUDIO_FRAME_H, {
       showGround,
       joints: showJoints ? data.joints : undefined,
       mirrored: data.mirrored,

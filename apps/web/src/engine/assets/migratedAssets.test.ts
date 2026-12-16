@@ -92,7 +92,8 @@ describe('Migrated procedural assets and starter map catalog integration', () =>
         const res = validateAssetDef(parsed);
         expect(res.ok, `${file.path}: ${!res.ok ? res.error : ''}`).toBe(true);
         expect(res.warnings, `${file.path} warnings`).toEqual([]);
-        assetCount++;
+        // NPC picture overrides are saved from Sprite Studio as needed; they aren't migrated assets
+        if (res.ok && res.value.category !== 'character') assetCount++;
       } else if (kind === 'biome') {
         const res = validateBiomeDef(parsed);
         expect(res.ok, `${file.path}: ${!res.ok ? res.error : ''}`).toBe(true);
@@ -126,6 +127,8 @@ describe('Migrated procedural assets and starter map catalog integration', () =>
       expect(def.visual.kind).toBe('pixels');
       // Pixel art keeps the built-in behaviour that chooses among its pictures; plain pictures (like the fences) have none
       // and are drawn straight from their pixels
+      // NPC entities draw themselves and only take their pictures from the catalog, so there is no generator
+      if (behaviorOf(def) === 'proc:npc') continue;
       if (behaviorOf(def)) expect(loader.hasGenerator(behaviorOf(def)!)).toBe(true);
       const tex = await loader.getTexture(def.id);
       expect(tex).toBeInstanceOf(Texture);

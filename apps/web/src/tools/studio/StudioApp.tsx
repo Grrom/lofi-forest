@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { SpriteStudioApp } from '../spriteStudio/SpriteStudioApp';
+import { SpriteStudioApp, SpriteStudioErrorBoundary } from '../spriteStudio/SpriteStudioApp';
 import { AssetsTab } from './AssetsTab';
 import { MapsTab } from './MapsTab';
 import { useCatalog, type UseCatalogOptions } from './useCatalog';
@@ -23,6 +23,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
   catalogOptions,
 }) => {
   const [activeTab, setActiveTab] = useState<StudioTab>(initialTab);
+  const [spriteStudioResetKey, setSpriteStudioResetKey] = useState(0);
   const catalogState = useCatalog(catalogOptions);
 
   return (
@@ -58,7 +59,14 @@ export const StudioApp: React.FC<StudioAppProps> = ({
         aria-labelledby={`studio-tab-${activeTab}`}
         style={styles.panel}
       >
-        {activeTab === 'characters' && <SpriteStudioApp />}
+        {activeTab === 'characters' && (
+          <SpriteStudioErrorBoundary
+            key={spriteStudioResetKey}
+            onReset={() => setSpriteStudioResetKey((k) => k + 1)}
+          >
+            <SpriteStudioApp />
+          </SpriteStudioErrorBoundary>
+        )}
         {activeTab === 'assets' && (
           <AssetsTab catalogState={catalogState} fetchFn={catalogOptions?.fetchFn} />
         )}
