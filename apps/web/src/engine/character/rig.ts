@@ -94,9 +94,8 @@ export interface CharacterLook {
   hatTrim: Ramp;
   ink: RGB;
   eye: RGB;
-  /** Cheek and lip colours, for faces that have them. */
+  /** Cheek colour, for faces that have it. */
   blush?: RGB;
-  lips?: RGB;
   /** The glint in each eye. */
   eyeLight?: RGB;
   /** The shoe soles and the glasses' frames (both optional). */
@@ -756,7 +755,6 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
       const local: V3 = [5.7, -4.0, side * 4.5], outer = mul(add(head.t, mv(head.R, local)), K)[0] < midX ? -1 : 1;
       for (const dx of [0, outer]) dab(local, dx, look.blush);
     }
-    for (const dx of [-1, 0, 1]) dab([6.9, -3.9, 0], dx, look.lips);
   }
 
   // round glasses: a frame round each eye and a bridge between them, wherever the eyes show

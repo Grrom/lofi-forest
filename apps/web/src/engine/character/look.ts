@@ -102,12 +102,12 @@ export const SKIN_RAMPS: Record<SkinId, Ramp> = {
   deep: [WD.highlight, WD.mid, WD.shadow, WD.deep],
 };
 
-const FACE_TINTS: Record<SkinId, { blush: RGB; lips: RGB }> = {
-  peach: { blush: BR.highlight, lips: LT.ember },
-  porcelain: { blush: SK.base, lips: LT.ember },
-  tan: { blush: BR.highlight, lips: BR.mid },
-  brown: { blush: BR.mid, lips: BR.shadow },
-  deep: { blush: BR.shadow, lips: BR.highlight },
+const FACE_TINTS: Record<SkinId, { blush: RGB }> = {
+  peach: { blush: BR.highlight },
+  porcelain: { blush: SK.base },
+  tan: { blush: BR.highlight },
+  brown: { blush: BR.mid },
+  deep: { blush: BR.shadow },
 };
 
 interface HatColors {
