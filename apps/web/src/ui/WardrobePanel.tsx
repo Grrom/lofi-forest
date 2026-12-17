@@ -26,10 +26,9 @@ const TABS: { id: Tab; label: string }[] = [
 /** Clockwise from facing the viewer. */
 const TURN: Facing[] = ['down', 'down-left', 'left', 'up-left', 'up', 'up-right', 'right', 'down-right'];
 
-function setOutfit(change: (outfit: Outfit) => Outfit) {
-  StorageManager.update((prev) => ({
-    profile: { ...prev.profile, outfit: change(prev.profile.outfit) },
-  }));
+/** Field by field: storage may normalise an outfit (key order, a missing `wear`), so comparing JSON would never settle. */
+function sameOutfit(a: Outfit, b: Outfit): boolean {
+  return a.baseId === b.baseId && a.hatId === b.hatId && a.colorHex === b.colorHex && (a.wear ?? '') === (b.wear ?? '');
 }
 
 function Items<T extends string>({ label, ids, selected, preview, crop, onPick }: {
@@ -91,7 +90,7 @@ function Swatches<T extends ColorChoice>({ label, choices, selected, onPick }: {
   );
 }
 
-function Preview({ outfit }: { outfit: Outfit }) {
+function Preview({ outfit, setOutfit }: { outfit: Outfit; setOutfit: (change: (outfit: Outfit) => Outfit) => void }) {
   const [turn, setTurn] = useState(0);
   const [action, setAction] = useState<PlayerAction>('idle');
   const [now, setNow] = useState(() => Date.now());
@@ -143,59 +142,37 @@ export function WardrobePanel({
   isLobby: propIsLobby,
 }: WardrobePanelProps) {
   const prefs = usePrefs();
-  const [name, setName] = useState(prefs.profile.name);
+  const saved = prefs.profile;
+  // Everything here is a draft: nothing reaches storage (or the game) until Save
+  const [name, setName] = useState(saved.name);
+  const [outfit, setDraft] = useState<Outfit>(saved.outfit);
   const [tab, setTab] = useState<Tab>('top');
+  const setOutfit = (change: (outfit: Outfit) => Outfit) => setDraft(change);
 
   const isLobby =
     propIsLobby ??
     (parseRoomParam() === PUBLIC_ROOM_CODE ||
       gameEngine?.transport?.mode === 'public');
 
-  // Sync state if prefs change externally
-  useEffect(() => {
-    if (sanitizeName(name) !== prefs.profile.name) {
-      setName(prefs.profile.name);
-    }
-  }, [prefs.profile.name]);
-
-  const outfit = prefs.profile.outfit;
   const wear = decodeWear(outfit.wear);
+  const draftName = name.trim().length > 0 ? sanitizeName(name) : 'Wanderer';
+  const dirty = draftName !== saved.name || !sameOutfit(outfit, saved.outfit);
+  const [justSaved, setJustSaved] = useState(false);
+  useEffect(() => { if (dirty) setJustSaved(false); }, [dirty]);
+
+  const handleSave = () => {
+    StorageManager.update((prev) => ({ profile: { ...prev.profile, name: draftName, outfit } }));
+    setName(draftName);
+    setJustSaved(true);
+  };
 
   const handleNameChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const raw = e.target.value;
     // Block invalid characters as you type: letters, digits, and spaces only, max 16 chars
-    const filtered = raw.replace(/[^a-zA-Z0-9 ]/g, '').slice(0, 16);
-    setName(filtered);
-    if (filtered.trim().length > 0) {
-      StorageManager.update((prev) => ({
-        profile: {
-          ...prev.profile,
-          name: filtered,
-        },
-      }));
-    }
+    setName(raw.replace(/[^a-zA-Z0-9 ]/g, '').slice(0, 16));
   };
 
-  const handleNameBlur = () => {
-    if (name.trim().length === 0) {
-      setName('Wanderer');
-      StorageManager.update((prev) => ({
-        profile: {
-          ...prev.profile,
-          name: 'Wanderer',
-        },
-      }));
-    } else {
-      const sanitized = sanitizeName(name);
-      setName(sanitized);
-      StorageManager.update((prev) => ({
-        profile: {
-          ...prev.profile,
-          name: sanitized,
-        },
-      }));
-    }
-  };
+  const handleNameBlur = () => setName(draftName);
 
   // Thumbnails show each choice on you, without whatever would hide it
   const bare: Outfit = { ...outfit, hatId: 'none' };
@@ -224,7 +201,7 @@ export function WardrobePanel({
 
       <div className="wardrobe-body">
         <div className="wardrobe-side">
-          <Preview outfit={outfit} />
+          <Preview outfit={outfit} setOutfit={setOutfit} />
           <div>
             <label htmlFor="wardrobe-name-input">
               Character Name
@@ -358,6 +335,14 @@ export function WardrobePanel({
                 )}
               </>
             )}
+          </div>
+          <div className="wardrobe-save">
+            <span className="hud-muted" role="status">
+              {dirty ? 'Unsaved changes' : justSaved ? 'Saved' : ''}
+            </span>
+            <button type="button" className="hud-btn wardrobe-save-btn" disabled={!dirty} onClick={handleSave}>
+              Save
+            </button>
           </div>
         </div>
       </div>

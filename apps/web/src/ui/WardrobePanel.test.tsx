@@ -34,9 +34,10 @@ describe('WardrobePanel', () => {
     expect(input.value).not.toContain('!');
     expect(input.value).not.toContain('😀');
 
-    // StorageManager should be updated immediately with the sanitized name
-    const stored = StorageManager.get();
-    expect(stored.profile.name).toBe('Hero123456789012');
+    // nothing is stored until Save, which stores the sanitized name
+    expect(StorageManager.get().profile.name).not.toBe('Hero123456789012');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(StorageManager.get().profile.name).toBe('Hero123456789012');
   });
 
   it('allows clearing the name input without immediately snapping back to Wanderer while typing, and falls back to Wanderer on blur if empty', () => {
@@ -51,7 +52,6 @@ describe('WardrobePanel', () => {
     // Type a new character
     fireEvent.change(input, { target: { value: 'A' } });
     expect(input.value).toBe('A');
-    expect(StorageManager.get().profile.name).toBe('A');
 
     // Clear input again
     fireEvent.change(input, { target: { value: '' } });
@@ -60,12 +60,55 @@ describe('WardrobePanel', () => {
     // On blur, empty string falls back to Wanderer
     fireEvent.blur(input);
     expect(input.value).toBe('Wanderer');
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(StorageManager.get().profile.name).toBe('Wanderer');
   });
 
-  const outfit = () => StorageManager.get().profile.outfit;
+  // what ends up stored once you press Save (a no-op when there is nothing to save)
+  const outfit = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    return StorageManager.get().profile.outfit;
+  };
   const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
   const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  it('changes stay a draft until Save: storage and the game keep the old outfit', () => {
+    const before = StorageManager.get().profile;
+    render(<WardrobePanel />);
+    const save = screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    click('Top: Hoodie');
+    fireEvent.change(screen.getByLabelText(/character name/i), { target: { value: 'Moss' } });
+    expect(screen.getByRole('status').textContent).toBe('Unsaved changes');
+    expect(save.disabled).toBe(false);
+    expect(StorageManager.get().profile).toEqual(before);
+    fireEvent.click(save);
+    expect(StorageManager.get().profile.outfit.wear).toBe('t=hoodie');
+    expect(StorageManager.get().profile.name).toBe('Moss');
+    expect(screen.getByRole('status').textContent).toBe('Saved');
+    expect(save.disabled).toBe(true);
+  });
+
+  it('closing without saving throws the draft away', () => {
+    const { unmount } = render(<WardrobePanel />);
+    click('Top: Hoodie');
+    click('Randomize');
+    unmount();
+    expect(StorageManager.get().profile.outfit.wear).toBeUndefined();
+    render(<WardrobePanel />);
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Top: Hoodie' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('Reset and Randomize are drafts too, until Save', () => {
+    render(<WardrobePanel />);
+    click('Top: Hoodie');
+    click('Save');
+    click('Reset');
+    expect(StorageManager.get().profile.outfit.wear).toBe('t=hoodie');
+    click('Save');
+    expect(StorageManager.get().profile.outfit.wear).toBeUndefined();
+  });
 
   it('an original shirt colour is stored in colorHex, where older clients can see it', () => {
     render(<WardrobePanel />);

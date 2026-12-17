@@ -321,3 +321,8 @@ h2.hud-title, .hud-title h2 { font-weight: 400; }
   .hud-top-right .audio-unlock-pill { position: fixed; top: 64px; right: 12px; }
   .hud-popover.top-left { top: 64px; }
 }
+
+.wardrobe-save { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding-top: 8px; }
+.wardrobe-save .hud-muted { font-size: 12px; }
+.wardrobe-save-btn { padding: 6px 18px; }
+.wardrobe-save-btn:disabled { opacity: 0.45; cursor: default; }
