@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ART_PALETTE, EMOTE_IDS, HAT_IDS } from '@lofi/shared';
+import { ART_PALETTE, COLOR_IDS, EMOTE_IDS, HAT_IDS, SKIN_IDS, WEAR_OPTIONS, encodeWear, type Wear } from '@lofi/shared';
 import type { Pix } from './pix';
 import * as tiles from './tiles';
 import * as props from './props';
@@ -10,7 +10,7 @@ import { BOULDER_VARIANTS, boulder, type BoulderSize } from './boulders';
 import { SHAPES_PER_VARIANT, SWAY_FRAMES, TREE_VARIANTS, WIND_LEVELS, renderCanopy, renderTrunk, type WindLevel } from '../trees/treeArt';
 import { renderPose } from '../character/rig';
 import { CLIPS, poseFor, viewOf } from '../character/poses';
-import { SHIRT_COLORS, lookFor } from '../character/look';
+import { COLOR_RAMPS, SHIRT_COLORS, SKIN_RAMPS, lookFor } from '../character/look';
 
 const PALETTE = new Set(
   Object.values(ART_PALETTE).flatMap((tones) => Object.values(tones).map((hex) => parseInt((hex as string).slice(1), 16)))
@@ -94,6 +94,26 @@ describe('generated art is fully opaque and follows the shared palette', () => {
       ])
     );
     expect(found).toEqual([]);
+  });
+
+  it('every dye and skin tone is made of palette colours', () => {
+    const ramps = [...COLOR_IDS.map((id) => COLOR_RAMPS[id]), ...SKIN_IDS.map((id) => SKIN_RAMPS[id])];
+    expect(ramps.flat().filter((c) => !PALETTE.has(c))).toEqual([]);
+  });
+
+  it('every garment, hair style and pair of glasses', () => {
+    const found = new Set<string>();
+    for (const field of ['top', 'bottom', 'shoes', 'hair', 'glasses'] as const) {
+      for (const value of WEAR_OPTIONS[field]) {
+        const look = lookFor(undefined, 'none', encodeWear({ [field]: value } as Partial<Wear>));
+        for (const action of Object.keys(CLIPS) as Array<keyof typeof CLIPS>) {
+          for (const c of renderPose(poseFor(action, viewOf('down'), 0), look, 0.74).color) {
+            if (!PALETTE.has(c)) found.add(`${field}=${value} ${action}: #${c.toString(16)}`);
+          }
+        }
+      }
+    }
+    expect([...found]).toEqual([]);
   });
 
   it('the character, in every shirt, hat and action', () => {

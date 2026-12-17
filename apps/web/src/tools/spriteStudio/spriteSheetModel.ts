@@ -1,5 +1,5 @@
 import type { Facing, PlayerAction } from '@lofi/shared';
-import { ART_PALETTE, MAX_PICTURE_SIDE } from '@lofi/shared';
+import { ART_PALETTE, HAT_IDS, MAX_PICTURE_SIDE } from '@lofi/shared';
 import { lookFor } from '../../engine/character/look';
 import { CLIPS, mirrorOf, poseFor, viewOf } from '../../engine/character/poses';
 import { jointsOf, renderPose, type CharacterLook, type HatShape, type Pose } from '../../engine/character/rig';
@@ -33,7 +33,7 @@ export const ALL_FACINGS: readonly Facing[] = [
   'up-left',
 ];
 
-export const ALL_HATS: readonly HatShape[] = ['none', 'beanie', 'cap', 'flower'];
+export const ALL_HATS: readonly HatShape[] = HAT_IDS;
 
 export const OUTFIT_SWATCHES: readonly string[] = [
   ART_PALETTE.shirt.base,

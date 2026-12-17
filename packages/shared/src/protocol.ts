@@ -1,3 +1,4 @@
+import { sanitizeWear } from './wardrobe.js';
 import {
   CABIN_GRID_HEIGHT,
   CABIN_GRID_WIDTH,
@@ -88,6 +89,12 @@ export function isValidOutfit(v: unknown): v is Outfit {
     typeof o.hatId === 'string' &&
     typeof o.colorHex === 'string'
   );
+}
+
+/** Only the fields an outfit is allowed to carry, with `wear` reduced to known choices. */
+export function cleanOutfit(o: Outfit): Outfit {
+  const wear = sanitizeWear(o.wear);
+  return { baseId: o.baseId, hatId: o.hatId, colorHex: o.colorHex, ...(wear ? { wear } : {}) };
 }
 
 export function isValidPlayerNetState(v: unknown): v is PlayerNetState {
@@ -183,12 +190,12 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
       return {
         t: 'hello',
         name: sanitizeName(msg.name),
-        outfit: {
-          baseId: msg.outfit.baseId,
-          hatId: msg.outfit.hatId,
-          colorHex: msg.outfit.colorHex,
-        },
+        outfit: cleanOutfit(msg.outfit),
       };
+    }
+    case 'outfit': {
+      if (!isValidOutfit(msg.outfit)) return null;
+      return { t: 'outfit', outfit: cleanOutfit(msg.outfit) };
     }
     case 'state': {
       if (typeof msg.x !== 'number' || !Number.isFinite(msg.x)) return null;
@@ -325,11 +332,7 @@ export function validateP2PPlayer(v: unknown): P2PPlayerMsg | null {
     biome: p.biome,
     facing: p.facing,
     action: p.action,
-    outfit: {
-      baseId: p.outfit.baseId,
-      hatId: p.outfit.hatId,
-      colorHex: p.outfit.colorHex,
-    },
+    outfit: cleanOutfit(p.outfit),
     pomo: p.pomo,
   };
 }

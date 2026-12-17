@@ -34,7 +34,7 @@ class CastMember extends PlayerAvatar {
 
   /** Bring the avatar to `state`. `dt` is 0 while the scene is paused. */
   public pose(actor: Actor, state: ActorState, dt: number): void {
-    if (this.outfit.colorHex !== actor.outfit.colorHex || this.outfit.hatId !== actor.outfit.hatId) {
+    if (this.outfit.colorHex !== actor.outfit.colorHex || this.outfit.hatId !== actor.outfit.hatId || this.outfit.wear !== actor.outfit.wear) {
       this.setOutfit(actor.outfit);
     }
     const name = actor.showName ? actor.name : null;

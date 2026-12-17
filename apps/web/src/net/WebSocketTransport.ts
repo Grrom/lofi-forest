@@ -4,6 +4,7 @@ import type {
   ClientStateMsg,
   EmoteId,
   Outfit,
+  ClientOutfitMsg,
   PlayerNetState,
 } from '@lofi/shared';
 import { parseServerMessage, parseSpectatorParams } from '@lofi/shared';
@@ -27,6 +28,8 @@ export interface WebSocketTransportOptions {
   random?: () => number;
 }
 
+export const OUTFIT_MIN_INTERVAL_MS = 500;
+
 export class WebSocketTransport implements TransportAdapter {
   public readonly mode: TransportMode = 'public';
   public readonly spectator: boolean;
@@ -47,6 +50,10 @@ export class WebSocketTransport implements TransportAdapter {
   private intentionalClose = false;
   private cachedName?: string;
   private cachedOutfit?: Outfit;
+  /** The outfit the server last heard from us, as JSON. */
+  private sentOutfit: string | null = null;
+  private outfitSentAt = 0;
+  private outfitTimer: ReturnType<typeof setTimeout> | null = null;
   private random: () => number;
 
   constructor(options: WebSocketTransportOptions = {}) {
@@ -90,6 +97,7 @@ export class WebSocketTransport implements TransportAdapter {
   public disconnect(): void {
     this.intentionalClose = true;
     this.clearRetryTimer();
+    this.clearOutfitSync();
     if (this.ws) {
       try {
         this.ws.close(1000, 'Normal Closure');
@@ -103,6 +111,7 @@ export class WebSocketTransport implements TransportAdapter {
     if (this.spectator) return;
     this.cachedName = state.name;
     this.cachedOutfit = state.outfit;
+    this.syncOutfit();
 
     if (this.ws && (this.ws.readyState === 1 || this.ws.readyState === this.ws.OPEN)) {
       const msg: ClientStateMsg = {
@@ -116,6 +125,36 @@ export class WebSocketTransport implements TransportAdapter {
       };
       this.ws.send(JSON.stringify(msg));
     }
+  }
+
+  /**
+   * Tell the server about a change of clothes. At most one message per `OUTFIT_MIN_INTERVAL_MS`, always ending on the
+   * latest outfit: the server disconnects clients that flood it, and clicking through colours is fast.
+   */
+  private syncOutfit(): void {
+    if (this.spectator || this.sentOutfit === null || this.outfitTimer !== null) return;
+    if (!this.ws || !(this.ws.readyState === 1 || this.ws.readyState === this.ws.OPEN)) return;
+    const outfit = this.getOutfit();
+    const json = JSON.stringify(outfit);
+    if (json === this.sentOutfit) return;
+    const wait = this.outfitSentAt + OUTFIT_MIN_INTERVAL_MS - Date.now();
+    if (wait > 0) {
+      this.outfitTimer = setTimeout(() => {
+        this.outfitTimer = null;
+        this.syncOutfit();
+      }, wait);
+      return;
+    }
+    const msg: ClientOutfitMsg = { t: 'outfit', outfit };
+    this.ws.send(JSON.stringify(msg));
+    this.sentOutfit = json;
+    this.outfitSentAt = Date.now();
+  }
+
+  private clearOutfitSync(): void {
+    if (this.outfitTimer !== null) clearTimeout(this.outfitTimer);
+    this.outfitTimer = null;
+    this.sentOutfit = null;
   }
 
   public sendEmote(e: EmoteId): void {
@@ -214,12 +253,15 @@ export class WebSocketTransport implements TransportAdapter {
   private sendHello(): void {
     if (this.spectator) return;
     if (this.ws && (this.ws.readyState === 1 || this.ws.readyState === this.ws.OPEN)) {
+      this.clearOutfitSync();
       const msg: ClientHelloMsg = {
         t: 'hello',
         name: this.getName(),
         outfit: this.getOutfit(),
       };
       this.ws.send(JSON.stringify(msg));
+      this.sentOutfit = JSON.stringify(msg.outfit);
+      this.outfitSentAt = Date.now();
     }
   }
 
@@ -371,6 +413,7 @@ export class WebSocketTransport implements TransportAdapter {
       };
 
       ws.onclose = (event: any) => {
+        this.clearOutfitSync();
         if (this.ws !== ws) return;
         this.ws = null;
         if (this.intentionalClose) {

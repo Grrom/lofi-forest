@@ -85,6 +85,42 @@ describe('WebSocketTransport', () => {
     vi.restoreAllMocks();
   });
 
+  it('sends a change of clothes, throttled, always ending on the latest outfit', async () => {
+    vi.useFakeTimers();
+    try {
+      const outfit = { baseId: 'default', hatId: 'none', colorHex: '#1a1c23' };
+      const transport = new WebSocketTransport({ webSocketFactory, url: 'ws://localhost:8080/ws', outfit });
+      await transport.connect();
+      const ws = createdSockets[0];
+      ws.triggerOpen();
+      const changes = () =>
+        ws.sentMessages.map((m) => JSON.parse(m)).filter((m) => m.t === 'outfit').map((m) => m.outfit.hatId);
+      const wear = (hatId: string) =>
+        transport.sendLocalState({ name: 'Me', x: 0, y: 0, biome: 'forest', facing: 'down', action: 'idle', pomo: 'none', outfit: { ...outfit, hatId } });
+
+      wear('none');
+      expect(changes()).toEqual([]);
+
+      vi.advanceTimersByTime(600);
+      wear('frog');
+      expect(changes()).toEqual(['frog']);
+
+      wear('witch');
+      wear('straw');
+      wear('beret');
+      expect(changes()).toEqual(['frog']);
+
+      vi.advanceTimersByTime(500);
+      expect(changes()).toEqual(['frog', 'beret']);
+
+      vi.advanceTimersByTime(5000);
+      expect(changes()).toEqual(['frog', 'beret']);
+      transport.disconnect();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   // Acceptance criterion:
   // Test (mock WebSocket): welcome with 2 others yields a players map of size 2 excluding your own id; snap with left:[a] removes a.
   it('welcome with 2 others yields a players map of size 2 excluding your own id; snap with left:[a] removes a', async () => {

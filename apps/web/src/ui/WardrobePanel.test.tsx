@@ -1,11 +1,12 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 import React from 'react';
-import { WardrobePanel, PALETTE_PRESETS } from './WardrobePanel';
+import { WardrobePanel } from './WardrobePanel';
 import { StorageManager } from '../systems/StorageManager';
 
 describe('WardrobePanel', () => {
   beforeEach(() => {
+    localStorage.clear();
     StorageManager.reset();
   });
 
@@ -62,36 +63,93 @@ describe('WardrobePanel', () => {
     expect(StorageManager.get().profile.name).toBe('Wanderer');
   });
 
-  it('selects from 6 palette presets and updates StorageManager immediately', () => {
+  const outfit = () => StorageManager.get().profile.outfit;
+  const openTab = (name: string) => fireEvent.click(screen.getByRole('tab', { name }));
+  const click = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  it('an original shirt colour is stored in colorHex, where older clients can see it', () => {
     render(<WardrobePanel />);
-
-    expect(PALETTE_PRESETS).toHaveLength(6);
-
-    // Pick forest green '#6b8e78'
-    const colorBtn = screen.getByRole('button', { name: 'Palette: #6b8e78' });
-    fireEvent.click(colorBtn);
-
-    expect(StorageManager.get().profile.outfit.colorHex).toBe('#6b8e78');
-
-    // Pick cozy amber '#b85344'
-    const amberBtn = screen.getByRole('button', { name: 'Palette: #b85344' });
-    fireEvent.click(amberBtn);
-
-    expect(StorageManager.get().profile.outfit.colorHex).toBe('#b85344');
+    click('Top color: Sage');
+    expect(outfit().colorHex).toBe('#6b8e78');
+    expect(outfit().wear).toBeUndefined();
   });
 
-  it('selects hat from manifest hats and updates StorageManager immediately', () => {
+  it('a new shirt colour is stored in wear, and going back to an original one clears it', () => {
     render(<WardrobePanel />);
+    click('Top color: Denim');
+    expect(outfit().wear).toBe('tc=denim');
+    click('Top color: Rust');
+    expect(outfit().wear).toBeUndefined();
+    expect(outfit().colorHex).toBe('#b85344');
+  });
 
-    const beanieBtn = screen.getByRole('button', { name: 'Hat: beanie' });
-    fireEvent.click(beanieBtn);
+  it('picks a top and its accent', () => {
+    render(<WardrobePanel />);
+    click('Top: Hoodie');
+    click('Top accent: Mustard');
+    expect(outfit().wear).toBe('t=hoodie,ta=mustard');
+  });
 
-    expect(StorageManager.get().profile.outfit.hatId).toBe('beanie');
+  it('picks bottoms and shoes with their colours', () => {
+    render(<WardrobePanel />);
+    openTab('Bottom');
+    click('Bottom: Overalls');
+    click('Bottom color: Forest');
+    openTab('Shoes');
+    click('Shoes: Boots');
+    click('Shoe color: Oak');
+    expect(outfit().wear).toBe('b=overalls,bc=forest,s=boots,sc=oak');
+  });
 
-    const flowerBtn = screen.getByRole('button', { name: 'Hat: flower' });
-    fireEvent.click(flowerBtn);
+  it('every hat can be picked, and a new hat arrives in its own colours', () => {
+    render(<WardrobePanel />);
+    openTab('Hat');
+    expect(screen.getAllByRole('button', { name: /^Hat: / })).toHaveLength(12);
+    click('Hat: Witch');
+    expect(outfit().hatId).toBe('witch');
+    click('Hat color: Berry');
+    click('Hat accent: Cream');
+    expect(outfit().wear).toBe('hc=berry,ha=cream');
+    click('Hat: Frog');
+    expect(outfit().hatId).toBe('frog');
+    expect(outfit().wear).toBeUndefined();
+  });
 
-    expect(StorageManager.get().profile.outfit.hatId).toBe('flower');
+  it('picks glasses, and hides the frame colour when there are none', () => {
+    render(<WardrobePanel />);
+    openTab('Glasses');
+    click('Frame color: Red');
+    expect(outfit().wear).toBe('gc=red');
+    click('Glasses: None');
+    expect(screen.queryByRole('button', { name: /^Frame color/ })).toBeNull();
+  });
+
+  it('picks skin, hair style and hair colour', () => {
+    render(<WardrobePanel />);
+    openTab('Body');
+    click('Skin: Deep');
+    click('Hair: Curly');
+    click('Hair color: Orange');
+    expect(outfit().wear).toBe('k=deep,h=curly,rc=orange');
+  });
+
+  it('Reset returns to the original character', () => {
+    render(<WardrobePanel />);
+    click('Top: Flannel');
+    click('Top color: Moss');
+    openTab('Hat');
+    click('Hat: Mushroom');
+    click('Reset');
+    expect(outfit()).toEqual({ baseId: 'default', hatId: 'none', colorHex: '#1a1c23' });
+  });
+
+  it('Randomize changes the outfit to valid choices', () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0.99);
+    render(<WardrobePanel />);
+    click('Randomize');
+    vi.mocked(Math.random).mockRestore();
+    expect(outfit().hatId).toBe('witch');
+    expect(outfit().wear).toContain('t=tank');
   });
 
   it('calls onClose when close button is clicked', () => {

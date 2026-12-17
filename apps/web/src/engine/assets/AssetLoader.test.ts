@@ -96,7 +96,9 @@ describe('AssetLoader and Placeholders', () => {
     // Verify all hat ids in manifest have distinct placeholders
     const hatIds = manifest.sprites.hats.map((h) => h.id);
     expect(hatIds.length).toBeGreaterThan(0);
-    expect(hatIds).toEqual(expect.arrayContaining([...HAT_IDS]));
+    // the manifest only lists overlay sprites for custom bodies; the rigged body draws every hat itself
+    expect(hatIds).toEqual(expect.arrayContaining(['none', 'beanie', 'cap', 'flower']));
+    for (const id of hatIds) expect(HAT_IDS).toContain(id);
 
     for (const hatId of hatIds) {
       const tex = getHatPlaceholder(hatId);

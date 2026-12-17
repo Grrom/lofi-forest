@@ -26,6 +26,8 @@ export interface Outfit {
   baseId: string;
   hatId: string;
   colorHex: string;
+  /** The rest of the wardrobe, as encoded by `encodeWear`. Absent when everything is at its default. */
+  wear?: string;
 }
 
 export interface PlayerNetState {
@@ -46,6 +48,12 @@ export interface ClientHelloMsg {
   outfit: Outfit;
 }
 
+/** A change of clothes after the hello. */
+export interface ClientOutfitMsg {
+  t: 'outfit';
+  outfit: Outfit;
+}
+
 export interface ClientStateMsg {
   t: 'state';
   x: number;
@@ -61,7 +69,7 @@ export interface ClientEmoteMsg {
   e: EmoteId;
 }
 
-export type ClientMessage = ClientHelloMsg | ClientStateMsg | ClientEmoteMsg;
+export type ClientMessage = ClientHelloMsg | ClientOutfitMsg | ClientStateMsg | ClientEmoteMsg;
 
 export interface ServerWelcomeMsg {
   t: 'welcome';

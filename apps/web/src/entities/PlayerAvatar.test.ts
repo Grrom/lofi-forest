@@ -96,15 +96,15 @@ describe('PlayerAvatar', () => {
     const avatar = new PlayerAvatar();
     const outfit = StorageManager.get().profile.outfit;
     expect(avatar.isRigged).toBe(true);
-    expect(avatar.baseSprite.texture).toBe(getCharacterFrame(outfit.colorHex, outfit.hatId, 'idle', 'front', 0).texture);
+    expect(avatar.baseSprite.texture).toBe(getCharacterFrame(outfit, 'idle', 'front', 0).texture);
     expect(avatar.clothingLayer.visible).toBe(false);
 
     // setOutfit with default outfit and new hat keeps the rigged body
     avatar.setOutfit({ ...outfit, hatId: 'cap' });
     expect(avatar.isRigged).toBe(true);
     // the cap is part of the drawing now, not an overlay
-    expect(avatar.baseSprite.texture).toBe(getCharacterFrame(outfit.colorHex, 'cap', 'idle', 'front', 0).texture);
-    expect(avatar.baseSprite.texture).not.toBe(getCharacterFrame(outfit.colorHex, 'none', 'idle', 'front', 0).texture);
+    expect(avatar.baseSprite.texture).toBe(getCharacterFrame({ ...outfit, hatId: 'cap' }, 'idle', 'front', 0).texture);
+    expect(avatar.baseSprite.texture).not.toBe(getCharacterFrame({ ...outfit, hatId: 'none' }, 'idle', 'front', 0).texture);
     expect(avatar.hatLayer.visible).toBe(false);
 
     avatar.destroy();
@@ -125,14 +125,14 @@ describe('PlayerAvatar', () => {
     avatar.setAction('walk');
     const start = (avatar as unknown as { actionStartTime: number }).actionStartTime;
     avatar.update(0.016, start + CLIPS.walk.frameMs * 3 + 1);
-    expect(avatar.baseSprite.texture).toBe(getCharacterFrame('#c2410c', 'cap', 'walk', 'back', 3).texture);
-    expect(avatar.baseSprite.texture).not.toBe(getCharacterFrame('#4a90e2', 'cap', 'walk', 'back', 3).texture);
+    expect(avatar.baseSprite.texture).toBe(getCharacterFrame({ baseId: 'default', hatId: 'cap', colorHex: '#c2410c' }, 'walk', 'back', 3).texture);
+    expect(avatar.baseSprite.texture).not.toBe(getCharacterFrame({ baseId: 'default', hatId: 'cap', colorHex: '#4a90e2' }, 'walk', 'back', 3).texture);
     expect(start).toBeGreaterThanOrEqual(t0);
     avatar.destroy();
   });
 
   it('each hat is drawn onto the rigged head, differently for each hat', () => {
-    const frames = ['none', 'beanie', 'cap', 'flower'].map((hat) => getCharacterFrame('#c2410c', hat, 'idle', 'side', 0).texture);
+    const frames = ['none', 'beanie', 'cap', 'flower'].map((hat) => getCharacterFrame({ baseId: 'default', hatId: hat, colorHex: '#c2410c' }, 'idle', 'side', 0).texture);
     expect(new Set(frames).size).toBe(4);
   });
 
@@ -218,7 +218,7 @@ describe('PlayerAvatar', () => {
       avatar.restartAction(); // called by LocalPlayer.tryJump while avatar is still 'run'
       avatar.setAction('runjump');
       avatar.update(0.016, 2_000 + CLIPS.runjump.frameMs * 2 + 10);
-      expect(avatar.baseSprite.texture).toBe(getCharacterFrame('#b85344', 'none', 'runjump', 'side', 2).texture);
+      expect(avatar.baseSprite.texture).toBe(getCharacterFrame({ baseId: 'default', hatId: 'none', colorHex: '#b85344' }, 'runjump', 'side', 2).texture);
 
       // Jump 2 (back-to-back Space held while already in 'runjump'): advances to variant 1 (frame 6 + 2 = 8)
       vi.setSystemTime(2_000 + PLAYER_JUMP_MS);
@@ -226,7 +226,7 @@ describe('PlayerAvatar', () => {
       avatar.setAction('runjump');
       avatar.update(0.016, 2_000 + PLAYER_JUMP_MS + CLIPS.runjump.frameMs * 2 + 10);
       expect(avatar.baseSprite.texture).toBe(
-        getCharacterFrame('#b85344', 'none', 'runjump', 'side', RUNJUMP_STEPS + 2).texture
+        getCharacterFrame({ baseId: 'default', hatId: 'none', colorHex: '#b85344' }, 'runjump', 'side', RUNJUMP_STEPS + 2).texture
       );
 
       // Jump 3 (after returning to 'run'): advances to variant 2 (frame 12 + 2 = 14)
@@ -237,7 +237,7 @@ describe('PlayerAvatar', () => {
       avatar.setAction('runjump');
       avatar.update(0.016, 2_000 + PLAYER_JUMP_MS * 2 + 160 + CLIPS.runjump.frameMs * 2 + 10);
       expect(avatar.baseSprite.texture).toBe(
-        getCharacterFrame('#b85344', 'none', 'runjump', 'side', RUNJUMP_STEPS * 2 + 2).texture
+        getCharacterFrame({ baseId: 'default', hatId: 'none', colorHex: '#b85344' }, 'runjump', 'side', RUNJUMP_STEPS * 2 + 2).texture
       );
 
       avatar.destroy();

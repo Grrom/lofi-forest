@@ -6,6 +6,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, cleanup } from '@testing-library/react';
 import type { CatalogIndex } from '@lofi/shared';
 import { StudioApp } from './StudioApp';
+import { StorageManager } from '../../systems/StorageManager';
 import type { HotChannelLike } from './useCatalog';
 
 function createFakeHotChannel(): HotChannelLike & {
@@ -88,7 +89,7 @@ describe('StudioApp', () => {
 
   // Acceptance criterion:
   // "Tab shell renders three tabs and switches content (component test)."
-  it('renders three tabs (Characters, Assets, Maps) and switches content', async () => {
+  it('renders its tabs (Characters, Wardrobe, Assets, Maps) and switches content', async () => {
     const hot = createFakeHotChannel();
     const fetchMock = vi
       .fn<typeof fetch>()
@@ -106,6 +107,7 @@ describe('StudioApp', () => {
     const tabs = screen.getAllByRole('tab');
     expect(tabs.map((tab) => tab.textContent)).toEqual([
       'Characters',
+      'Wardrobe',
       'Assets',
       'Maps',
     ]);
@@ -156,5 +158,36 @@ describe('StudioApp', () => {
     expect(charactersTab.getAttribute('aria-selected')).toBe('true');
     expect(screen.getByText('Sprite Studio')).toBeDefined();
     expect(screen.queryByRole('heading', { name: 'Maps' })).toBeNull();
+  });
+
+  describe('Wardrobe tab', () => {
+    const open = () => {
+      localStorage.clear();
+      StorageManager.reset();
+      const fetchFn = vi.fn<typeof fetch>().mockResolvedValue({ ok: true, json: async () => makeCatalog('x') } as Response);
+      render(<StudioApp initialTab="wardrobe" catalogOptions={{ hot: createFakeHotChannel(), fetchFn }} />);
+    };
+
+    it('shows the character in all eight facings', () => {
+      open();
+      expect(screen.getByText('All 8 facings · idle')).toBeDefined();
+    });
+
+    it('dresses the character locally and only saves it with "Wear in game"', () => {
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Hoodie' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Color: Denim' }));
+      expect(StorageManager.get().profile.outfit.wear).toBeUndefined();
+      fireEvent.click(screen.getByRole('button', { name: 'Wear in game' }));
+      expect(StorageManager.get().profile.outfit.wear).toBe('t=hoodie,tc=denim');
+    });
+
+    it('lists every hat under the hat slot', () => {
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Hat' }));
+      for (const name of ['Bucket', 'Straw', 'Beret', 'Headphones', 'Cat ears', 'Frog', 'Mushroom', 'Witch']) {
+        expect(screen.getByRole('button', { name })).toBeDefined();
+      }
+    });
   });
 });

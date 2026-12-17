@@ -11,6 +11,7 @@
 // Coordinates: x right, y up, z towards the viewer, in rig units (about a pixel at scale 1), the feet at the origin.
 // Poses are in screen terms (y negative is up). The figure faces +x with its right side towards the viewer.
 
+import type { BottomId, GlassesId, HairId, HatId, ShoeId, TopId } from '@lofi/shared';
 import { selOutPixels } from '../art/selout';
 
 export interface Pose {
@@ -68,7 +69,7 @@ export type RGB = number; // 0xRRGGBB
 /** Lit to dark. */
 export type Ramp = [RGB, RGB, RGB, RGB];
 
-export type HatShape = 'none' | 'beanie' | 'cap' | 'flower';
+export type HatShape = HatId;
 
 export interface CharacterLook {
   skin: Ramp;
@@ -76,6 +77,14 @@ export interface CharacterLook {
   shirt: Ramp;
   pants: Ramp;
   shoes: Ramp;
+  /** The cut of each garment and the hair. Left out, it's the original tee, sweatpants, sneakers and short hair. */
+  top?: TopId;
+  /** The top's second colour: stripes, checks, drawstrings, a yoke. */
+  topAccent?: Ramp;
+  bottom?: BottomId;
+  shoeShape?: ShoeId;
+  hairStyle?: HairId;
+  glasses?: GlassesId;
   /** What's on the head, and its three materials: the main body, an accent (cuff, visor, centre) and a trim (pom-pom, button). */
   hat: HatShape;
   hatMain: Ramp;
@@ -297,9 +306,19 @@ const PART = {
   thighF: 19, kneeF: 20, shinF: 21, footF: 22, hair: 23,
   sole: 35,
   hat: 24, hatBrim: 25, hatTrim: 26, petal0: 27, petal1: 28, petal2: 29, petal3: 30, petal4: 31, petalMid: 32,
+  hood: 36, skirt: 37, pocketN: 38, pocketF: 39, hairTail: 40, eyeN: 41, eyeF: 42,
 } as const;
-const MAT = { skin: 0, hair: 1, shirt: 2, pants: 3, shoes: 4, hat: 5, accent: 6, trim: 7, sole: 8 } as const;
+const MAT = { skin: 0, hair: 1, shirt: 2, pants: 3, shoes: 4, hat: 5, accent: 6, trim: 7, sole: 8, topAccent: 9, pantsTrim: 10 } as const;
 type MatId = (typeof MAT)[keyof typeof MAT];
+/** Picks the material of one surface point (rig units), or -1 to leave that point undrawn: stripes, bibs, a hood's face hole. */
+type Paint = (p: V3) => MatId | -1;
+
+/** A point in the frame's own axes. */
+const localTo = (f: Frame3, p: V3): V3 => {
+  const d = sub(p, f.t), R = f.R;
+  return [R[0] * d[0] + R[3] * d[1] + R[6] * d[2], R[1] * d[0] + R[4] * d[1] + R[7] * d[2], R[2] * d[0] + R[5] * d[1] + R[8] * d[2]];
+};
+const lerp = (a: V3, b: V3, t: number): V3 => add(a, mul(sub(b, a), t));
 
 let K = 1; // drawing scale
 let clipBody = false;
@@ -313,7 +332,7 @@ function plot(i: number, z: number, tone: number, part: number, mat: MatId) {
   Part[i] = part;
   Mat[i] = mat;
 }
-function sphere(c0: V3, r0: number, part: number, mat: MatId) {
+function sphere(c0: V3, r0: number, part: number, mat: MatId, paint?: Paint) {
   const c = mul(c0, K), r = r0 * K;
   const x0 = Math.floor(c[0] - r), x1 = Math.ceil(c[0] + r), y0 = Math.floor(c[1] - r), y1 = Math.ceil(c[1] + r);
   for (let wy = y0; wy <= y1; wy++)
@@ -321,18 +340,20 @@ function sphere(c0: V3, r0: number, part: number, mat: MatId) {
       const dx = wx - c[0], dy = wy - c[1], d2 = dx * dx + dy * dy;
       if (d2 > r * r || (clipBody && wy < 0.5)) continue;
       const dz = Math.sqrt(r * r - d2), n: V3 = [dx / r, dy / r, dz / r];
-      plot((OY - wy) * BW + (OX + wx), c[2] + dz, dot(n, LIGHT), part, mat);
+      const m = paint ? paint([wx / K, wy / K, (c[2] + dz) / K]) : mat;
+      if (m === -1) continue;
+      plot((OY - wy) * BW + (OX + wx), c[2] + dz, dot(n, LIGHT), part, m);
     }
 }
-function sweep(a: V3, b: V3, ra: number, rb: number, part: number, mat: MatId, bulge = 0) {
+function sweep(a: V3, b: V3, ra: number, rb: number, part: number, mat: MatId, bulge = 0, paint?: Paint) {
   const n = Math.max(2, Math.ceil((len(sub(b, a)) * K) / 0.4));
   for (let k = 0; k <= n; k++) {
     const u = k / n;
-    sphere(add(a, mul(sub(b, a), u)), ra + (rb - ra) * u + bulge * Math.sin(u * Math.PI), part, mat);
+    sphere(add(a, mul(sub(b, a), u)), ra + (rb - ra) * u + bulge * Math.sin(u * Math.PI), part, mat, paint);
   }
 }
 // an ellipsoid with radii r along the axes of frame R, seen along z
-function ellipsoid(c0: V3, R: M3, r0: V3, part: number, mat: MatId) {
+function ellipsoid(c0: V3, R: M3, r0: V3, part: number, mat: MatId, paint?: Paint) {
   const c = mul(c0, K), r = mul(r0, K);
   const big = Math.max(r[0], r[1], r[2]);
   const x0 = Math.floor(c[0] - big), x1 = Math.ceil(c[0] + big), y0 = Math.floor(c[1] - big), y1 = Math.ceil(c[1] + big);
@@ -350,7 +371,9 @@ function ellipsoid(c0: V3, R: M3, r0: V3, part: number, mat: MatId) {
       if (disc < 0) continue;
       const dz = (-qb + Math.sqrt(disc)) / (2 * qa);
       const n = unit([A[0] * dx + A[1] * dy + A[2] * dz, A[3] * dx + A[4] * dy + A[5] * dz, A[6] * dx + A[7] * dy + A[8] * dz]);
-      plot((OY - wy) * BW + (OX + wx), c[2] + dz, dot(n, LIGHT), part, mat);
+      const m = paint ? paint([wx / K, wy / K, (c[2] + dz) / K]) : mat;
+      if (m === -1) continue;
+      plot((OY - wy) * BW + (OX + wx), c[2] + dz, dot(n, LIGHT), part, m);
     }
 }
 
@@ -380,43 +403,231 @@ function drawHat(head: Frame3, hat: HatShape) {
       sphere(at(cx + Math.cos(a) * 1.5, cy + Math.sin(a) * 1.5, cz + 0.5), 1.54, petals[k], MAT.hat);
     }
     sphere(at(cx, cy, cz + 1.1), 1.40, PART.petalMid, MAT.accent);
+  } else if (hat !== 'none') {
+    drawMoreHats(head, hat);
   }
 }
 
-function drawBody(S: Solved, hat: HatShape) {
+function drawMoreHats(head: Frame3, hat: HatShape) {
+  // these are measured in the head's own units (the skull is about 7.4 x 7 x 6.9)
+  const at = (x: number, y: number, z: number) => add(head.t, mv(head.R, [x, y, z]));
+  const shape = (c: V3, r: V3, part: number, mat: MatId, paint?: Paint) => ellipsoid(c, head.R, r, part, mat, paint);
+  const arc = (r: number, thick: number, mat: MatId) => {
+    for (let k = 0; k < 14; k++) {
+      const a0 = (k / 14) * Math.PI, a1 = ((k + 1) / 14) * Math.PI;
+      sweep(at(-0.8, Math.sin(a0) * r, Math.cos(a0) * r), at(-0.8, Math.sin(a1) * r, Math.cos(a1) * r), thick, thick, PART.hat, mat);
+    }
+  };
+  switch (hat) {
+    case 'bucket':
+      shape(at(-0.8, 5.2, 0), [8.5, 5.6, 8.2], PART.hat, MAT.hat);
+      shape(at(-0.7, 4.1, 0), [8.9, 1.5, 8.6], PART.hatTrim, MAT.accent);
+      shape(at(-0.6, 2.9, 0), [11.2, 1.7, 10.8], PART.hatBrim, MAT.hat);
+      break;
+    case 'straw':
+      shape(at(-0.8, 6, 0), [8.0, 4.9, 7.8], PART.hat, MAT.hat);
+      shape(at(-0.7, 6, 0), [8.6, 1.5, 8.4], PART.hatTrim, MAT.accent);
+      shape(at(-0.6, 3.8, 0), [14, 1.25, 13.4], PART.hatBrim, MAT.hat);
+      break;
+    case 'beret':
+      shape(at(-1.2, 5.3, 0), [8.3, 3.6, 8.1], PART.hatBrim, MAT.hat);
+      shape(at(-1.6, 7.2, 1.6), [9.6, 3.0, 9.2], PART.hat, MAT.hat);
+      sweep(at(-1.8, 9.6, 1.6), at(-2.2, 11.2, 1.6), 0.9, 0.7, PART.hatTrim, MAT.accent);
+      break;
+    case 'headphones':
+      arc(9.1, 1.15, MAT.hat);
+      for (const s of [1, -1]) {
+        shape(at(-0.8, -0.6, s * 7.9), [3.4, 4.0, 2.2], s > 0 ? PART.hatBrim : PART.hatTrim, MAT.hat);
+        shape(at(-0.8, -0.6, s * 9.2), [2.2, 2.7, 1.3], s > 0 ? PART.eyeN : PART.eyeF, MAT.accent);
+      }
+      break;
+    case 'catears':
+      arc(8.7, 0.85, MAT.hat);
+      for (const s of [1, -1]) {
+        const part = s > 0 ? PART.hatBrim : PART.hatTrim;
+        sweep(at(-0.6, 7.2, s * 4.6), at(-0.6, 13.2, s * 6.3), 3.2, 0.6, part, MAT.hat);
+        sweep(at(0.9, 8.1, s * 4.8), at(0.5, 11.4, s * 5.8), 1.8, 0.45, s > 0 ? PART.eyeN : PART.eyeF, MAT.accent);
+      }
+      break;
+    case 'frog': {
+      const hole: Paint = (p) => {
+        const q = localTo(head, p);
+        return q[0] > 1.6 && q[1] < 4.1 && q[1] > -6.2 && Math.abs(q[2]) < 6.5 ? -1 : MAT.hat;
+      };
+      shape(at(-0.9, 1.1, 0), [9.0, 8.7, 8.7], PART.hat, MAT.hat, hole);
+      for (const s of [1, -1]) {
+        sphere(at(1.4, 9.3, s * 4.5), 3.1, s > 0 ? PART.hatBrim : PART.hatTrim, MAT.trim);
+        sphere(at(3.6, 9.7, s * 4.7), 1.55, s > 0 ? PART.eyeN : PART.eyeF, MAT.accent);
+      }
+      break;
+    }
+    case 'mushroom': {
+      const spots: V3[] = [[5.5, 9.2, 3.5], [-1, 11.6, 0], [1.5, 7.2, 9.6], [-7.5, 8.2, 5], [1, 7.4, -9.6], [8.8, 6.6, -3], [-9.5, 6.5, -3.5]];
+      const dome: Paint = (p) => {
+        const q = localTo(head, p);
+        if (q[1] < 3.3) return -1;
+        return spots.some((c) => len(sub(q, c)) < 2.5) ? MAT.trim : MAT.hat;
+      };
+      shape(at(-0.7, 3.6, 0), [11.8, 8.6, 11.4], PART.hat, MAT.hat, dome);
+      shape(at(-0.7, 3.5, 0), [10.9, 1.2, 10.5], PART.hatBrim, MAT.accent);
+      break;
+    }
+    case 'witch':
+      shape(at(-0.6, 4.0, 0), [13.4, 1.3, 12.8], PART.hatBrim, MAT.hat);
+      sweep(at(-0.8, 4.8, 0), at(-1.8, 9.6, 0), 7.0, 3.6, PART.hat, MAT.hat);
+      sweep(at(-1.8, 9.6, 0), at(-5.6, 12.4, 0), 3.6, 0.8, PART.hat, MAT.hat);
+      shape(at(-0.8, 5.4, 0), [8.0, 1.5, 7.8], PART.hatTrim, MAT.accent);
+      sphere(at(6.8, 5.4, 2.2), 1.5, PART.eyeN, MAT.trim);
+      break;
+  }
+}
+
+/** Hats that sit over the crown, so hair that stands up from it is tucked away. */
+const COVERS_CROWN: ReadonlySet<HatShape> = new Set<HatShape>(['beanie', 'cap', 'bucket', 'straw', 'beret', 'frog', 'mushroom', 'witch']);
+
+function drawHair(head: Frame3, style: HairId, hat: HatShape) {
+  const hh = (x: number, y: number, z: number) => add(head.t, mv(head.R, [x, y, z]));
+  const lock = (c: V3, r: V3, part: number = PART.hair) => ellipsoid(c, head.R, r, part, MAT.hair);
+  if (style === 'buzz') {
+    lock(hh(-1.5, 1.9, 0), [7.45, 6.3, 7.05]);
+    return;
+  }
+  // the base of every other style: short hair with a fringe across the brow
+  lock(add(head.t, mv(head.R, [-1.4, 1.9, 0])), [7.5, 6.6, 7.2]);
+  lock(hh(-1.8, 0.2, 0), [4.2, 4.9, 5.9]);
+  lock(hh(3.2, 4.4, 0), [4.0, 2.3, 5.6]);
+  const covered = COVERS_CROWN.has(hat);
+  if (style === 'bob' || style === 'long') {
+    lock(hh(-2.6, -1.6, 0), [6.3, 6.4, 7.9]);
+    if (style === 'long') lock(hh(-5.2, -7.2, 0), [3.6, 8.2, 6.9], PART.hairTail);
+  } else if (style === 'ponytail') {
+    sweep(hh(-7.6, 2.6, 0), hh(-11, -0.5, 0), 2.6, 3.1, PART.hairTail, MAT.hair);
+    sweep(hh(-11, -0.5, 0), hh(-10.4, -7, 0), 3.1, 1.3, PART.hairTail, MAT.hair);
+  } else if (style === 'bun') {
+    if (covered) sphere(hh(-7.8, -0.8, 0), 3.1, PART.hairTail, MAT.hair);
+    else sphere(hh(-4.6, 9.0, 0), 3.9, PART.hairTail, MAT.hair);
+  } else if (style === 'curly') {
+    const curl = (x: number, y: number, z: number, r = 3) => sphere(hh(x, y, z), r, PART.hair, MAT.hair);
+    for (const s of [1, -1]) {
+      curl(-0.8, 0.6, s * 7.2);
+      curl(-4.4, -1.8, s * 5.8);
+      curl(-5.6, 2.8, s * 4.6);
+      if (!covered) {
+        curl(2.8, 6.2, s * 4.4, 2.7);
+        curl(-1.8, 8.0, s * 3.6);
+      }
+    }
+    curl(-7.4, 0.2, 0, 3.3);
+    if (!covered) {
+      curl(1.2, 8.0, 0, 2.8);
+      curl(-5.2, 6.8, 0);
+    }
+  }
+}
+
+const LONG_SLEEVED: ReadonlySet<TopId> = new Set<TopId>(['longsleeve', 'hoodie', 'sweater', 'flannel']);
+
+function drawBody(S: Solved, look: CharacterLook) {
   const { B, armN, armF, legN, legF, sN, sF, hipN, hipF } = S;
+  const top = look.top ?? 'tee', bottom = look.bottom ?? 'sweatpants', shoe = look.shoeShape ?? 'sneakers';
+  const bulk = top === 'sweater' ? 0.45 : top === 'hoodie' ? 0.3 : 0;
+  const stripes = (p: V3): MatId => (Math.floor((localTo(B.chest, p)[1] + 40.6) / 1.9) % 2 ? MAT.topAccent : MAT.shirt);
+  const checks = (p: V3): MatId => {
+    const q = localTo(B.chest, p);
+    return (q[1] + 40) % 3 < 1 || (q[2] + 40.9) % 3.1 < 0.9 ? MAT.topAccent : MAT.shirt;
+  };
+  const cloth: Paint | undefined = top === 'striped' ? stripes : top === 'flannel' ? checks : undefined;
+  const torso: Paint | undefined =
+    bottom === 'overalls'
+      ? (p) => {
+          const q = localTo(B.chest, p);
+          const bib = q[0] > 0.4 && q[1] < 2.2 && Math.abs(q[2]) < 3.3;
+          const strap = q[1] >= 1.2 && Math.abs(Math.abs(q[2]) - 2.6) < 0.75;
+          return q[1] < -1.6 || bib || strap ? MAT.pants : cloth ? cloth(p) : MAT.shirt;
+        }
+      : top === 'hoodie'
+        ? (p) => {
+            const q = localTo(B.chest, p);
+            return q[0] > 1.6 && q[1] > -0.6 && q[1] < 3.4 && Math.abs(Math.abs(q[2]) - 1.4) < 0.6 ? MAT.topAccent : MAT.shirt;
+          }
+        : top === 'sweater'
+          ? (p) => {
+              const y = localTo(B.chest, p)[1];
+              return y > 1.3 && y < 2.8 ? MAT.topAccent : MAT.shirt;
+            }
+          : cloth;
+  const hem: Paint | undefined = bottom === 'overalls' ? () => MAT.pants : cloth;
+
   ellipsoid(add(B.pelvis.t, mv(B.pelvis.R, [0, -0.2, 0])), B.pelvis.R, [3.0, 2.4, 4.0], PART.pelvis, MAT.pants);
-  sweep(B.pelvis.t, B.chest.t, 3, 3.3, PART.waist, MAT.shirt);
+  sweep(B.pelvis.t, B.chest.t, 3 + bulk, 3.3 + bulk, PART.waist, MAT.shirt, 0, hem);
   // the shirt hangs over the top of the hips, so leaning never shows the trousers through it
-  ellipsoid(add(B.pelvis.t, mv(B.pelvis.R, [0, 1.0, 0])), B.pelvis.R, [3.4, 1.6, 4.6], PART.waist, MAT.shirt);
-  ellipsoid(add(B.chest.t, mv(B.chest.R, [0.2, 0.9, 0])), B.chest.R, [3.2, 3.9, 4.6], PART.chest, MAT.shirt);
+  ellipsoid(add(B.pelvis.t, mv(B.pelvis.R, [0, 1.0, 0])), B.pelvis.R, [3.4 + bulk, 1.6, 4.6 + bulk], PART.waist, MAT.shirt, hem);
+  ellipsoid(add(B.chest.t, mv(B.chest.R, [0.2, 0.9, 0])), B.chest.R, [3.2 + bulk, 3.9, 4.6 + bulk], PART.chest, MAT.shirt, torso);
+  if (top === 'hoodie') ellipsoid(add(B.chest.t, mv(B.chest.R, [-3.6, 3.5, 0])), B.chest.R, [2.9, 2.9, 4.9], PART.hood, MAT.shirt);
+  if (bottom === 'skirt') {
+    const waist = add(B.pelvis.t, mv(B.pelvis.R, [0, 0.4, 0]));
+    const hemAt = lerp(lerp(hipN, legN.joint, 0.98), lerp(hipF, legF.joint, 0.98), 0.5);
+    for (let k = 0; k <= 20; k++) {
+      const u = k / 20, r = 3.7 + u * 2.6;
+      ellipsoid(lerp(waist, hemAt, u), B.pelvis.R, [r, 1.3, r + 0.8], PART.skirt, MAT.pants);
+    }
+  }
   sweep(B.neck.t, add(B.neck.t, mv(B.head.R, [0, 1.2, 0])), 1.4, 1.3, PART.neck, MAT.skin);
   // a big head reads better at small sizes: the face in front, hair over the top and back
   ellipsoid(B.head.t, B.head.R, [7.4, 7.0, 6.9], PART.face, MAT.skin);
-  ellipsoid(add(B.head.t, mv(B.head.R, [-1.4, 1.9, 0])), B.head.R, [7.5, 6.6, 7.2], PART.hair, MAT.hair);
-  // short hair with a fringe across the brow
-  const hh = (x: number, y: number, z: number) => add(B.head.t, mv(B.head.R, [x, y, z]));
-  ellipsoid(hh(-1.8, 0.2, 0), B.head.R, [4.2, 4.9, 5.9], PART.hair, MAT.hair);
-  ellipsoid(hh(3.2, 4.4, 0), B.head.R, [4.0, 2.3, 5.6], PART.hair, MAT.hair);
-  drawHat(B.head, hat);
+  drawHair(B.head, look.hairStyle ?? 'short', look.hat);
+  drawHat(B.head, look.hat);
   const arm = (A: Ik, sh: V3, up: number, el: number, fo: number, ha: number) => {
-    sphere(sh, 2.3, up, MAT.shirt);
-    sweep(sh, A.joint, 1.8, 1.5, up, MAT.shirt);
-    sphere(A.joint, 1.5, el, MAT.shirt);
-    sweep(A.joint, A.end, 1.4, 1.2, fo, MAT.skin, 0.15);
+    if (top === 'tank') {
+      sphere(sh, 2.0, up, MAT.skin);
+      sweep(sh, A.joint, 1.55, 1.35, up, MAT.skin);
+      sphere(A.joint, 1.4, el, MAT.skin);
+    } else {
+      sphere(sh, 2.3 + bulk, up, MAT.shirt, cloth);
+      sweep(sh, A.joint, 1.8 + bulk, 1.5 + bulk, up, MAT.shirt, 0, cloth);
+      sphere(A.joint, 1.5 + bulk, el, MAT.shirt, cloth);
+    }
+    if (LONG_SLEEVED.has(top)) {
+      const cuff = lerp(A.joint, A.end, 0.8);
+      sweep(cuff, A.end, 1.3, 1.2, fo, MAT.skin);
+      sweep(A.joint, cuff, 1.55 + bulk, 1.5 + bulk, fo, MAT.shirt, 0, top === 'sweater' ? (p) => (len(sub(p, A.joint)) > 3.7 ? MAT.topAccent : MAT.shirt) : cloth);
+    } else sweep(A.joint, A.end, 1.4, 1.2, fo, MAT.skin, 0.15);
     sphere(A.end, 1.7, ha, MAT.skin);
   };
   arm(armN, sN, PART.upperN, PART.elbowN, PART.foreN, PART.handN);
   arm(armF, sF, PART.upperF, PART.elbowF, PART.foreF, PART.handF);
-  const leg = (L: Ik, hip: V3, th: number, kn: number, sh: number, fo: number, foot: Frame3) => {
-    sweep(hip, L.joint, 3.0, 2.5, th, MAT.pants);
-    sphere(L.joint, 2.1, kn, MAT.pants);
-    sweep(L.joint, L.end, 2.3, 2.0, sh, MAT.pants, 0.3);
-    sweep(add(foot.t, mv(foot.R, [-1.5, 0.4, 0])), add(foot.t, mv(foot.R, [3.6, 0, 0])), 1.7, 1.3, fo, MAT.shoes);
-    sweep(add(foot.t, mv(foot.R, [-1.6, -1.0, 0])), add(foot.t, mv(foot.R, [4.4, -1.1, 0])), 1.0, 1.0, PART.sole, MAT.sole);
+  const leg = (L: Ik, hip: V3, th: number, kn: number, sh: number, fo: number, foot: Frame3, side: number) => {
+    if (bottom === 'skirt' || bottom === 'shorts') {
+      const hemAt = lerp(hip, L.joint, bottom === 'shorts' ? 0.68 : 0.42);
+      sweep(hip, hemAt, 3.0, 2.9, th, MAT.pants);
+      sweep(hemAt, L.joint, 2.1, 1.8, th, MAT.skin);
+      sphere(L.joint, 1.75, kn, MAT.skin);
+      sweep(L.joint, L.end, 1.75, 1.45, sh, MAT.skin, 0.3);
+    } else {
+      const slim = bottom === 'jeans' ? 0.2 : 0;
+      const cuffed: Paint | undefined = bottom === 'jeans' ? (p) => (len(sub(p, L.end)) < 2.5 ? MAT.pantsTrim : MAT.pants) : undefined;
+      sweep(hip, L.joint, 3.0 - slim, 2.5 - slim, th, MAT.pants);
+      sphere(L.joint, 2.1 - slim, kn, MAT.pants);
+      sweep(L.joint, L.end, 2.3 - slim, 2.0 - slim, sh, MAT.pants, 0.3 - slim, cuffed);
+      if (bottom === 'cargos') {
+        ellipsoid(add(lerp(hip, L.joint, 0.66), mv(B.pelvis.R, [0, 0, side * 2.2])), B.pelvis.R, [1.9, 2.1, 1.5], side > 0 ? PART.pocketN : PART.pocketF, MAT.pantsTrim);
+      }
+    }
+    const on = (x: number, y: number, z: number) => add(foot.t, mv(foot.R, [x, y, z]));
+    if (shoe === 'sandals') {
+      sweep(on(-1.3, 0.3, 0), on(3.3, -0.1, 0), 1.45, 1.1, fo, MAT.skin, 0, (p) => {
+        const x = localTo(foot, p)[0];
+        return (x > 0.7 && x < 2.3) || x < -1.5 ? MAT.shoes : MAT.skin;
+      });
+      sweep(on(-1.6, -1.0, 0), on(4.2, -1.1, 0), 0.95, 0.95, PART.sole, MAT.shoes);
+    } else {
+      if (shoe === 'boots') sweep(on(-0.2, 0.6, 0), lerp(L.end, L.joint, 0.62), 2.45, 2.7, fo, MAT.shoes);
+      sweep(on(-1.5, 0.4, 0), on(3.6, 0, 0), shoe === 'boots' ? 1.9 : 1.7, shoe === 'boots' ? 1.55 : 1.3, fo, MAT.shoes);
+      sweep(on(-1.6, -1.0, 0), on(4.4, -1.1, 0), 1.0, 1.0, PART.sole, MAT.sole);
+    }
   };
-  leg(legN, hipN, PART.thighN, PART.kneeN, PART.shinN, PART.footN, B.footN);
-  leg(legF, hipF, PART.thighF, PART.kneeF, PART.shinF, PART.footF, B.footF);
+  leg(legN, hipN, PART.thighN, PART.kneeN, PART.shinN, PART.footN, B.footN, 1);
+  leg(legF, hipF, PART.thighF, PART.kneeF, PART.shinF, PART.footF, B.footF, -1);
 }
 
 // ---- flat tones, seams, and one clean ink line
@@ -424,6 +635,8 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
   const ramps: Ramp[] = [
     look.skin, look.hair, look.shirt, look.pants, look.shoes, look.hatMain, look.hatAccent, look.hatTrim,
     look.sole ?? look.shoes,
+    look.topAccent ?? look.shirt,
+    [look.pants[0], look.pants[0], look.pants[1], look.pants[2]],
   ];
   const isFar = (part: number) =>
     (part >= PART.upperF && part <= PART.handF) || (part >= PART.thighF && part <= PART.footF);
@@ -493,7 +706,9 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
   }
 
   // round glasses: a frame round each eye and a bridge between them, wherever the eyes show
-  if (look.frame !== undefined && !q.eyesClosed) {
+  const glasses = look.glasses ?? 'round';
+  if (look.frame !== undefined && glasses !== 'none' && (!q.eyesClosed || glasses === 'shades')) {
+    const wide = glasses === 'square' ? 1 : 0;
     const lenses: [number, number, number][] = [];
     for (const side of [1, -1]) {
       const n = unit(mv(head.R, [0.9, 0.05, side * 0.55]));
@@ -507,16 +722,21 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
     };
     for (const [px, py, side] of lenses) {
       const xs = [px, px - side].sort((a, b) => a - b);
-      for (let x = xs[0] - 1; x <= xs[1] + 1; x++) {
+      for (let x = xs[0] - 1 - wide; x <= xs[1] + 1 + wide; x++) {
         put(x, py + 1);
         put(x, py - eyeRows.length);
       }
       // at the larger size the lenses need sides to read as glasses
       if (K >= 1)
         for (let y = py; y > py - eyeRows.length; y--) {
-          put(xs[0] - 1, y);
-          put(xs[1] + 1, y);
+          put(xs[0] - 1 - wide, y);
+          put(xs[1] + 1 + wide, y);
         }
+      if (glasses === 'shades') {
+        for (let y = py; y > py - eyeRows.length; y--)
+          for (let x = xs[0]; x <= xs[1]; x++) put(x, y);
+        if (look.eyeLight !== undefined) put(xs[0], py);
+      }
     }
     if (lenses.length === 2) put(Math.round((lenses[0][0] + lenses[1][0]) / 2), lenses[0][1]);
   }
@@ -525,7 +745,7 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
   // then everything into a small list of pixels
   const fill = new Int32Array(Part.length).fill(-1);
   for (const i of touched) fill[i] = Col[i];
-  const soft: number[] = [MAT.hair, MAT.shirt, MAT.hat, MAT.accent, MAT.trim];
+  const soft: number[] = [MAT.hair, MAT.shirt, MAT.hat, MAT.accent, MAT.trim, MAT.topAccent];
   const edges = selOutPixels(fill, BW, (i) => soft.includes(Mat[i]));
   const ring: [number, number][] = [];
   for (const [i, c] of edges) {
@@ -576,7 +796,7 @@ export function renderPose(pose: Pose, look: CharacterLook, scale = 1): Rendered
   if (S.q.yaw) turnAll(S, S.q.yaw);
   K = scale;
   clipBody = true;
-  drawBody(S, look.hat);
+  drawBody(S, look);
   clipBody = false;
   const out = finish(S, look);
   K = 1;

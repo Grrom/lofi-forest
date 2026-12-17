@@ -280,3 +280,16 @@ aren't overridden.
 Falling leaves and drifting fireflies; a dappled, moving canopy shadow on the ground; lantern and torch props; water
 reflections; more hats and clothing (a rig material per garment is the pattern); seasonal tree palettes; an atlas if
 batching ever shows up in a profile.
+
+## Wardrobe
+
+Clothes, hair styles, hats and glasses are part of the character rig: geometry in `apps/web/src/engine/character/rig.ts`, colours in `look.ts`, and the list of choices in `packages/shared/src/wardrobe.ts`.
+
+To add an item:
+
+1. Add its id to the list in `wardrobe.ts` (hats: `HAT_IDS` in `packages/shared/src/index.ts`). Append it: the first id of each list is the default.
+2. Draw it in `rig.ts` and give it default colours in `look.ts`. Colours are four-tone ramps made only of `ART_PALETTE` colours.
+3. Add its label to `ITEM_LABELS` in `outfitChoices.ts`. The wardrobe and the Studio's Wardrobe tab pick it up from the list.
+4. Look at it: the Studio's Wardrobe tab, or `pnpm --filter web art:preview wardrobe-<tops|bottoms|shoes|hair|glasses|hats|actions> out.png`. Check the back views, sitting and sleeping.
+
+An outfit is saved and sent as `Outfit.wear`, a short string holding only the non-default choices. Unknown ids decode to the default, so clients on different versions can share a room.

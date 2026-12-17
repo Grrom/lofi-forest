@@ -55,7 +55,8 @@ function hasStateChanged(
     a.pomo !== b.pomo ||
     a.outfit.baseId !== b.outfit.baseId ||
     a.outfit.hatId !== b.outfit.hatId ||
-    a.outfit.colorHex !== b.outfit.colorHex
+    a.outfit.colorHex !== b.outfit.colorHex ||
+    a.outfit.wear !== b.outfit.wear
   );
 }
 

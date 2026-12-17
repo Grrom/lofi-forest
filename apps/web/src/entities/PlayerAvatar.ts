@@ -12,6 +12,9 @@ import {
   FRAME_H,
   FRAME_W,
   getCharacterFrame,
+  characterFrameKey,
+  holdCharacterFrame,
+  releaseCharacterFrame,
 } from '../engine/character/characterTextures';
 import { CLIPS, RUNJUMP_STEPS, RUNJUMP_VARIANTS, frameAt, mirrorOf, viewOf } from '../engine/character/poses';
 import {
@@ -285,6 +288,7 @@ export class PlayerAvatar extends Container {
       this.hatLayer && (this.hatLayer.visible = false);
       this.updateRigFrame(Date.now());
     } else {
+      this.holdFrame(null);
       this.baseSprite.anchor.set(0.5, 1.0);
       this.clothingLayer && (this.clothingLayer.visible = true);
       this.hatLayer && (this.hatLayer.visible = this.outfit.hatId !== 'none');
@@ -299,15 +303,24 @@ export class PlayerAvatar extends Container {
         ? Math.max(0, this.runJumpVariant) * RUNJUMP_STEPS +
           Math.min(RUNJUMP_STEPS - 1, Math.floor(elapsed / CLIPS.runjump.frameMs))
         : frameAt(this.action, elapsed * (isStride(this.action) ? this.pace : 1));
-    const key = `${this.outfit.colorHex}|${this.outfit.hatId}|${this.action}|${view}|${i}`;
+    const key = characterFrameKey(this.outfit, this.action, view, i);
     if (key === this.rigFrameKey) return;
     this.rigFrameKey = key;
-    const frame = getCharacterFrame(this.outfit.colorHex, this.outfit.hatId, this.action, view, i);
+    this.holdFrame(key);
+    const frame = getCharacterFrame(this.outfit, this.action, view, i);
     this.baseSprite.texture = frame.texture;
     this.rigCrown = frame.crown;
   }
 
   private rigCrown = { x: 0, y: -44 };
+  private heldFrameKey: string | null = null;
+
+  private holdFrame(key: string | null): void {
+    if (key === this.heldFrameKey) return;
+    if (this.heldFrameKey !== null) releaseCharacterFrame(this.heldFrameKey);
+    if (key !== null) holdCharacterFrame(key);
+    this.heldFrameKey = key;
+  }
 
   /** Particles (Zzz, celebrate burst) start around the head. */
   private get particleOriginY(): number {
@@ -582,6 +595,7 @@ export class PlayerAvatar extends Container {
 
   public override destroy(options?: Parameters<Container['destroy']>[0]): void {
     destroyEmoteBubble(this);
+    this.holdFrame(null);
     if (this.unsubStorage) {
       this.unsubStorage();
       this.unsubStorage = undefined;

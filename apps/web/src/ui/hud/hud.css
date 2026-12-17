@@ -249,6 +249,68 @@ h2.hud-title, .hud-title h2 { font-weight: 400; }
   padding: 16px;
 }
 
+.wardrobe-panel { width: min(660px, calc(100vw - 24px)); }
+.wardrobe-body { display: flex; gap: 14px; align-items: flex-start; }
+.wardrobe-side { display: flex; flex-direction: column; gap: 8px; width: 192px; flex-shrink: 0; }
+.wardrobe-preview { display: flex; flex-direction: column; gap: 6px; }
+.wardrobe-stage {
+  display: flex;
+  justify-content: center;
+  padding: 6px 0;
+  background-color: var(--hud-outline);
+  border: 2px solid var(--hud-edge);
+  border-radius: 10px;
+}
+.wardrobe-controls { display: flex; gap: 4px; justify-content: center; }
+.wardrobe-controls .hud-btn { padding: 4px 6px; }
+.wardrobe-controls .wardrobe-walk { flex: 1; }
+.wardrobe-main { display: flex; flex-direction: column; gap: 8px; flex: 1; min-width: 0; }
+.wardrobe-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.wardrobe-tabs .hud-btn { padding: 2px 8px; }
+.wardrobe-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: min(380px, calc(100dvh - 190px));
+  overflow-y: auto;
+  padding: 2px 4px 2px 2px;
+}
+.wardrobe-group { margin: 0; padding: 0; border: 0; min-width: 0; }
+.wardrobe-group legend { padding: 0 0 5px; color: var(--hud-muted); }
+.wardrobe-items { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 4px; }
+.wardrobe-item {
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 2px;
+  padding: 4px 2px 2px;
+  font-size: 16px;
+}
+.wardrobe-panel .hud-swatch { width: 28px; height: 28px; border-color: var(--hud-outline); padding: 0; }
+.wardrobe-panel .hud-swatch[aria-pressed='true'] { border-color: var(--hud-text); box-shadow: 0 0 0 2px var(--hud-accent); }
+.wardrobe-panel .hud-swatch:focus-visible { outline: 2px solid var(--hud-accent); outline-offset: 2px; }
+.wardrobe-swatch-auto {
+  font-family: 'Jersey 10', monospace;
+  font-size: 20px;
+  color: var(--hud-text);
+  background-color: var(--hud-outline);
+}
+
+@media (max-width: 640px) {
+  .wardrobe-panel {
+    top: auto;
+    bottom: 0;
+    left: 0;
+    transform: none;
+    width: 100vw;
+    max-height: 92dvh;
+    overflow-y: auto;
+    padding: 10px;
+  }
+  .wardrobe-body { flex-direction: column; align-items: stretch; }
+  .wardrobe-side { width: auto; }
+  .wardrobe-choices { height: auto; max-height: none; overflow: visible; }
+}
+
 @media (max-width: 860px) {
   /* The emotes take the whole bottom edge; the timer and the stroll and vibe buttons sit above them */
   .hud-dock { justify-content: center; width: calc(100vw - 24px); }

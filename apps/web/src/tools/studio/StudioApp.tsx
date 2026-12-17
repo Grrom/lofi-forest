@@ -1,13 +1,15 @@
 import React, { useState } from 'react';
 import { SpriteStudioApp, SpriteStudioErrorBoundary } from '../spriteStudio/SpriteStudioApp';
+import { WardrobeStudio } from '../spriteStudio/WardrobeStudio';
 import { AssetsTab } from './AssetsTab';
 import { MapsTab } from './MapsTab';
 import { useCatalog, type UseCatalogOptions } from './useCatalog';
 
-export type StudioTab = 'characters' | 'assets' | 'maps';
+export type StudioTab = 'characters' | 'wardrobe' | 'assets' | 'maps';
 
 export const STUDIO_TABS: ReadonlyArray<{ id: StudioTab; label: string }> = [
   { id: 'characters', label: 'Characters' },
+  { id: 'wardrobe', label: 'Wardrobe' },
   { id: 'assets', label: 'Assets' },
   { id: 'maps', label: 'Maps' },
 ];
@@ -67,6 +69,7 @@ export const StudioApp: React.FC<StudioAppProps> = ({
             <SpriteStudioApp />
           </SpriteStudioErrorBoundary>
         )}
+        {activeTab === 'wardrobe' && <WardrobeStudio />}
         {activeTab === 'assets' && (
           <AssetsTab catalogState={catalogState} fetchFn={catalogOptions?.fetchFn} />
         )}

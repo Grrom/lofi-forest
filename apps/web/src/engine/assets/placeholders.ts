@@ -52,7 +52,7 @@ function makeTreeTile(key: string, tree: () => TreePixels): Texture {
 const makeTreeTrunk = () => makeTreeTile('placeholder:trunk', () => renderTrunk('oak', 0));
 const makeTreeCanopy = () => makeTreeTile('placeholder:canopy', () => renderCanopy('oak', 0, 0, 0));
 
-const makeCharBase = () => getCharacterFrame(undefined, 'none', 'idle', 'front', 0).texture;
+const makeCharBase = () => getCharacterFrame({ baseId: 'default', hatId: 'none', colorHex: '' }, 'idle', 'front', 0).texture;
 /** The rigged body bakes its clothes in; custom bases get an empty layer on the character grid. */
 const makeCharClothing = () => textureOf('placeholder:clothing', () => new Pix(32, 48));
 

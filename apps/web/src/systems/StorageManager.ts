@@ -1,4 +1,4 @@
-import { ART_PALETTE, sanitizeName, type Outfit } from '@lofi/shared';
+import { ART_PALETTE, sanitizeName, sanitizeWear, type Outfit } from '@lofi/shared';
 import { useSyncExternalStore } from 'react';
 import { isTimeOfDaySetting, type TimeOfDaySetting } from '../engine/dayNight';
 import { isValidWeatherSetting, type WeatherSetting } from '../engine/weather';
@@ -227,6 +227,8 @@ export class StorageManager {
                 hasWrongType = true;
               }
             }
+            const wear = sanitizeWear(o.wear);
+            if (wear) outfit.wear = wear;
             if (o.colorHex !== undefined) {
               if (typeof o.colorHex === 'string') {
                 outfit.colorHex = o.colorHex;
@@ -404,7 +406,10 @@ export class StorageManager {
         ? sanitizeName(profilePatch.name)
         : current.profile.name;
 
+    // `wear` is left out entirely when it's all defaults; a patch can clear it by naming it as undefined
+    const wear = sanitizeWear(outfitPatch && 'wear' in outfitPatch ? outfitPatch.wear : current.profile.outfit.wear);
     const outfit: Outfit = {
+      ...(wear ? { wear } : {}),
       baseId:
         outfitPatch?.baseId !== undefined
           ? String(outfitPatch.baseId)

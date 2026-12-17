@@ -515,6 +515,15 @@ export function createServer(options?: Partial<ServerConfig>) {
       }
 
       // If player is already welcomed
+      if (msg.t === 'outfit') {
+        playerSession.outfit = msg.outfit;
+        if (playerSession.state) {
+          playerSession.state = { ...playerSession.state, outfit: msg.outfit };
+          dirtyPlayers.set(playerSession.id, playerSession.state);
+        }
+        return;
+      }
+
       if (msg.t === 'state') {
         const clamped = clampToWorld(msg.x, msg.y);
         const updatedState: PlayerNetState = {

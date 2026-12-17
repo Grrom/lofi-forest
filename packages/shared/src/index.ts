@@ -5,6 +5,7 @@ export * from './rateLimit.js';
 export * from './spectator.js';
 export * from './names.js';
 export * from './palette.js';
+export * from './wardrobe.js';
 export * from './content/index.js';
 
 export const PLACEHOLDER = 'lofi-forest';
@@ -20,7 +21,10 @@ export const EMOTE_IDS = [
 
 export type EmoteId = (typeof EMOTE_IDS)[number];
 
-export const HAT_IDS = ['none', 'beanie', 'cap', 'flower'] as const;
+export const HAT_IDS = [
+  'none', 'beanie', 'cap', 'flower',
+  'bucket', 'straw', 'beret', 'headphones', 'catears', 'frog', 'mushroom', 'witch',
+] as const;
 
 export type HatId = (typeof HAT_IDS)[number];
 

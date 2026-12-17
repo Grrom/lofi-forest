@@ -3,6 +3,7 @@
 //   pnpm --filter web art:preview <sheet> <out.png> [zoom]
 //
 // sheets: tiles | icons | trees | character | hats | grass | critters
+//         wardrobe-tops | wardrobe-bottoms | wardrobe-shoes | wardrobe-hair | wardrobe-glasses | wardrobe-hats | wardrobe-actions
 // Open the PNG (or read it with an image-capable tool) after every change to the art code.
 
 import { writeFileSync } from 'node:fs';
@@ -23,7 +24,7 @@ import { renderPose } from '../src/engine/character/rig';
 import { CLIPS, RIG_VIEWS, mirrorOf, poseFor, viewOf } from '../src/engine/character/poses';
 import { lookFor } from '../src/engine/character/look';
 import { FEET_X, FEET_Y, FRAME_H, FRAME_W, RIG_SCALE } from '../src/engine/character/characterTextures';
-import type { Facing, PlayerAction } from '@lofi/shared';
+import { BOTTOM_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, SHOE_IDS, TOP_IDS, encodeWear, type Facing, type PlayerAction, type Wear } from '@lofi/shared';
 
 interface Img { w: number; h: number; data: Uint8Array }
 
@@ -198,6 +199,34 @@ function hats(): Sheet {
   return s;
 }
 
+/** One row per choice, the character standing in each of the eight facings. */
+function wardrobeSheet(rows: { hat?: string; wear: Partial<Wear> }[]): Sheet {
+  const facings: Facing[] = ['down', 'down-right', 'right', 'up-right', 'up', 'up-left', 'left', 'down-left'];
+  const W = 48, H = 60;
+  const s = new Sheet(W * facings.length, H * rows.length);
+  rows.forEach((row, r) => facings.forEach((f, c) => {
+    const look = lookFor('#b85344', row.hat ?? 'none', encodeWear(row.wear));
+    s.blit(rigImage(poseFor('idle', viewOf(f), 0), look, false), c * W - (FRAME_W - W) / 2, r * H - (FRAME_H - H), mirrorOf(f));
+  }));
+  return s;
+}
+
+/** The fiddly combinations in the poses most likely to break them. */
+function wardrobeActions(): Sheet {
+  const combos: { hat: string; wear: Partial<Wear> }[] = [
+    { hat: 'witch', wear: { bottom: 'skirt', shoes: 'boots', hair: 'long', top: 'sweater' } },
+    { hat: 'frog', wear: { bottom: 'overalls', top: 'striped', shoes: 'sandals' } },
+    { hat: 'headphones', wear: { bottom: 'shorts', top: 'hoodie', topColor: 'sage', hair: 'ponytail', skin: 'brown' } },
+    { hat: 'mushroom', wear: { bottom: 'cargos', top: 'flannel', glasses: 'shades', hair: 'curly', skin: 'deep' } },
+  ];
+  const cells: [PlayerAction, Facing, number][] = [['walk', 'right', 2], ['run', 'down-right', 3], ['jump', 'down', 3], ['sit', 'down', 0], ['sit', 'right', 0], ['sleep', 'down-right', 0], ['celebrate', 'down', 2], ['swim', 'right', 1]];
+  const s = new Sheet(FRAME_W * cells.length, FRAME_H * combos.length);
+  combos.forEach((k, r) => cells.forEach(([a, f, i], c) => {
+    s.blit(rigImage(poseFor(a, viewOf(f), i), lookFor('#b85344', k.hat, encodeWear(k.wear)), false), c * FRAME_W, r * FRAME_H, mirrorOf(f));
+  }));
+  return s;
+}
+
 /** Ducks: drake and hen in every pose. */
 function ducks(): Sheet {
   const poses: readonly DuckPose[] = ['swim', 'paddle', 'dabble', 'sleep', 'stand', 'idle', 'preen', 'walk1', 'walk2', 'walk3', 'walk4'];
@@ -208,7 +237,15 @@ function ducks(): Sheet {
   return s;
 }
 
-const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, tiles, icons, trees, character, hats, grass, critters, ducks };
+const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, tiles, icons, trees, character, hats, grass, critters, ducks,
+  'wardrobe-tops': () => wardrobeSheet(TOP_IDS.map((top) => ({ wear: { top } }))),
+  'wardrobe-bottoms': () => wardrobeSheet(BOTTOM_IDS.map((bottom) => ({ wear: { bottom } }))),
+  'wardrobe-shoes': () => wardrobeSheet(SHOE_IDS.map((shoes) => ({ wear: { shoes, bottom: 'shorts' } }))),
+  'wardrobe-hair': () => wardrobeSheet(HAIR_IDS.map((hair) => ({ wear: { hair, hairColor: 'oak' } }))),
+  'wardrobe-glasses': () => wardrobeSheet(GLASSES_IDS.map((glasses) => ({ wear: { glasses, hair: 'buzz' } }))),
+  'wardrobe-hats': () => wardrobeSheet(HAT_IDS.slice(4).map((hat) => ({ hat, wear: {} }))),
+  'wardrobe-actions': wardrobeActions,
+};
 const [name, out, zoom = '6'] = process.argv.slice(2);
 if (!name || !out || !sheets[name]) {
   console.error(`usage: art:preview <${Object.keys(sheets).join('|')}> <out.png> [zoom]`);

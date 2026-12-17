@@ -165,6 +165,41 @@ describe('public-server integration tests', () => {
     }
   });
 
+  it('a change of clothes after the hello reaches players already in the lobby, and players who join later', async () => {
+    const instance = await startServer(0, '127.0.0.1');
+    const clients: TestClient[] = [];
+    const outfit = { baseId: 'default', hatId: 'none', colorHex: '#1a1c23' };
+    const changed = { ...outfit, hatId: 'frog', wear: 't=hoodie,tc=denim' };
+    try {
+      const c1 = await createTestClient(instance.port, '/ws');
+      const c2 = await createTestClient(instance.port, '/ws');
+      clients.push(c1, c2);
+      c1.send({ t: 'hello', name: 'A', outfit });
+      const w1 = await c1.waitForMessage<ServerWelcomeMsg>((m: any) => m.t === 'welcome');
+      c2.send({ t: 'hello', name: 'B', outfit });
+      await c2.waitForMessage((m: any) => m.t === 'welcome');
+
+      c1.send({ t: 'state', x: 100, y: 100, biome: 'forest', facing: 'down', action: 'idle', pomo: 'none' });
+      await c2.waitForMessage((m: any) => m.t === 'snap' && m.players.some((p: any) => p.id === w1.id));
+
+      // no state message follows: the change alone must be broadcast
+      c1.send({ t: 'outfit', outfit: changed });
+      const snap = await c2.waitForMessage<ServerSnapMsg>(
+        (m: any) => m.t === 'snap' && m.players.some((p: any) => p.id === w1.id && p.outfit.hatId === 'frog')
+      );
+      expect(snap.players.find((p) => p.id === w1.id)?.outfit).toEqual(changed);
+
+      const c3 = await createTestClient(instance.port, '/ws');
+      clients.push(c3);
+      c3.send({ t: 'hello', name: 'C', outfit });
+      const w3 = await c3.waitForMessage<ServerWelcomeMsg>((m: any) => m.t === 'welcome');
+      expect(w3.players.find((p) => p.id === w1.id)?.outfit).toEqual(changed);
+    } finally {
+      clients.forEach((c) => c.terminate());
+      await instance.close();
+    }
+  });
+
   // Acceptance criterion:
   // Integration (real server on an ephemeral port): two clients hello; one sends state; the other receives a snap with it within 250 ms, with coordinates clamped.
   it('Integration (real server on an ephemeral port): two clients hello; one sends state; the other receives a snap with it within 250 ms, with coordinates clamped.', async () => {
