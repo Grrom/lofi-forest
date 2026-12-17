@@ -116,6 +116,8 @@ export interface SceneCharacter {
   destroyed: boolean;
   visible: boolean;
   baseSprite: Sprite;
+  /** Under the waterline: no cast shadow or reflection of the whole body. */
+  submerged?: boolean;
   setShadowStyle?(style: ShadowStyle): void;
   setLightTint?(tint: number): void;
 }
@@ -552,7 +554,8 @@ export class GameEngine {
       this.mapRenderer?.stand(isAirborne(action) ? null : { x: tx, y: ty });
       if (!footfall) return;
       const surface = surfaceAt(map, x, y, assetLoader.getCatalog()?.assets);
-      if (surface) audioEngine.playFootstep(surface, footfall === 'land', pace < 1);
+      // in the water there is nothing to step on: the splash is the sound
+      if (surface && action !== 'swim') audioEngine.playFootstep(surface, footfall === 'land', pace < 1);
     }, FOOTSTEP_CHECK_INTERVAL_MS);
   }
 
@@ -1419,7 +1422,7 @@ export class GameEngine {
           h: this.camera.viewportH / this.camera.zoom,
         };
         const casters: SilhouetteCaster<Sprite>[] = [...(this.mapRenderer.shadowCasters ?? []), ...this.cabinShadowCasters];
-        if (this.player?.avatar?.baseSprite) {
+        if (this.player?.avatar?.baseSprite && !this.player.avatar.submerged) {
           const base = this.player.avatar.baseSprite;
           casters.push({
             source: base,
@@ -1436,7 +1439,7 @@ export class GameEngine {
           rp.setShadowStyle?.(shadow);
           rp.setLightTint?.(this.atmosphere.getCharacterLightTint(rp.x, rp.y, now));
           const rpBase = rp.baseSprite;
-          if (rpBase) {
+          if (rpBase && !rp.submerged) {
             casters.push({
               source: rpBase,
               footX: rp.x,
@@ -1464,7 +1467,7 @@ export class GameEngine {
         // bridge under-shadow & eddies, downstream leaves, rain ripples, sunlit sparkles & gliding fish
         if (this.mapRenderer.updateWater) {
           const dynamicReflectors: WaterReflector<Sprite>[] = [];
-          if (this.player?.avatar?.baseSprite) {
+          if (this.player?.avatar?.baseSprite && !this.player.avatar.submerged) {
             const base = this.player.avatar.baseSprite;
             dynamicReflectors.push({
               source: base,
@@ -1479,7 +1482,7 @@ export class GameEngine {
           }
           for (const [, rp] of this.characters()) {
             const rpBase = rp.baseSprite;
-            if (!rpBase) continue;
+            if (!rpBase || rp.submerged) continue;
             dynamicReflectors.push({
               source: rpBase,
               footX: rp.x,

@@ -20,6 +20,7 @@ import {
   type EmoteBubble,
 } from './EmoteBubble';
 import { BodySpring } from './BodySpring';
+import { SwimEffects } from './SwimEffects';
 import { prefersReducedMotion } from '../systems/motion';
 
 export { showEmote, type EmoteBubble } from './EmoteBubble';
@@ -119,6 +120,9 @@ export class PlayerAvatar extends Container {
   private lastZzzSpawnTime = 0;
   private particles: Particle[] = [];
   private unsubStorage?: () => void;
+  private swimFx!: SwimEffects;
+  /** Px the figure is lowered by while it's in the water. */
+  private sink = 0;
 
   constructor(options?: PlayerAvatarOptions) {
     super();
@@ -219,8 +223,17 @@ export class PlayerAvatar extends Container {
       }
     });
 
+    this.swimFx = new SwimEffects(this, [this.baseSprite, this.hatLayer, this.clothingLayer], this.still);
+    // someone first seen mid-swim is already in the water: no splash for them
+    if (this.action === 'swim') this.swimFx.enter(Date.now(), null);
+
     this.setFacing(this.facing);
     this.setAction(this.action);
+  }
+
+  /** True while the body is under the waterline (swimming, or celebrating where they float). */
+  public get submerged(): boolean {
+    return this.swimFx.submerged;
   }
 
   public setOutfit(outfit: Outfit): void {
@@ -302,6 +315,8 @@ export class PlayerAvatar extends Container {
     if (action === 'runjump') {
       this.runJumpVariant = (this.runJumpVariant + 1) % RUNJUMP_VARIANTS;
     }
+    if (action === 'swim') this.swimFx.enter(Date.now(), isJump(this.action) ? 'big' : 'small');
+    else if (action !== 'celebrate') this.swimFx.leave();
     this.action = action;
     this.actionStartTime = Date.now();
 
@@ -440,6 +455,8 @@ export class PlayerAvatar extends Container {
     // The shadow stays on the ground and shrinks as the figure rises
     const lift = isJump(this.action) ? -ProceduralAnimator.sample('jump', now - this.actionStartTime).offsetY : 0;
     this.shadow.scale.set(1 - Math.min(0.4, lift / 60));
+    this.shadow.visible = !this.swimFx.submerged;
+    this.sink = this.swimFx.update(now);
 
     // 2. Procedural animation sampling
     const tMs =
@@ -451,7 +468,7 @@ export class PlayerAvatar extends Container {
     const facingSign = mirrorOf(this.facing) ? -1 : 1;
     const sx = facingSign * anim.scaleX * this.bodyShape.scaleX;
     const sy = anim.scaleY * this.bodyShape.scaleY;
-    const oy = anim.offsetY;
+    const oy = anim.offsetY + this.sink;
     const rot = anim.rotation + this.bodyShape.rotation;
 
     if (this.isRigged) {
@@ -488,7 +505,7 @@ export class PlayerAvatar extends Container {
   /** Rigged body: the frame does the animating; only celebrate's and jump's lift moves the whole figure. */
   private updateRiggedLayers(now: number, facingSign: number, anim: AnimationSample): void {
     this.updateRigFrame(now);
-    const oy = this.action === 'celebrate' || isJump(this.action) ? anim.offsetY : 0;
+    const oy = (this.action === 'celebrate' || isJump(this.action) ? anim.offsetY : 0) + this.sink;
 
     this.baseSprite.position.set(0, oy);
     // anchored at the feet, so it squashes into the ground and leans from it
@@ -496,7 +513,7 @@ export class PlayerAvatar extends Container {
     this.baseSprite.rotation = this.bodyShape.rotation;
 
     this.headAnchor.x = this.rigCrown.x * facingSign;
-    this.headAnchor.y = this.rigCrown.y + BUBBLE_ANCHOR_DROP - (this.outfit.hatId && this.outfit.hatId !== 'none' ? HAT_CLEARANCE : 0);
+    this.headAnchor.y = this.rigCrown.y + this.sink + BUBBLE_ANCHOR_DROP - (this.outfit.hatId && this.outfit.hatId !== 'none' ? HAT_CLEARANCE : 0);
 
     this.nameplate.position.set(0, RIG_NAMEPLATE_Y + oy);
 

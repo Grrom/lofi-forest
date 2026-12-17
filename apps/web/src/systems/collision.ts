@@ -104,6 +104,18 @@ export function touchesWater(x: number, y: number, map: CollisionMap): boolean {
   });
 }
 
+/** True when someone standing at (x, y) is in deep enough to swim: the middle of them is over water, not just a toe. */
+export function swimsAt(x: number, y: number, map: CollisionMap): boolean {
+  if (!map.water) return false;
+  return [-4, 0, 4].every((dx) => {
+    const px = x + dx;
+    const tx = Math.floor(px / map.tileWidth), ty = Math.floor(y / map.tileHeight);
+    if (tx < 0 || ty < 0 || tx >= map.width || ty >= map.height) return false;
+    const mask = map.water![ty * map.width + tx]!;
+    return mask >= 0 && isWet(mask, px - tx * map.tileWidth, y - ty * map.tileHeight);
+  });
+}
+
 /**
  * Checks if a circle at (x, y) with given radius collides with any solid tile or world boundary.
  */

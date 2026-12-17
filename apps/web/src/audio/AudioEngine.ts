@@ -1484,14 +1484,15 @@ export class AudioEngine {
   }
 
   /** Plays a water-entry splash on the player channel; fired once on the dry→wet transition. */
-  public playSplash(): void {
+  public playSplash(big = false): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
 
-    let buffer = this.footstepBuffers.get('splash');
+    const key = big ? 'splash:big' : 'splash';
+    let buffer = this.footstepBuffers.get(key);
     if (!buffer) {
-      buffer = createSplashBuffer(ctx);
-      this.footstepBuffers.set('splash', buffer);
+      buffer = createSplashBuffer(ctx, big);
+      this.footstepBuffers.set(key, buffer);
     }
     const source = ctx.createBufferSource();
     source.buffer = buffer;
@@ -1499,7 +1500,7 @@ export class AudioEngine {
       source.playbackRate.value = 0.9 + Math.random() * 0.2;
     }
     const gain = ctx.createGain();
-    gain.gain.value = 0.55;
+    gain.gain.value = big ? 0.6 : 0.4;
     source.connect(gain);
     gain.connect(this.channels.player);
     source.onended = () => {
