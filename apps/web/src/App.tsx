@@ -239,7 +239,8 @@ export default function App({ search }: { search?: string } = {}) {
       if (e.key === 'Escape') setOpenPanel(null);
     };
     const onPointerDown = (e: Event) => {
-      if (e.target instanceof HTMLCanvasElement) setOpenPanel(null);
+      // panels draw on canvases of their own (the wardrobe's thumbnails): those aren't the world
+      if (e.target instanceof HTMLCanvasElement && !e.target.closest('[role="dialog"]')) setOpenPanel(null);
     };
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('pointerdown', onPointerDown);

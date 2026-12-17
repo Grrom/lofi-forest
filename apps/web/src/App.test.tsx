@@ -478,6 +478,22 @@ describe('apps/web HUD and Audio UI', () => {
   });
 
   // Acceptance criterion:
+  it('pressing a canvas inside the wardrobe keeps it open, and pressing the world canvas closes it', () => {
+    render(<App />);
+    fireEvent.click(screen.getByRole('button', { name: /toggle wardrobe/i }));
+    const dialog = screen.getByRole('dialog', { name: /wardrobe/i });
+    const thumbnail = dialog.querySelector('.wardrobe-item canvas');
+    expect(thumbnail).not.toBeNull();
+    fireEvent.pointerDown(thumbnail!);
+    expect(screen.queryByRole('dialog', { name: /wardrobe/i })).not.toBeNull();
+
+    const world = document.createElement('canvas');
+    document.body.appendChild(world);
+    fireEvent.pointerDown(world);
+    world.remove();
+    expect(screen.queryByRole('dialog', { name: /wardrobe/i })).toBeNull();
+  });
+
   // Test: in spectator mode the wardrobe, mixer, fast travel, emote bar, roster, room controls and Pomodoro card are not rendered, and no local avatar exists.
   it('in spectator mode the wardrobe, mixer, fast travel, emote bar, roster, room controls and Pomodoro card are not rendered, and no local avatar exists', async () => {
     await gameEngine.setupSession(
