@@ -77,6 +77,22 @@ describe('createSplashBuffer', () => {
       expect(Math.abs(d[d.length - 1]!)).toBe(0);
     }
   });
+
+  it('has next to no hiss, which is what makes a splash sound crunchy', () => {
+    const sr = 44100;
+    const hifi = { ...ctx, sampleRate: sr } as unknown as AudioContext;
+    for (const big of [false, true]) {
+      const a = 1 / (1 + (2 * Math.PI * 2500) / sr);
+      let x1 = 0, y1 = 0, x2 = 0, y2 = 0, high = 0, all = 0;
+      for (const v of createSplashBuffer(hifi, big).getChannelData(0)) {
+        y1 = a * (y1 + v - x1); x1 = v;
+        y2 = a * (y2 + y1 - x2); x2 = y1;
+        high += y2 * y2;
+        all += v * v;
+      }
+      expect(high / all).toBeLessThan(0.015);
+    }
+  });
 });
 
 describe('climbing out', () => {

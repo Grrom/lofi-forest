@@ -555,8 +555,9 @@ export function createFootstepBuffer(
 }
 
 /**
- * A water-entry splash in three layers: a low "ploomp" whose pitch drops as the water closes over, a wash of noise that
- * darkens as it dies away, and a scatter of bubbles and droplets after it. `big` is a jump in; otherwise wading in.
+ * A water-entry splash in three layers: a low "ploomp" whose pitch drops as the water closes over, a soft, dark wash of
+ * noise under it, and a scatter of bubbles after it. `big` is a jump in; otherwise wading in. The noise is filtered
+ * steeply: any real hiss left in it sounds like crunching rather than water.
  */
 export function createSplashBuffer(ctx: AudioContext, big = false): AudioBuffer {
   const sampleRate = ctx.sampleRate || 44100;
@@ -567,19 +568,24 @@ export function createSplashBuffer(ctx: AudioContext, big = false): AudioBuffer 
 
   const dt = 1 / sampleRate;
   const alpha = (hz: number) => dt / (1 / (2 * Math.PI * hz) + dt);
-  const lowAlpha = alpha(160);
-  const washSec = big ? 0.2 : 0.11;
-  let upper = 0, lower = 0, phase = 0;
+  const lowAlpha = alpha(120);
+  const washSec = big ? 0.22 : 0.12;
+  let lp1 = 0, lp2 = 0, lp3 = 0, lower = 0, phase = 0;
 
   for (let i = 0; i < size; i++) {
     const t = i * dt;
     const white = Math.random() * 2 - 1;
-    upper += alpha(500 + 3200 * Math.exp(-t / (washSec * 0.8))) * (white - upper);
-    lower += lowAlpha * (white - lower);
-    const wash = (upper - lower) * Math.min(1, t / 0.006) * Math.exp(-t / washSec);
+    // three poles in a row, closing from ~1 kHz to ~300 Hz as the splash dies
+    const a = alpha(300 + 750 * Math.exp(-t / (washSec * 0.8)));
+    lp1 += a * (white - lp1);
+    lp2 += a * (lp1 - lp2);
+    lp3 += a * (lp2 - lp3);
+    lower += lowAlpha * (lp3 - lower);
+    const attack = Math.sin((Math.PI / 2) * Math.min(1, t / 0.025)) ** 2;
+    const wash = (lp3 - lower) * attack * Math.exp(-t / washSec);
     phase += 2 * Math.PI * ((big ? 60 : 110) + (big ? 190 : 230) * Math.exp(-t / 0.05)) * dt;
-    const plop = Math.sin(phase) * Math.min(1, t / 0.003) * Math.exp(-t / (big ? 0.12 : 0.065));
-    data[i] = wash * (big ? 0.95 : 0.6) + plop * (big ? 0.5 : 0.32);
+    const plop = Math.sin(phase) * Math.min(1, t / 0.008) * Math.exp(-t / (big ? 0.13 : 0.075));
+    data[i] = wash * (big ? 1.5 : 1) + plop * (big ? 0.5 : 0.34);
   }
 
   // bubbles rise in pitch as they surface, each quieter than the last
@@ -587,8 +593,8 @@ export function createSplashBuffer(ctx: AudioContext, big = false): AudioBuffer 
   for (let b = 0; b < bubbles; b++) {
     const start = 0.07 + Math.random() * durationSec * 0.65;
     const length = 0.025 + Math.random() * 0.05;
-    const from = 320 + Math.random() * 650;
-    const loud = (0.06 + Math.random() * 0.1) * (1 - start / durationSec);
+    const from = 260 + Math.random() * 420;
+    const loud = (0.05 + Math.random() * 0.08) * (1 - start / durationSec);
     const first = Math.floor(start * sampleRate);
     const count = Math.floor(length * sampleRate);
     let p = 0;
