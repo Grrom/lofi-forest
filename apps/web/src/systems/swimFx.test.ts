@@ -78,20 +78,26 @@ describe('createSplashBuffer', () => {
     }
   });
 
-  it('has next to no hiss, which is what makes a splash sound crunchy', () => {
+  it('has some brightness without hiss: too much sounds crunchy, too little sounds muffled', () => {
     const sr = 44100;
     const hifi = { ...ctx, sampleRate: sr } as unknown as AudioContext;
-    for (const big of [false, true]) {
+    const highShare = (buffer: AudioBuffer) => {
       const a = 1 / (1 + (2 * Math.PI * 2500) / sr);
       let x1 = 0, y1 = 0, x2 = 0, y2 = 0, high = 0, all = 0;
-      for (const v of createSplashBuffer(hifi, big).getChannelData(0)) {
+      for (const v of buffer.getChannelData(0)) {
         y1 = a * (y1 + v - x1); x1 = v;
         y2 = a * (y2 + y1 - x2); x2 = y1;
         high += y2 * y2;
         all += v * v;
       }
-      expect(high / all).toBeLessThan(0.015);
+      return high / all;
+    };
+    for (const big of [false, true]) {
+      const share = highShare(createSplashBuffer(hifi, big));
+      expect(share).toBeGreaterThan(0.003);
+      expect(share).toBeLessThan(0.025);
     }
+    expect(highShare(createWaterExitBuffer(hifi))).toBeLessThan(0.04);
   });
 });
 

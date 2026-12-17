@@ -575,8 +575,8 @@ export function createSplashBuffer(ctx: AudioContext, big = false): AudioBuffer 
   for (let i = 0; i < size; i++) {
     const t = i * dt;
     const white = Math.random() * 2 - 1;
-    // three poles in a row, closing from ~1 kHz to ~300 Hz as the splash dies
-    const a = alpha(300 + 750 * Math.exp(-t / (washSec * 0.8)));
+    // three poles in a row, closing down as the splash dies
+    const a = alpha(900 + 3600 * Math.exp(-t / (washSec * 0.8)));
     lp1 += a * (white - lp1);
     lp2 += a * (lp1 - lp2);
     lp3 += a * (lp2 - lp3);
@@ -585,7 +585,7 @@ export function createSplashBuffer(ctx: AudioContext, big = false): AudioBuffer 
     const wash = (lp3 - lower) * attack * Math.exp(-t / washSec);
     phase += 2 * Math.PI * ((big ? 60 : 110) + (big ? 190 : 230) * Math.exp(-t / 0.05)) * dt;
     const plop = Math.sin(phase) * Math.min(1, t / 0.008) * Math.exp(-t / (big ? 0.13 : 0.075));
-    data[i] = wash * (big ? 1.5 : 1) + plop * (big ? 0.5 : 0.34);
+    data[i] = wash * (big ? 1.05 : 0.7) + plop * (big ? 0.5 : 0.34);
   }
 
   // bubbles rise in pitch as they surface, each quieter than the last
@@ -593,7 +593,7 @@ export function createSplashBuffer(ctx: AudioContext, big = false): AudioBuffer 
   for (let b = 0; b < bubbles; b++) {
     const start = 0.07 + Math.random() * durationSec * 0.65;
     const length = 0.025 + Math.random() * 0.05;
-    const from = 260 + Math.random() * 420;
+    const from = 310 + Math.random() * 580;
     const loud = (0.05 + Math.random() * 0.08) * (1 - start / durationSec);
     const first = Math.floor(start * sampleRate);
     const count = Math.floor(length * sampleRate);
@@ -627,14 +627,18 @@ export function createWaterExitBuffer(ctx: AudioContext): AudioBuffer {
   const dt = 1 / sampleRate;
   const alpha = (hz: number) => dt / (1 / (2 * Math.PI * hz) + dt);
   const lowAlpha = alpha(220);
-  let upper = 0, lower = 0;
+  let lp1 = 0, lp2 = 0, lp3 = 0, lower = 0;
   const slosh = Math.floor(sampleRate * 0.38);
   for (let i = 0; i < slosh; i++) {
     const u = i / slosh;
     const white = Math.random() * 2 - 1;
-    upper += alpha(600 + 2400 * u) * (white - upper);
-    lower += lowAlpha * (white - lower);
-    data[i] = (upper - lower) * Math.sin(Math.PI * Math.sqrt(u)) ** 2 * 0.75;
+    // filtered as steeply as the entry splash, for the same reason
+    const a = alpha(700 + 1700 * u);
+    lp1 += a * (white - lp1);
+    lp2 += a * (lp1 - lp2);
+    lp3 += a * (lp2 - lp3);
+    lower += lowAlpha * (lp3 - lower);
+    data[i] = (lp3 - lower) * Math.sin(Math.PI * Math.sqrt(u)) ** 2 * 1.0;
   }
 
   const drips = 13;
@@ -642,7 +646,7 @@ export function createWaterExitBuffer(ctx: AudioContext): AudioBuffer {
     const at = d / drips;
     const start = 0.16 + at ** 1.6 * 0.95 + Math.random() * 0.035;
     const length = 0.018 + Math.random() * 0.03;
-    const from = 750 + Math.random() * 900;
+    const from = 500 + Math.random() * 600;
     const loud = (0.1 + Math.random() * 0.1) * (1 - at * 0.7);
     const first = Math.floor(start * sampleRate);
     const count = Math.floor(length * sampleRate);
