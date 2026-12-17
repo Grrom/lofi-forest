@@ -343,3 +343,20 @@ describe('character look', () => {
     expect(resolveShirt(undefined)).toBe('default');
   });
 });
+
+describe('eyelashes', () => {
+  const INK = 0xff00ff, EYE = 0x00ff00;
+  for (const view of ['front', 'frontSide'] as const) {
+    it(`sit on the outer corners of the eyes, never between them (${view})`, () => {
+      const look = { ...lookFor('#b85344', 'none', 'x=female,g=none'), ink: INK, eye: EYE, eyeLight: undefined };
+      const p = renderPose(poseFor('idle', view, 0), look, RIG_SCALE);
+      const all = Array.from({ length: p.n }, (_, k) => ({ x: p.xs[k]!, y: p.ys[k]!, c: p.color[k]! }));
+      const eyes = all.filter((q) => q.c === EYE);
+      const xs = eyes.map((q) => q.x), top = Math.min(...eyes.map((q) => q.y));
+      const left = Math.min(...xs), right = Math.max(...xs);
+      const lashes = all.filter((q) => q.c === INK && q.y >= top - 1 && q.y <= top && q.x >= left - 2 && q.x <= right + 2);
+      expect(lashes.filter((q) => q.x > left + 1 && q.x < right - 1)).toEqual([]);
+      expect(lashes.some((q) => q.x < left)).toBe(true);
+    });
+  }
+});

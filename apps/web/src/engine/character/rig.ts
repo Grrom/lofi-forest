@@ -727,13 +727,16 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
     for (const side of [1, -1]) {
       if (unit(mv(head.R, [0.9, 0.05, side * 0.55]))[2] < 0.12) continue;
       const p = mul(add(head.t, mv(head.R, [6.6, -1.2, side * 2.9])), K);
-      const px = Math.round(p[0]), py = Math.round(p[1]), outer = side > 0 ? 1 : -1;
+      const px = Math.round(p[0]), py = Math.round(p[1]);
+      // away from the nose on screen, whichever way the head is turned, and the eye's last column on that side
+      const outer = p[0] < mul(add(head.t, mv(head.R, [6.6, -1.2, 0])), K)[0] ? -1 : 1;
+      const edge = outer === (side > 0 ? -1 : 1) ? outer : 0;
       const marks: [number, number, number][] =
         look.gender === 'male'
           ? [[0, -2, look.hair[3]], [-outer, -2, look.hair[3]], [outer, -2, look.hair[3]]]
           : q.eyesClosed
-            ? [[outer, 1, look.ink], [2 * outer, 0, look.ink]]
-            : [[outer, 0, look.ink], [2 * outer, -1, look.ink]];
+            ? [[edge + outer, 1, look.ink], [edge + 2 * outer, 0, look.ink]]
+            : [[edge + outer, 0, look.ink]];
       for (const [dx, dy, c] of marks) {
         const i = (OY - (py - dy)) * BW + (OX + px + dx);
         if (Part[i] === PART.face) Col[i] = c;
@@ -748,7 +751,11 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
       const i = (OY - Math.round(p[1])) * BW + (OX + Math.round(p[0]) + dx);
       if (Part[i] === PART.face) Col[i] = c;
     };
-    for (const side of [1, -1]) for (const dx of [0, side > 0 ? 1 : -1]) dab([5.7, -4.0, side * 4.5], dx, look.blush);
+    const midX = mul(add(head.t, mv(head.R, [5.7, -4.0, 0])), K)[0];
+    for (const side of [1, -1]) {
+      const local: V3 = [5.7, -4.0, side * 4.5], outer = mul(add(head.t, mv(head.R, local)), K)[0] < midX ? -1 : 1;
+      for (const dx of [0, outer]) dab(local, dx, look.blush);
+    }
     for (const dx of [-1, 0, 1]) dab([6.9, -3.9, 0], dx, look.lips);
   }
 
