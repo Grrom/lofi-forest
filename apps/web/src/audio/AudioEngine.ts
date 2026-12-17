@@ -1511,7 +1511,7 @@ export class AudioEngine {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     const gain = ctx.createGain();
-    gain.gain.value = Math.max(0, Math.min(1, loudness)) * (muffled ? 0.45 : 0.9);
+    gain.gain.value = Math.max(0, Math.min(1, loudness)) * (muffled ? 0.55 : 1.1);
     source.connect(gain);
     gain.connect(this.channels.weather);
     source.onended = () => {

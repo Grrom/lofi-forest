@@ -339,7 +339,7 @@ export function createThunderBuffer(ctx: AudioContext, durationSec = 3.5): Audio
   }
   if (peak > 0) {
     // soft-limited, so the body stays loud enough for laptop speakers (which play very little below 200 Hz)
-    const drive = 3.5 / peak, scale = 0.9 / Math.tanh(3.5);
+    const drive = 6 / peak, scale = 0.9 / Math.tanh(6);
     for (let i = 0; i < size; i++) data[i] = Math.tanh(data[i]! * drive) * scale;
   }
   return buffer;
