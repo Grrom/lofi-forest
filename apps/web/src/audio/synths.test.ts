@@ -137,8 +137,25 @@ describe('createThunderBuffer', () => {
       total += x * x;
       high += (x - low) ** 2;
     }
-    expect(measureBufferStats(buf).maxAbs).toBeLessThan(0.9);
-    expect(high / total).toBeLessThan(0.03);
+    expect(measureBufferStats(buf).maxAbs).toBeLessThan(0.91);
+    expect(high / total).toBeLessThan(0.05);
+  });
+
+  it('is audible on laptop speakers: has real energy above 200 Hz', () => {
+    const ctx = createMockAudioContext();
+    const buf = createThunderBuffer(ctx as unknown as AudioContext, 4);
+    const data = buf.getChannelData(0);
+    const dt = 1 / buf.sampleRate;
+    const a = dt / (1 / (2 * Math.PI * 200) + dt);
+    const n = Math.floor(buf.sampleRate * 1.5);
+    let l1 = 0, l2 = 0, energy = 0;
+    for (let i = 0; i < n; i++) {
+      l1 += a * (data[i]! - l1);
+      const h1 = data[i]! - l1;
+      l2 += a * (h1 - l2);
+      energy += (h1 - l2) ** 2;
+    }
+    expect(10 * Math.log10(energy / n)).toBeGreaterThan(-24);
   });
 
   it('cracks loudly at the start, then rumbles away quietly and stays in range', () => {

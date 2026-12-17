@@ -305,7 +305,7 @@ export function createBushRustleBuffer(ctx: AudioContext, durationSec = 0.28): A
 
 /**
  * Thunder: a soft low boom, then a deep rumble that rolls in swells and dies off. Noise through steep (cascaded) low-passes
- * so no hiss gets through, and normalized rather than clamped, since clipping crackles.
+ * so no hiss gets through, and soft-limited rather than clamped, since clipping crackles.
  */
 export function createThunderBuffer(ctx: AudioContext, durationSec = 3.5): AudioBuffer {
   const sampleRate = ctx.sampleRate || 44100;
@@ -315,7 +315,7 @@ export function createThunderBuffer(ctx: AudioContext, durationSec = 3.5): Audio
 
   const dt = 1 / sampleRate;
   const alpha = (hz: number) => dt / (1 / (2 * Math.PI * hz) + dt);
-  const rumbleAlpha = alpha(120), boomAlpha = alpha(320);
+  const rumbleAlpha = alpha(230), boomAlpha = alpha(450);
   const swellA = 1 + Math.random() * 2, swellB = 3 + Math.random() * 3;
   let r1 = 0, r2 = 0, r3 = 0, b1 = 0, b2 = 0, b3 = 0;
   let peak = 0;
@@ -333,13 +333,14 @@ export function createThunderBuffer(ctx: AudioContext, durationSec = 3.5): Audio
     const boomEnv = Math.exp(-t * 6);
     const attack = Math.min(1, t / 0.08);
     const release = Math.min(1, (size - 1 - i) / (sampleRate * 0.3));
-    const x = (r3 * decay * swell + b3 * 0.55 * boomEnv) * attack * attack * release;
+    const x = (r3 * decay * swell + b3 * 0.8 * boomEnv) * attack * attack * release;
     data[i] = x;
     peak = Math.max(peak, Math.abs(x));
   }
   if (peak > 0) {
-    const scale = 0.85 / peak;
-    for (let i = 0; i < size; i++) data[i] = data[i]! * scale;
+    // soft-limited, so the body stays loud enough for laptop speakers (which play very little below 200 Hz)
+    const drive = 3.5 / peak, scale = 0.9 / Math.tanh(3.5);
+    for (let i = 0; i < size; i++) data[i] = Math.tanh(data[i]! * drive) * scale;
   }
   return buffer;
 }
