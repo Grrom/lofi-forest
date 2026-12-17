@@ -148,6 +148,7 @@ export function lookFor(colorHex?: string, hatId?: string, wearCode?: string): C
     skin: SKIN_RAMPS[w.skin],
     hair: dyed(w.hairColor, HAIR),
     hairStyle: w.hair,
+    gender: w.gender,
     top: w.top,
     shirt: dyed(w.topColor, SHIRTS[resolveShirt(colorHex)]),
     topAccent: dyed(w.topAccent, TOP_ACCENTS[w.top]),

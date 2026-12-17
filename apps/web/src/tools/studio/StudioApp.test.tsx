@@ -182,6 +182,14 @@ describe('StudioApp', () => {
       expect(StorageManager.get().profile.outfit.wear).toBe('t=hoodie,tc=denim');
     });
 
+    it('offers each gender', () => {
+      open();
+      fireEvent.click(screen.getByRole('button', { name: 'Gender' }));
+      for (const name of ['Neutral', 'Male', 'Female']) {
+        expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0);
+      }
+    });
+
     it('lists every hat under the hat slot', () => {
       open();
       fireEvent.click(screen.getByRole('button', { name: 'Hat' }));

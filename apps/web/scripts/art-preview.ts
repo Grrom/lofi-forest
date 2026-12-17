@@ -3,7 +3,7 @@
 //   pnpm --filter web art:preview <sheet> <out.png> [zoom]
 //
 // sheets: tiles | icons | trees | character | hats | grass | critters
-//         wardrobe-tops | wardrobe-bottoms | wardrobe-shoes | wardrobe-hair | wardrobe-glasses | wardrobe-hats | wardrobe-actions
+//         wardrobe-gender | wardrobe-tops | wardrobe-bottoms | wardrobe-shoes | wardrobe-hair | wardrobe-glasses | wardrobe-hats | wardrobe-actions
 // Open the PNG (or read it with an image-capable tool) after every change to the art code.
 
 import { writeFileSync } from 'node:fs';
@@ -24,7 +24,7 @@ import { renderPose } from '../src/engine/character/rig';
 import { CLIPS, RIG_VIEWS, mirrorOf, poseFor, viewOf } from '../src/engine/character/poses';
 import { lookFor } from '../src/engine/character/look';
 import { FEET_X, FEET_Y, FRAME_H, FRAME_W, RIG_SCALE } from '../src/engine/character/characterTextures';
-import { BOTTOM_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, SHOE_IDS, TOP_IDS, encodeWear, type Facing, type PlayerAction, type Wear } from '@lofi/shared';
+import { BOTTOM_IDS, GENDER_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, SHOE_IDS, TOP_IDS, encodeWear, type Facing, type PlayerAction, type Wear } from '@lofi/shared';
 
 interface Img { w: number; h: number; data: Uint8Array }
 
@@ -238,6 +238,7 @@ function ducks(): Sheet {
 }
 
 const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, tiles, icons, trees, character, hats, grass, critters, ducks,
+  'wardrobe-gender': () => wardrobeSheet(GENDER_IDS.map((gender) => ({ wear: { gender, glasses: 'none' } }))),
   'wardrobe-tops': () => wardrobeSheet(TOP_IDS.map((top) => ({ wear: { top } }))),
   'wardrobe-bottoms': () => wardrobeSheet(BOTTOM_IDS.map((bottom) => ({ wear: { bottom } }))),
   'wardrobe-shoes': () => wardrobeSheet(SHOE_IDS.map((shoes) => ({ wear: { shoes, bottom: 'shorts' } }))),

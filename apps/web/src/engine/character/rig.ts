@@ -11,7 +11,7 @@
 // Coordinates: x right, y up, z towards the viewer, in rig units (about a pixel at scale 1), the feet at the origin.
 // Poses are in screen terms (y negative is up). The figure faces +x with its right side towards the viewer.
 
-import type { BottomId, GlassesId, HairId, HatId, ShoeId, TopId } from '@lofi/shared';
+import type { BottomId, GenderId, GlassesId, HairId, HatId, ShoeId, TopId } from '@lofi/shared';
 import { selOutPixels } from '../art/selout';
 
 export interface Pose {
@@ -84,6 +84,8 @@ export interface CharacterLook {
   bottom?: BottomId;
   shoeShape?: ShoeId;
   hairStyle?: HairId;
+  /** Changes the build and the face. Left out, it's the original neutral character. */
+  gender?: GenderId;
   glasses?: GlassesId;
   /** What's on the head, and its three materials: the main body, an accent (cuff, visor, centre) and a trim (pom-pom, button). */
   hat: HatShape;
@@ -195,7 +197,14 @@ interface Solved {
   hipF: V3;
 }
 
-function solve(pose: Pose): Solved {
+/** How each build differs from the neutral one, in rig units: shoulder joints out, chest and hips wider. */
+const BUILDS: Record<GenderId, { shoulders: number; chest: number; waist: number; hips: number }> = {
+  neutral: { shoulders: 0, chest: 0, waist: 0, hips: 0 },
+  male: { shoulders: 0.8, chest: 0.75, waist: 0.35, hips: -0.3 },
+  female: { shoulders: -0.6, chest: -0.55, waist: -0.55, hips: 0.55 },
+};
+
+function solve(pose: Pose, shoulderOut: number = M.shoulderOut): Solved {
   const q = { ...STAND, ...pose };
   const lean = q.lean, leanDir = q.leanDir ?? 0;
   const lx = lean * Math.cos(leanDir), lz = lean * Math.sin(leanDir);
@@ -230,10 +239,10 @@ function solve(pose: Pose): Solved {
   const head = add(neck, mv(Rh, [0.15, M.headUp, 0]));
   // the arms: shoulders reach towards a far hand, and optionally glide with the arm's swing
   const pick = (s: number, target: V3) => {
-    const base = add(chest, mv(Rc, [0, M.shoulderUp, s * M.shoulderOut])), to = sub(target, base), d = len(to);
+    const base = add(chest, mv(Rc, [0, M.shoulderUp, s * shoulderOut])), to = sub(target, base), d = len(to);
     const reach = Math.min(1.8, Math.max(0, d - 11) * 0.35);
     if (!q.clavicle) return add(base, mul(unit(to), reach));
-    const rest = add(chest, mv(RcBase, [0, -5.5, s * (M.shoulderOut + 0.5)]));
+    const rest = add(chest, mv(RcBase, [0, -5.5, s * (shoulderOut + 0.5)]));
     const delta = sub(target, rest);
     return add(
       add(base, [delta[0] * q.clavicle, delta[1] * q.clavicle * 0.4, delta[2] * q.clavicle]),
@@ -531,6 +540,7 @@ function drawBody(S: Solved, look: CharacterLook) {
   const { B, armN, armF, legN, legF, sN, sF, hipN, hipF } = S;
   const top = look.top ?? 'tee', bottom = look.bottom ?? 'sweatpants', shoe = look.shoeShape ?? 'sneakers';
   const bulk = top === 'sweater' ? 0.45 : top === 'hoodie' ? 0.3 : 0;
+  const build = BUILDS[look.gender ?? 'neutral'];
   const stripes = (p: V3): MatId => (Math.floor((localTo(B.chest, p)[1] + 40.6) / 1.9) % 2 ? MAT.topAccent : MAT.shirt);
   const checks = (p: V3): MatId => {
     const q = localTo(B.chest, p);
@@ -558,11 +568,11 @@ function drawBody(S: Solved, look: CharacterLook) {
           : cloth;
   const hem: Paint | undefined = bottom === 'overalls' ? () => MAT.pants : cloth;
 
-  ellipsoid(add(B.pelvis.t, mv(B.pelvis.R, [0, -0.2, 0])), B.pelvis.R, [3.0, 2.4, 4.0], PART.pelvis, MAT.pants);
-  sweep(B.pelvis.t, B.chest.t, 3 + bulk, 3.3 + bulk, PART.waist, MAT.shirt, 0, hem);
+  ellipsoid(add(B.pelvis.t, mv(B.pelvis.R, [0, -0.2, 0])), B.pelvis.R, [3.0, 2.4, 4.0 + build.hips], PART.pelvis, MAT.pants);
+  sweep(B.pelvis.t, B.chest.t, 3 + bulk + build.waist, 3.3 + bulk + build.waist, PART.waist, MAT.shirt, 0, hem);
   // the shirt hangs over the top of the hips, so leaning never shows the trousers through it
-  ellipsoid(add(B.pelvis.t, mv(B.pelvis.R, [0, 1.0, 0])), B.pelvis.R, [3.4 + bulk, 1.6, 4.6 + bulk], PART.waist, MAT.shirt, hem);
-  ellipsoid(add(B.chest.t, mv(B.chest.R, [0.2, 0.9, 0])), B.chest.R, [3.2 + bulk, 3.9, 4.6 + bulk], PART.chest, MAT.shirt, torso);
+  ellipsoid(add(B.pelvis.t, mv(B.pelvis.R, [0, 1.0, 0])), B.pelvis.R, [3.4 + bulk, 1.6, 4.6 + bulk + build.hips], PART.waist, MAT.shirt, hem);
+  ellipsoid(add(B.chest.t, mv(B.chest.R, [0.2, 0.9, 0])), B.chest.R, [3.2 + bulk, 3.9, 4.6 + bulk + build.chest], PART.chest, MAT.shirt, torso);
   if (top === 'hoodie') ellipsoid(add(B.chest.t, mv(B.chest.R, [-3.6, 3.5, 0])), B.chest.R, [2.9, 2.9, 4.9], PART.hood, MAT.shirt);
   if (bottom === 'skirt') {
     const waist = add(B.pelvis.t, mv(B.pelvis.R, [0, 0.4, 0]));
@@ -705,6 +715,23 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
       }
   }
 
+  // brows or lashes, under any glasses
+  if (look.gender === 'male' || look.gender === 'female') {
+    for (const side of [1, -1]) {
+      if (unit(mv(head.R, [0.9, 0.05, side * 0.55]))[2] < 0.12) continue;
+      const p = mul(add(head.t, mv(head.R, [6.6, -1.2, side * 2.9])), K);
+      const px = Math.round(p[0]), py = Math.round(p[1]), outer = side > 0 ? 1 : -1;
+      const marks: [number, number, number][] =
+        look.gender === 'male'
+          ? [[0, -2, look.hair[3]], [-outer, -2, look.hair[3]], [outer, -2, look.hair[3]]]
+          : q.eyesClosed ? [[outer, 1, look.ink]] : [[outer, 0, look.ink], [outer, -1, look.ink]];
+      for (const [dx, dy, c] of marks) {
+        const i = (OY - (py - dy)) * BW + (OX + px + dx);
+        if (Part[i] === PART.face) Col[i] = c;
+      }
+    }
+  }
+
   // round glasses: a frame round each eye and a bridge between them, wherever the eyes show
   const glasses = look.glasses ?? 'round';
   if (look.frame !== undefined && glasses !== 'none' && (!q.eyesClosed || glasses === 'shades')) {
@@ -792,7 +819,7 @@ export function jointsOf(pose: Pose) {
 
 /** Render a pose at `scale` (1 is about 24 x 38 px). */
 export function renderPose(pose: Pose, look: CharacterLook, scale = 1): RenderedPose {
-  const S = solve(pose);
+  const S = solve(pose, M.shoulderOut + BUILDS[look.gender ?? 'neutral'].shoulders);
   if (S.q.yaw) turnAll(S, S.q.yaw);
   K = scale;
   clipBody = true;

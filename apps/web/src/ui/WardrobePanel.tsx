@@ -6,7 +6,7 @@ import {
 } from '../engine/character/outfitChoices';
 import { CLIPS } from '../engine/character/poses';
 import {
-  BOTTOM_IDS, COLOR_CHOICES, COLOR_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, PUBLIC_ROOM_CODE, SHOE_IDS, SKIN_IDS, TOP_IDS,
+  BOTTOM_IDS, COLOR_CHOICES, COLOR_IDS, GENDER_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, PUBLIC_ROOM_CODE, SHOE_IDS, SKIN_IDS, TOP_IDS,
   decodeWear, sanitizeName, type ColorChoice, type Facing, type Outfit, type PlayerAction,
 } from '@lofi/shared';
 import { parseRoomParam } from '../net/createTransport';
@@ -266,6 +266,9 @@ export function WardrobePanel({
           <div className="wardrobe-choices" role="tabpanel">
             {tab === 'body' && (
               <>
+                <Items label="Gender" ids={GENDER_IDS} selected={wear.gender} crop={CROPS.body}
+                  preview={(gender) => withWear(bare, { gender, glasses: 'none' })}
+                  onPick={(gender) => setOutfit((o) => withWear(o, { gender }))} />
                 <fieldset className="wardrobe-group">
                   <legend>Skin</legend>
                   <div className="hud-wrap">

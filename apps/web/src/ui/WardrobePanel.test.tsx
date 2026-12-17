@@ -133,6 +133,17 @@ describe('WardrobePanel', () => {
     expect(outfit().wear).toBe('k=deep,h=curly,rc=orange');
   });
 
+  it('picks a gender, and Neutral stores nothing', () => {
+    render(<WardrobePanel />);
+    openTab('Body');
+    click('Gender: Female');
+    expect(outfit().wear).toBe('x=female');
+    click('Gender: Male');
+    expect(outfit().wear).toBe('x=male');
+    click('Gender: Neutral');
+    expect(outfit().wear).toBeUndefined();
+  });
+
   it('Reset returns to the original character', () => {
     render(<WardrobePanel />);
     click('Top: Flannel');

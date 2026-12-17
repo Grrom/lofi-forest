@@ -103,7 +103,7 @@ describe('generated art is fully opaque and follows the shared palette', () => {
 
   it('every garment, hair style and pair of glasses', () => {
     const found = new Set<string>();
-    for (const field of ['top', 'bottom', 'shoes', 'hair', 'glasses'] as const) {
+    for (const field of ['gender', 'top', 'bottom', 'shoes', 'hair', 'glasses'] as const) {
       for (const value of WEAR_OPTIONS[field]) {
         const look = lookFor(undefined, 'none', encodeWear({ [field]: value } as Partial<Wear>));
         for (const action of Object.keys(CLIPS) as Array<keyof typeof CLIPS>) {
