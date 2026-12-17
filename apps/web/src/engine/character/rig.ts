@@ -773,21 +773,29 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
 
   if (look.facial && look.facial !== 'none') {
     const stache = look.hair[2];
+    // centre it on the eyes: the middle of their two drawn columns, and how far each sample sits from the face's middle
+    const eyeX = (side: number) => Math.round(mul(add(head.t, mv(head.R, [6.6, -1.2, side * 2.9])), K)[0]);
+    const cx = (eyeX(1) + eyeX(-1)) / 2;
+    const centre = mul(add(head.t, mv(head.R, [6.6, -1.2, 0])), K)[0];
     const put = (z: number, y: number) => {
-      const local: V3 = [7.0, y, z];
+      const local: V3 = [6.6, y, z]; // the eyes' depth, so both sit on the same centre line however the head is turned
       if (unit(mv(head.R, unit(local)))[2] < 0.12) return;
       const p = mul(add(head.t, mv(head.R, local)), K);
-      const i = (OY - Math.round(p[1])) * BW + (OX + Math.round(p[0]));
+      const i = (OY - Math.round(p[1])) * BW + (OX + Math.round(cx + p[0] - centre));
       if (Part[i] === PART.face) Col[i] = stache;
     };
-    // each style is rows of [height, half-width], drawn across the upper lip, plus the odd extra dab
-    const row = (y: number, half: number) => { for (let z = -half; z <= half + 0.01; z += 0.8) put(z, y); };
+    // each style is rows of [height, half-width] across the upper lip, plus single dabs of [height, side].
+    // Heights are named for the face pixel row they land on: the eyes end on row 7 and the chin is row 10.
+    const R7 = -2.9, R8 = -3.7, R9 = -4.5, R10 = -5.3;
+    // symmetric pairs, never z = 0 itself: the face centre falls between two pixel columns, so a sample on it would lean one way
+    const row = (y: number, half: number) => { for (let z = 0.2; z <= half + 0.01; z += 0.4) { put(z, y); put(-z, y); } };
     const STACHES: Record<string, { rows: [number, number][]; dabs?: [number, number][] }> = {
-      // a full lip-warmer with the ends drooping, thick enough to show on any skin
-      mustache: { rows: [[-3.7, 3.0], [-4.5, 2.2]], dabs: [[-5.3, -3.0], [-5.3, -2.4], [-5.3, 2.4], [-5.3, 3.0]] },
-      pencil: { rows: [[-3.9, 2.4]] },
-      walrus: { rows: [[-3.5, 3.4], [-4.3, 3.4], [-5.1, 3.0], [-5.9, 2.2]] },
-      handlebar: { rows: [[-3.8, 2.4]], dabs: [[-3.0, -3.2], [-3.0, 3.2], [-2.2, -3.6], [-2.2, 3.6], [-3.4, -3.0], [-3.4, 3.0]] },
+      // a bump under the nose over a wider lip line, ends drooping
+      mustache: { rows: [[R8, 1.6], [R9, 3.0]], dabs: [[R10, -3.0], [R10, 3.0]] },
+      pencil: { rows: [[R9, 2.2]] },
+      walrus: { rows: [[R8, 2.0], [R9, 3.4], [R10, 3.0]] },
+      // a lip line with the ends flicked up, clear of the eyes
+      handlebar: { rows: [[R9, 2.6]], dabs: [[R8, -3.6], [R8, 3.6], [R7, -4.2], [R7, 4.2]] },
     };
     const st = STACHES[look.facial];
     if (st) {

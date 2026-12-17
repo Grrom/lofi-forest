@@ -404,3 +404,23 @@ describe('facial hair and bangs variants', () => {
     expect(new Set(styles.map((b) => px(`x=female,g=none,bg=${b}`))).size).toBe(styles.length);
   });
 });
+
+describe('mustache placement', () => {
+  const STACHE = 0xffff00, EYE = 0x00ff00, BROW = 0xff00ff;
+  for (const facial of ['mustache', 'pencil', 'walrus', 'handlebar']) {
+    it(`${facial} is centred under the eyes and never paints over them`, () => {
+      const base = lookFor('#b85344', 'none', `x=male,g=none,f=${facial}`);
+      const hair: typeof base.hair = [base.hair[0], base.hair[1], STACHE, BROW];
+      const p = renderPose(poseFor('idle', 'front', 0), { ...base, hair, eye: EYE, eyeLight: undefined }, RIG_SCALE);
+      const px = (c: number) => Array.from({ length: p.n }, (_, k) => ({ x: p.xs[k]!, y: p.ys[k]!, c: p.color[k]! })).filter((q) => q.c === c);
+      const eyes = px(EYE), eyeBottom = Math.max(...eyes.map((q) => q.y));
+      const eyeMid = (Math.min(...eyes.map((q) => q.x)) + Math.max(...eyes.map((q) => q.x))) / 2;
+      // the mustache colour is also the hair's mid tone, so only look below the eyes' top
+      const lip = px(STACHE).filter((q) => q.y > eyeBottom - 3 && q.y <= eyeBottom + 4);
+      expect(lip.length).toBeGreaterThan(3);
+      expect((Math.min(...lip.map((q) => q.x)) + Math.max(...lip.map((q) => q.x))) / 2).toBe(eyeMid);
+      const eyeKeys = new Set(eyes.map((q) => `${q.x},${q.y}`));
+      expect(lip.every((q) => !eyeKeys.has(`${q.x},${q.y}`))).toBe(true);
+    });
+  }
+});
