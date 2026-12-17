@@ -9,8 +9,8 @@ export const SHOE_IDS = ['sneakers', 'boots', 'sandals'] as const;
 export const GLASSES_IDS = ['round', 'none', 'square', 'shades'] as const;
 export const HAIR_IDS = ['short', 'buzz', 'bob', 'long', 'ponytail', 'bun', 'curly'] as const;
 export const GENDER_IDS = ['neutral', 'male', 'female'] as const;
-export const FACIAL_IDS = ['none', 'mustache'] as const;
-export const BANGS_IDS = ['none', 'straight', 'side'] as const;
+export const FACIAL_IDS = ['none', 'mustache', 'pencil', 'walrus', 'handlebar'] as const;
+export const BANGS_IDS = ['none', 'straight', 'side', 'curtain', 'wispy', 'baby'] as const;
 export const SKIN_IDS = ['peach', 'porcelain', 'tan', 'brown', 'deep'] as const;
 export const COLOR_IDS = [
   'ink', 'charcoal', 'grey', 'slate', 'cream', 'tan', 'brown', 'oak', 'mustard',

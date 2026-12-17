@@ -392,3 +392,15 @@ describe('facial hair and bangs by gender', () => {
     expect(px('x=female,f=mustache')).toBe(px('x=female'));
   });
 });
+
+describe('facial hair and bangs variants', () => {
+  const px = (wear: string) => Array.from(renderPose(poseFor('idle', 'front', 0), lookFor('#b85344', 'none', wear), RIG_SCALE).color).join();
+  it('every mustache style draws differently', () => {
+    const styles = ['none', 'mustache', 'pencil', 'walrus', 'handlebar'];
+    expect(new Set(styles.map((f) => px(`x=male,g=none,f=${f}`))).size).toBe(styles.length);
+  });
+  it('every bangs style draws differently', () => {
+    const styles = ['none', 'straight', 'side', 'curtain', 'wispy', 'baby'];
+    expect(new Set(styles.map((b) => px(`x=female,g=none,bg=${b}`))).size).toBe(styles.length);
+  });
+});

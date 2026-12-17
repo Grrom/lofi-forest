@@ -513,7 +513,13 @@ function drawHair(head: Frame3, style: HairId, hat: HatShape, gender: GenderId =
   else if (bangs === 'side') {
     lock(hh(4.0, 3.3, 1.2), [3.7, 2.8, 5.2]);
     lock(hh(4.9, 2.2, 3.2), [2.6, 1.4, 2.8]);
-  } else if (gender === 'female') lock(hh(3.5, 3.5, 0), [4.1, 2.9, 5.8]);
+  } else if (bangs === 'curtain') {
+    for (const s of [1, -1]) lock(hh(4.1, 3.0, s * 2.9), [3.5, 2.7, 3.5]);
+  } else if (bangs === 'wispy') {
+    lock(hh(4.2, 3.9, 0), [3.7, 1.7, 6.0]);
+    for (const z of [-3.6, -1.2, 1.4, 3.8]) lock(hh(4.9, 2.7, z), [2.0, 1.4, 1.0]);
+  } else if (bangs === 'baby') lock(hh(3.8, 4.0, 0), [3.8, 1.9, 6.0]);
+  else if (gender === 'female') lock(hh(3.5, 3.5, 0), [4.1, 2.9, 5.8]);
   else lock(hh(3.2, 4.4, 0), [4.0, 2.3, 5.6]);
   const covered = COVERS_CROWN.has(hat);
   if (style === 'bob' || style === 'long') {
@@ -765,7 +771,7 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
     }
   }
 
-  if (look.facial === 'mustache') {
+  if (look.facial && look.facial !== 'none') {
     const stache = look.hair[2];
     const put = (z: number, y: number) => {
       const local: V3 = [7.0, y, z];
@@ -774,10 +780,20 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
       const i = (OY - Math.round(p[1])) * BW + (OX + Math.round(p[0]));
       if (Part[i] === PART.face) Col[i] = stache;
     };
-    // a full lip-warmer with the ends drooping, thick enough to show on any skin
-    for (let z = -3.0; z <= 3.01; z += 0.8) put(z, -3.7);
-    for (let z = -2.2; z <= 2.21; z += 0.8) put(z, -4.5);
-    for (const z of [-3.0, -2.4, 2.4, 3.0]) put(z, -5.3);
+    // each style is rows of [height, half-width], drawn across the upper lip, plus the odd extra dab
+    const row = (y: number, half: number) => { for (let z = -half; z <= half + 0.01; z += 0.8) put(z, y); };
+    const STACHES: Record<string, { rows: [number, number][]; dabs?: [number, number][] }> = {
+      // a full lip-warmer with the ends drooping, thick enough to show on any skin
+      mustache: { rows: [[-3.7, 3.0], [-4.5, 2.2]], dabs: [[-5.3, -3.0], [-5.3, -2.4], [-5.3, 2.4], [-5.3, 3.0]] },
+      pencil: { rows: [[-3.9, 2.4]] },
+      walrus: { rows: [[-3.5, 3.4], [-4.3, 3.4], [-5.1, 3.0], [-5.9, 2.2]] },
+      handlebar: { rows: [[-3.8, 2.4]], dabs: [[-3.0, -3.2], [-3.0, 3.2], [-2.2, -3.6], [-2.2, 3.6], [-3.4, -3.0], [-3.4, 3.0]] },
+    };
+    const st = STACHES[look.facial];
+    if (st) {
+      for (const [y, half] of st.rows) row(y, half);
+      for (const [y, z] of st.dabs ?? []) put(z, y);
+    }
   }
 
   // round glasses: a frame round each eye and a bridge between them, wherever the eyes show

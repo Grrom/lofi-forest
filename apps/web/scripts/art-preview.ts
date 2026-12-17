@@ -24,7 +24,7 @@ import { renderPose } from '../src/engine/character/rig';
 import { CLIPS, RIG_VIEWS, mirrorOf, poseFor, viewOf } from '../src/engine/character/poses';
 import { lookFor } from '../src/engine/character/look';
 import { FEET_X, FEET_Y, FRAME_H, FRAME_W, RIG_SCALE } from '../src/engine/character/characterTextures';
-import { BANGS_IDS, BOTTOM_IDS, GENDER_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, SHOE_IDS, TOP_IDS, encodeWear, type Facing, type PlayerAction, type Wear } from '@lofi/shared';
+import { BANGS_IDS, BOTTOM_IDS, FACIAL_IDS, GENDER_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, SHOE_IDS, TOP_IDS, encodeWear, type Facing, type PlayerAction, type Wear } from '@lofi/shared';
 
 interface Img { w: number; h: number; data: Uint8Array }
 
@@ -244,10 +244,8 @@ const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, til
     { wear: { gender: 'female', glasses: 'none', hair: 'long', skin: 'deep', top: 'tank', bottom: 'shorts' } },
   ]),
   'wardrobe-facial': () => wardrobeSheet([
-    { wear: { gender: 'male', glasses: 'none' } },
-    { wear: { gender: 'male', glasses: 'none', facial: 'mustache' } },
-    { wear: { gender: 'male', glasses: 'none', facial: 'mustache', hair: 'buzz', hairColor: 'oak', skin: 'tan' } },
-    { wear: { gender: 'male', facial: 'mustache', skin: 'deep' } },
+    ...FACIAL_IDS.slice(1).map((facial) => ({ wear: { gender: 'male' as const, glasses: 'none' as const, facial } })),
+    ...FACIAL_IDS.slice(1).map((facial) => ({ wear: { gender: 'male' as const, glasses: 'none' as const, facial, hair: 'buzz' as const, hairColor: 'oak' as const, skin: 'tan' as const } })),
   ]),
   'wardrobe-bangs': () => wardrobeSheet([
     ...BANGS_IDS.map((bangs) => ({ wear: { gender: 'female' as const, glasses: 'none' as const, bangs } })),
