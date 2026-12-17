@@ -304,7 +304,8 @@ export function createBushRustleBuffer(ctx: AudioContext, durationSec = 0.28): A
 }
 
 /**
- * Thunder: a sharp crack that tears away, then a low rumble that rolls in swells and dies off. Brown-ish low-passed noise.
+ * Thunder: a soft low boom, then a deep rumble that rolls in swells and dies off. Noise through steep (cascaded) low-passes
+ * so no hiss gets through, and normalized rather than clamped, since clipping crackles.
  */
 export function createThunderBuffer(ctx: AudioContext, durationSec = 3.5): AudioBuffer {
   const sampleRate = ctx.sampleRate || 44100;
@@ -314,19 +315,31 @@ export function createThunderBuffer(ctx: AudioContext, durationSec = 3.5): Audio
 
   const dt = 1 / sampleRate;
   const alpha = (hz: number) => dt / (1 / (2 * Math.PI * hz) + dt);
-  const rumbleAlpha = alpha(140), crackAlpha = alpha(2400);
+  const rumbleAlpha = alpha(120), boomAlpha = alpha(320);
   const swellA = 1 + Math.random() * 2, swellB = 3 + Math.random() * 3;
-  let rumble = 0, crack = 0;
+  let r1 = 0, r2 = 0, r3 = 0, b1 = 0, b2 = 0, b3 = 0;
+  let peak = 0;
   for (let i = 0; i < size; i++) {
     const t = i / sampleRate;
     const white = Math.random() * 2 - 1;
-    rumble += rumbleAlpha * (white - rumble);
-    crack += crackAlpha * (white - crack);
+    r1 += rumbleAlpha * (white - r1);
+    r2 += rumbleAlpha * (r1 - r2);
+    r3 += rumbleAlpha * (r2 - r3);
+    b1 += boomAlpha * (white - b1);
+    b2 += boomAlpha * (b1 - b2);
+    b3 += boomAlpha * (b2 - b3);
     const decay = Math.exp(-t * (1.1 / durationSec) * 3);
     const swell = 0.65 + 0.35 * Math.sin(t * swellA * Math.PI + 1) * Math.sin(t * swellB + 0.5);
-    const crackEnv = Math.exp(-t * 28);
-    const attack = Math.min(1, t / 0.02);
-    data[i] = Math.max(-1, Math.min(1, (rumble * 9 * decay * swell + crack * 0.9 * crackEnv) * attack));
+    const boomEnv = Math.exp(-t * 6);
+    const attack = Math.min(1, t / 0.08);
+    const release = Math.min(1, (size - 1 - i) / (sampleRate * 0.3));
+    const x = (r3 * decay * swell + b3 * 0.55 * boomEnv) * attack * attack * release;
+    data[i] = x;
+    peak = Math.max(peak, Math.abs(x));
+  }
+  if (peak > 0) {
+    const scale = 0.85 / peak;
+    for (let i = 0; i < size; i++) data[i] = data[i]! * scale;
   }
   return buffer;
 }

@@ -125,6 +125,22 @@ describe('createWindBuffer', () => {
 });
 
 describe('createThunderBuffer', () => {
+  it('is a soft rumble: no clipping and almost no energy in the crispy highs', () => {
+    const ctx = createMockAudioContext();
+    const buf = createThunderBuffer(ctx as unknown as AudioContext, 3);
+    const data = buf.getChannelData(0);
+    const dt = 1 / buf.sampleRate;
+    const a = dt / (1 / (2 * Math.PI * 1000) + dt);
+    let low = 0, total = 0, high = 0;
+    for (const x of data) {
+      low += a * (x - low);
+      total += x * x;
+      high += (x - low) ** 2;
+    }
+    expect(measureBufferStats(buf).maxAbs).toBeLessThan(0.9);
+    expect(high / total).toBeLessThan(0.03);
+  });
+
   it('cracks loudly at the start, then rumbles away quietly and stays in range', () => {
     const ctx = createMockAudioContext();
     const buf = createThunderBuffer(ctx as unknown as AudioContext, 3);
