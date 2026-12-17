@@ -3,6 +3,7 @@ import {
   TILE_SIZE,
   type AssetDef,
   type CatalogIndex,
+  type EmitterGate,
   type EmitterKind,
   type EmitterVariation,
 } from '@lofi/shared';
@@ -51,6 +52,8 @@ export interface EmitterSpec {
   liveliness?: number;
   /** Optional warm lowpass cutoff in Hz; null disables, undefined defaults for crackle. */
   lowpassCutoff?: number | null;
+  /** World state this emitter's loudness follows; ungated when unset. */
+  gatedBy?: EmitterGate;
 }
 
 export interface MapCampfireLike {
@@ -310,6 +313,7 @@ export function emitterSpecFromAsset(
     maxPan: overrides.maxPan ?? em.pan,
     ...(src !== undefined ? { src } : {}),
     assetId,
+    ...(em.gatedBy !== undefined ? { gatedBy: em.gatedBy } : {}),
     soundKey: overrides.soundKey ?? src ?? assetId,
     seed: overrides.seed ?? asset.id,
     variationBounds: overrides.variationBounds ?? {
@@ -373,6 +377,7 @@ export function mapEmittersFromParsedMap(
         y: cf.y + th / 2,
         channel: 'environment',
         kind: 'crackle',
+        gatedBy: 'fire',
         soundKey: cf.src || 'campfire',
         radius: cf.radius ?? DEFAULT_EMITTER_RADIUS,
         falloff: cf.falloff ?? DEFAULT_EMITTER_FALLOFF,
@@ -418,6 +423,7 @@ export function mapEmittersFromParsedMap(
         maxPan: em.pan ?? asset?.emitter?.pan ?? DEFAULT_EMITTER_MAX_PAN,
         seed: em.seed ?? (em.name || em.id),
         ...(variationBounds ? { variationBounds } : {}),
+        ...(asset?.emitter?.gatedBy ? { gatedBy: asset.emitter.gatedBy } : {}),
         ...(em.liveliness !== undefined ? { liveliness: em.liveliness } : {}),
         ...(em.lowpassCutoff !== undefined ? { lowpassCutoff: em.lowpassCutoff } : {}),
       },

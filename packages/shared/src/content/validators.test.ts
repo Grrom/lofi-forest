@@ -676,3 +676,13 @@ describe('Issue #42 Acceptance Criteria: Shared content schemas and validators',
     });
   });
 });
+
+describe('emitter gatedBy', () => {
+  const base = { kind: 'crackle', radius: 100, falloff: 1, volume: 1, pan: 0.5, variation: { offset: 0, pitch: 0 } };
+
+  it('accepts a known gate and rejects an unknown one', () => {
+    const okRes = validateEmitterDefaults({ ...base, gatedBy: 'fire' });
+    expect(okRes.ok && okRes.value.gatedBy).toBe('fire');
+    expect(validateEmitterDefaults({ ...base, gatedBy: 'moon' }).ok).toBe(false);
+  });
+});

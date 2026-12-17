@@ -3,6 +3,7 @@ import {
   ASSET_CATEGORIES,
   CONTENT_KINDS,
   DIAGNOSTIC_SEVERITIES,
+  EMITTER_GATES,
   EMITTER_KINDS,
   FOOTSTEP_SURFACES,
   LIGHT_KINDS,
@@ -22,6 +23,7 @@ import {
   type CatalogIndex,
   type AssetVariant, CollisionBounds,
   type EmitterDefaults,
+  type EmitterGate,
   type EmitterVariation,
   type ValidationResult,
   type PixelsVisual,
@@ -166,6 +168,7 @@ const EMITTER_KEYS = new Set([
   'pan',
   'variation',
   'src',
+  'gatedBy',
 ]);
 const VARIATION_KEYS = new Set(['offset', 'pitch']);
 
@@ -222,8 +225,16 @@ export function validateEmitterDefaults(
     src = srcRes.value;
   }
 
+  let gatedBy: EmitterGate | undefined;
+  if (input.gatedBy !== undefined) {
+    const gateRes = requireEnum(input, 'gatedBy', 'gatedBy', EMITTER_GATES);
+    if (!gateRes.ok) return fail(gateRes.error, warnings);
+    gatedBy = gateRes.value;
+  }
+
   return ok(
     {
+      ...(gatedBy !== undefined ? { gatedBy } : {}),
       kind: kind.value,
       radius: radius.value,
       falloff: falloff.value,

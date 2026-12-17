@@ -579,6 +579,7 @@ export class GameEngine {
   }
 
   private syncAudioEmitters(): void {
+    audioEngine.emitters.setGateProvider((_gate, nowMs) => this.atmosphere?.getFireSoundLevel(nowMs) ?? 1);
     void audioEngine.syncMapEmitters(this.parsedMap);
     const pos = this.getListenerPosition();
     if (pos) {
@@ -1654,6 +1655,7 @@ export class GameEngine {
       this.footstepIntervalId = null;
     }
     audioEngine.emitters.stopTracking();
+    audioEngine.emitters.setGateProvider(null);
     void audioEngine.syncMapEmitters(null);
     if (this.pendingTransport) {
       this.pendingTransport.disconnect();

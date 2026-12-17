@@ -13,6 +13,7 @@ import {
   type AssetLight,
   type AssetLightKind,
   type CollisionPoint,
+  type EmitterGate,
   type EmitterKind,
   type ValidationResult,
 } from '@lofi/shared';
@@ -82,6 +83,8 @@ export interface AssetFormState {
   emitterVariationOffset: string;
   emitterVariationPitch: string;
   emitterSrc: string;
+  /** Not editable in the form; carried through so saving keeps it. */
+  emitterGatedBy?: EmitterGate;
   lights: AssetLightFormRow[];
   biomeUnlockId: string;
   cabinPlaceable: boolean;
@@ -277,6 +280,7 @@ export function defToForm(def: AssetDef): AssetFormState {
     emitterVariationOffset: def.emitter ? String(def.emitter.variation.offset) : '0',
     emitterVariationPitch: def.emitter ? String(def.emitter.variation.pitch) : '0',
     emitterSrc: def.emitter?.src ?? '',
+    emitterGatedBy: def.emitter?.gatedBy,
     lights: (def.lights ?? []).map((l) => ({
       kind: l.kind,
       x: String(l.x),
@@ -387,6 +391,7 @@ export function formToDef(form: AssetFormState): AssetDef {
           pitch: parseRequiredNum(form.emitterVariationPitch) as number,
         },
         ...(emitterSrc ? { src: emitterSrc } : {}),
+        ...(form.emitterGatedBy ? { gatedBy: form.emitterGatedBy } : {}),
       }
     : undefined;
 

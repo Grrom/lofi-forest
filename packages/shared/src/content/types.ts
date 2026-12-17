@@ -82,6 +82,11 @@ export const EMITTER_KINDS = ['loop', 'crackle', 'walla', 'chatter', 'rustle'] a
 
 export type EmitterKind = (typeof EMITTER_KINDS)[number];
 
+/** World state an emitter's loudness can follow ('fire': silent while campfires are banked or rained out). */
+export const EMITTER_GATES = ['fire'] as const;
+
+export type EmitterGate = (typeof EMITTER_GATES)[number];
+
 export interface EmitterVariation {
   offset: number;
   pitch: number;
@@ -96,6 +101,7 @@ export interface EmitterDefaults {
   pan: number;
   variation: EmitterVariation;
   src?: string;
+  gatedBy?: EmitterGate;
 }
 
 export const LIGHT_KINDS = ['point', 'fire', 'window', 'beam'] as const;

@@ -63,6 +63,7 @@ import {
   type WeatherState,
 } from './weather';
 import { windDriftAt, type WindProfile, type WindSnapshot } from './wind';
+import { FireSoundGate } from '../audio/fireSoundGate';
 import { WetnessModel, fireVitality, groundWetness } from './wetness';
 import { lightningNow, mistStrength, rainbowStrength, thunderBetween, windowDrops, type ThunderEvent } from './storm';
 import {
@@ -320,6 +321,7 @@ export class Atmosphere {
   public rainLevel = 0;
   /** How soaked the ground is: rises in rain whether or not you are outdoors, and dries by itself afterwards. */
   public readonly wetness = new WetnessModel();
+  private readonly fireSound = new FireSoundGate();
   public lastUpdateMs: number | null = null;
 
   constructor(
@@ -753,6 +755,15 @@ export class Atmosphere {
   /** How well a campfire burns in the current wet (1 dry, 0 drowned); indoor hearths are never wet. */
   public getFireVitality(): number {
     return this.isInterior ? 1 : fireVitality(this.wetness.soak);
+  }
+
+  /**
+   * How loud campfires crackle now (0..1). Called from the audio timer, so it advances the wetness itself: the Pixi
+   * ticker that normally does is paused while the tab is hidden.
+   */
+  public getFireSoundLevel(nowMs = Date.now()): number {
+    this.wetness.step(nowMs, RAIN_INTENSITY[this.getWeatherState(nowMs).phase]);
+    return this.fireSound.update(this.getDayNightState(nowMs), this.isInterior, this.getFireVitality(), nowMs);
   }
 
   /** Campfire glow now: lit by dusk and by day/night, and fading with the fire's own vitality in the wet. */

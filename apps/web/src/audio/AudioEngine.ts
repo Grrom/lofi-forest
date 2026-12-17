@@ -1,3 +1,4 @@
+import type { EmitterGate } from '@lofi/shared';
 import type { BiomeDef, BiomeId, BiomeRoomTone, FootstepSurface } from '@lofi/shared';
 import { StorageManager, type VolumePrefs } from '../systems/StorageManager';
 import { RAIN_AUDIO_GAIN, evaluateWeather, windProfileForWeather, type WeatherPhase, type WeatherSetting } from '../engine/weather';
@@ -102,6 +103,7 @@ export class EmitterManager {
   private lastListener: { x: number; y: number } | null = null;
   private intervalId: ReturnType<typeof setInterval> | null = null;
   private rampSec: number;
+  private gateLevel: ((gate: EmitterGate, nowMs: number) => number) | null = null;
   private sampleGustAt: (worldX: number, nowMs: number) => number = (worldX, nowMs) =>
     evaluateWind(nowMs, worldX).gust;
 
@@ -115,6 +117,16 @@ export class EmitterManager {
     if (sampleGustAt) {
       this.sampleGustAt = sampleGustAt;
     }
+  }
+
+  /** Supplies the current loudness (0..1) of each gate. Without a provider, gated emitters play in full. */
+  public setGateProvider(provider: ((gate: EmitterGate, nowMs: number) => number) | null): void {
+    this.gateLevel = provider;
+  }
+
+  private emitterGateFactor(entry: RegisteredEmitter, nowMs: number): number {
+    const gate = entry.spec.gatedBy;
+    return gate && this.gateLevel ? clamp01(this.gateLevel(gate, nowMs)) : 1;
   }
 
   private emitterWindFactor(entry: RegisteredEmitter, nowMs: number): number {
@@ -221,6 +233,7 @@ export class EmitterManager {
       initGain =
         emitterGain(dist, entry.spec.radius, entry.falloff) *
         entry.volume *
+        this.emitterGateFactor(entry, Date.now()) *
         this.emitterWindFactor(entry, Date.now());
       initPan = emitterPan(dx, entry.spec.radius, entry.maxPan);
     }
@@ -350,6 +363,7 @@ export class EmitterManager {
       const targetGain =
         emitterGain(dist, entry.spec.radius, entry.falloff) *
         entry.volume *
+        this.emitterGateFactor(entry, nowMs) *
         this.emitterWindFactor(entry, nowMs);
       const targetPan = emitterPan(dx, entry.spec.radius, entry.maxPan);
 
@@ -374,6 +388,7 @@ export class EmitterManager {
       const targetGain =
         emitterGain(dist, entry.spec.radius, entry.falloff) *
         entry.volume *
+        this.emitterGateFactor(entry, nowMs) *
         this.emitterWindFactor(entry, nowMs);
       rampAudioParam(entry.gainNode.gain, targetGain, now, rampEnd);
     }
