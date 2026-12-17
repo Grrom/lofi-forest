@@ -51,6 +51,31 @@ describe('PlayerAvatar in water', () => {
     expect(drawn(layer(a, 'waterFront'))).toBe(2);
   });
 
+  it('drips after climbing out, but not after sitting down', () => {
+    const out = (next: 'walk' | 'sit') => {
+      const a = new PlayerAvatar({ action: 'swim', name: null });
+      a.update(0.016);
+      a.setAction(next);
+      vi.advanceTimersByTime(300);
+      a.update(0.016);
+      return drawn(layer(a, 'waterFront'));
+    };
+    expect(out('walk')).toBeGreaterThan(3);
+    expect(out('sit')).toBe(0);
+  });
+
+  it('reflects only what is above the waterline while swimming, and the whole body on land', () => {
+    const a = new PlayerAvatar({ action: 'swim', name: null });
+    a.update(0.016);
+    const wet = a.waterReflector();
+    expect(wet.source).not.toBe(a.baseSprite);
+    expect(wet.source.texture.frame.height).toBeLessThan(a.baseSprite.texture.frame.height - SINK_PX);
+    expect(wet.anchorY).toBe(1);
+    a.setAction('walk');
+    a.update(0.016);
+    expect(a.waterReflector().source).toBe(a.baseSprite);
+  });
+
   it('stays in the water while celebrating there', () => {
     const a = make();
     a.setAction('swim');

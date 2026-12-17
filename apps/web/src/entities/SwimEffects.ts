@@ -1,7 +1,12 @@
-import { Container, Graphics } from 'pixi.js';
+import { Container, Graphics, Rectangle, Sprite, Texture } from 'pixi.js';
 import { ART_PALETTE } from '@lofi/shared';
 import { drawSurfaceRing } from './FishNpc';
+import { isSurfaceWater } from '../systems/waterSurface';
 import {
+  EXIT_LIFE_MS,
+  EXIT_MIN_SWIM_MS,
+  sampleDrips,
+  sampleExitRings,
   RING_LIFE_MS,
   RIPPLE_PERIOD_MS,
   SPLASH_LIFE_MS,
@@ -16,6 +21,20 @@ import {
 const MOVING_PX_S = 6;
 const IDLE_PERIOD_MS = 2400;
 
+/** The part of each frame above a given row, for reflections. Character frames are cached for good, so these are too. */
+const crops = new WeakMap<Texture, Map<number, Texture>>();
+function topOf(texture: Texture, rows: number): Texture {
+  let byRows = crops.get(texture);
+  if (!byRows) crops.set(texture, (byRows = new Map()));
+  let top = byRows.get(rows);
+  if (!top) {
+    const f = texture.frame;
+    top = new Texture({ source: texture.source, frame: new Rectangle(f.x, f.y, f.width, rows) });
+    byRows.set(rows, top);
+  }
+  return top;
+}
+
 /**
  * Everything the water does to one avatar: hides the body below the waterline, and draws its waterline, ripples and
  * entry splash. Ripples and splashes stay where they happened in the world while the swimmer moves on.
@@ -26,11 +45,23 @@ export class SwimEffects {
   public readonly front = new Graphics();
   private masks: Graphics[] = [];
   private enteredAt = -Infinity;
+  private swimmingSince = -Infinity;
+  private exit: { x: number; y: number; bornMs: number } | null = null;
   private size: SplashSize = 'small';
   private rings: Array<{ x: number; y: number; bornMs: number }> = [];
   private splashes: Array<{ x: number; y: number; bornMs: number; size: SplashSize }> = [];
   private last: { x: number; y: number; t: number } | null = null;
   private attached = false;
+  /** Never drawn itself: it carries the above-water part of the body to the water layer's reflections. */
+  private readonly mirror = new Sprite();
+
+  /** The above-water part of `body`, ending at the waterline. */
+  public reflectionOf(body: Sprite): Sprite {
+    const h = body.texture.frame.height;
+    const rows = Math.min(h, Math.max(1, Math.round(body.anchor.y * h + WATERLINE_Y - body.y)));
+    this.mirror.texture = topOf(body.texture, rows);
+    return this.mirror;
+  }
 
   constructor(
     private readonly owner: Container,
@@ -48,13 +79,22 @@ export class SwimEffects {
     this.attach();
     this.size = size ?? 'small';
     this.enteredAt = size ? now : -Infinity;
+    this.swimmingSince = this.enteredAt;
+    this.exit = null;
     if (size) this.splashes.push({ x: this.owner.x, y: this.owner.y, bornMs: now, size });
     for (const [i, layer] of this.layers.entries()) layer.mask = this.masks[i]!;
   }
 
-  public leave(): void {
+  /** `climbingOut` is false when they left some other way (sat down, was moved), which gets no splash. */
+  public leave(now: number, climbingOut: boolean): void {
     if (!this.submerged) return;
     this.submerged = false;
+    // the last place they were seen swimming: by now they are already on the bank
+    const at = this.last ?? this.owner;
+    const near = Math.hypot(at.x - this.owner.x, at.y - this.owner.y) < 48;
+    if (climbingOut && near && now - this.swimmingSince >= EXIT_MIN_SWIM_MS) {
+      this.exit = { x: at.x, y: at.y + WATERLINE_Y, bornMs: now };
+    }
     for (const layer of this.layers) layer.mask = null;
     for (const m of this.masks) m.visible = false;
   }
@@ -95,14 +135,27 @@ export class SwimEffects {
     this.front.clear();
     for (const r of this.rings) {
       const shape = ringShape(now - r.bornMs);
-      if (shape) drawSurfaceRing(this.back, r.x - x, r.y - y, shape.rx, shape.ry, shape.alpha);
+      if (shape) drawSurfaceRing(this.back, r.x - x, r.y - y, shape.rx, shape.ry, shape.alpha, x, y);
     }
     for (const s of this.splashes) {
       const ox = Math.round(s.x - x);
       const oy = Math.round(s.y - y) + WATERLINE_Y;
       const { pixels, rings } = sampleSplash(now - s.bornMs, s.size, this.still);
-      for (const r of rings) drawSurfaceRing(this.back, ox + r.x, oy + r.y, r.rx, r.ry, r.alpha);
-      for (const p of pixels) this.front.rect(ox + p.x, oy + p.y, p.w, p.h).fill({ color: p.color, alpha: p.alpha });
+      for (const r of rings) drawSurfaceRing(this.back, ox + r.x, oy + r.y, r.rx, r.ry, r.alpha, x, y);
+      for (const p of pixels) {
+        if (p.onWater && !isSurfaceWater(x + ox + p.x + 0.5, y + oy + p.y + 0.5)) continue;
+        this.front.rect(ox + p.x, oy + p.y, p.w, p.h).fill({ color: p.color, alpha: p.alpha });
+      }
+    }
+    if (this.exit) {
+      const age = now - this.exit.bornMs;
+      if (age >= EXIT_LIFE_MS) this.exit = null;
+      else {
+        const ox = Math.round(this.exit.x - x), oy = Math.round(this.exit.y - y);
+        for (const r of sampleExitRings(age)) drawSurfaceRing(this.back, ox + r.x, oy + r.y, r.rx, r.ry, r.alpha, x, y);
+        // the drips come off the body, so they go where it goes
+        for (const p of sampleDrips(age, this.still)) this.front.rect(p.x, p.y, p.w, p.h).fill({ color: p.color, alpha: p.alpha });
+      }
     }
 
     if (!this.submerged) return 0;

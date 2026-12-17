@@ -34,6 +34,7 @@ import { findPath } from '../systems/pathfinding';
 import { FastTravelSystem, defaultFastTravelSystem } from '../systems/FastTravelSystem';
 import { spawnParticleBurst } from '../engine/particles';
 import { approach } from '../systems/motion';
+import { EXIT_MIN_SWIM_MS } from '../systems/swimFx';
 import { PlayerAvatar } from './PlayerAvatar';
 import { AfkDetector } from '../systems/AfkDetector';
 import { StorageManager } from '../systems/StorageManager';
@@ -141,6 +142,8 @@ export class LocalPlayer {
   private lastEmoteTime = -Infinity;
   /** Whether the player was in water on the previous frame, for detecting the dry→wet transition. */
   private wasInWater = false;
+  /** Where and since when the current swim has been going, for the sound of climbing out. */
+  private swim = { x: 0, y: 0, sinceMs: 0 };
   private unsubStorage?: () => void;
   private unsubPomo?: () => void;
 
@@ -1171,7 +1174,20 @@ export class LocalPlayer {
     const nowInWater = Date.now() >= this.jumpUntilMs && swimsAt(this.x, this.y, this.collisionMap);
     if (!this.wasInWater && nowInWater) {
       // Dry → wet: the avatar draws the splash when its action turns to swim
-      audioEngine.playSplash(this.action === 'jump' || this.action === 'runjump' || this.avatar?.action === 'jump' || this.avatar?.action === 'runjump');
+      audioEngine.playSplash(this.action === 'jump' || this.action === 'runjump' || this.avatar?.action === 'jump' || this.avatar?.action === 'runjump' ? 'big' : 'small');
+      this.swim.sinceMs = Date.now();
+    } else if (
+      this.wasInWater &&
+      !nowInWater &&
+      (this.action === 'walk' || this.action === 'run' || this.action === 'idle') &&
+      Date.now() - this.swim.sinceMs >= EXIT_MIN_SWIM_MS &&
+      Math.hypot(this.x - this.swim.x, this.y - this.swim.y) < 48
+    ) {
+      audioEngine.playSplash('exit');
+    }
+    if (nowInWater) {
+      this.swim.x = this.x;
+      this.swim.y = this.y;
     }
     this.wasInWater = nowInWater;
     // 'sit' can't reach here: the sitting block above returns early every tick while seated.

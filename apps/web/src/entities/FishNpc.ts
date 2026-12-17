@@ -1,3 +1,4 @@
+import { isSurfaceWater } from '../systems/waterSurface';
 import { ART_PALETTE } from '@lofi/shared';
 import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { textureOf } from '../engine/art/artTextures';
@@ -89,14 +90,19 @@ function getFishTexture(
   return textureOf(key, () => renderFishPixels(species, octant, tailFrame));
 }
 
-/** Crisp 1:1 art-pixel oval nibble/splash ring on the water surface. */
+/**
+ * Crisp 1:1 art-pixel oval ripple ring, drawn only where there is water. `originX/Y` is where `g`'s own (0, 0) is in the
+ * world, for graphics that move with their owner.
+ */
 export function drawSurfaceRing(
   g: Graphics,
   cx: number,
   cy: number,
   rx: number,
   ry: number,
-  alpha: number
+  alpha: number,
+  originX = 0,
+  originY = 0
 ): void {
   const icx = Math.round(cx);
   const icy = Math.round(cy);
@@ -110,7 +116,7 @@ export function drawSurfaceRing(
     const px = icx + Math.round(Math.cos(a) * irx);
     const py = icy + Math.round(Math.sin(a) * iry);
     const key = ((px + 4096) << 14) | ((py + 4096) & 0x3fff);
-    if (!plotted.has(key)) {
+    if (!plotted.has(key) && isSurfaceWater(originX + px + 0.5, originY + py + 0.5)) {
       plotted.add(key);
       g.rect(px, py, 1, 1).fill({ color, alpha });
     }

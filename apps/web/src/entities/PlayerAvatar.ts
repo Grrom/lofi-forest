@@ -21,6 +21,8 @@ import {
 } from './EmoteBubble';
 import { BodySpring } from './BodySpring';
 import { SwimEffects } from './SwimEffects';
+import { WATERLINE_Y } from '../systems/swimFx';
+import type { WaterReflector } from '../engine/waterFx';
 import { prefersReducedMotion } from '../systems/motion';
 
 export { showEmote, type EmoteBubble } from './EmoteBubble';
@@ -259,6 +261,17 @@ export class PlayerAvatar extends Container {
     this.applyBaseMode();
   }
 
+  /** What the water should mirror for this character: the whole body from the feet, or a swimmer from the waterline up. */
+  public waterReflector(): WaterReflector<Sprite> {
+    const body = this.baseSprite;
+    const common = { footX: this.x, anchorX: body.anchor.x, flipX: body.scale.x < 0 ? -1 : 1, kind: 'character' as const };
+    if (!this.submerged) {
+      return { ...common, source: body, footY: this.y, anchorY: body.anchor.y, liftPx: Math.max(0, -body.y) };
+    }
+    // reflections are drawn from 2 px below their foot point; this puts the flip right under the waterline
+    return { ...common, source: this.swimFx.reflectionOf(body), footY: this.y + WATERLINE_Y - 1, anchorY: 1 };
+  }
+
   public get isRigged(): boolean {
     return isRiggedBase(this.outfit.baseId);
   }
@@ -316,7 +329,7 @@ export class PlayerAvatar extends Container {
       this.runJumpVariant = (this.runJumpVariant + 1) % RUNJUMP_VARIANTS;
     }
     if (action === 'swim') this.swimFx.enter(Date.now(), isJump(this.action) ? 'big' : 'small');
-    else if (action !== 'celebrate') this.swimFx.leave();
+    else if (action !== 'celebrate') this.swimFx.leave(Date.now(), action === 'walk' || action === 'run' || action === 'idle');
     this.action = action;
     this.actionStartTime = Date.now();
 

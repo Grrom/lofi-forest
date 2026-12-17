@@ -25,6 +25,7 @@ import {
   createFootstepBuffer,
   createRustleBuffer,
   createSplashBuffer,
+  createWaterExitBuffer,
   createWallaBuffer,
   createWindBuffer,
   synthesizeWindChime,
@@ -1475,15 +1476,15 @@ export class AudioEngine {
     source.start();
   }
 
-  /** Plays a water-entry splash on the player channel; fired once on the dry→wet transition. */
-  public playSplash(big = false): void {
+  /** Plays getting into the water (`small` wading, `big` jumping in) or climbing out of it, on the player channel. */
+  public playSplash(kind: 'small' | 'big' | 'exit' = 'small'): void {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
 
-    const key = big ? 'splash:big' : 'splash';
+    const key = `splash:${kind}`;
     let buffer = this.footstepBuffers.get(key);
     if (!buffer) {
-      buffer = createSplashBuffer(ctx, big);
+      buffer = kind === 'exit' ? createWaterExitBuffer(ctx) : createSplashBuffer(ctx, kind === 'big');
       this.footstepBuffers.set(key, buffer);
     }
     const source = ctx.createBufferSource();
@@ -1492,7 +1493,7 @@ export class AudioEngine {
       source.playbackRate.value = 0.9 + Math.random() * 0.2;
     }
     const gain = ctx.createGain();
-    gain.gain.value = big ? 0.6 : 0.4;
+    gain.gain.value = { small: 0.4, big: 0.6, exit: 0.42 }[kind];
     source.connect(gain);
     gain.connect(this.channels.player);
     source.onended = () => {

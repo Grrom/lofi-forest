@@ -606,6 +606,54 @@ export function createSplashBuffer(ctx: AudioContext, big = false): AudioBuffer 
   return buffer;
 }
 
+/**
+ * Climbing out of the water: a slosh that brightens as the water lets go, then drips pattering down, further and
+ * further apart.
+ */
+export function createWaterExitBuffer(ctx: AudioContext): AudioBuffer {
+  const sampleRate = ctx.sampleRate || 44100;
+  const durationSec = 1.25;
+  const size = Math.floor(sampleRate * durationSec);
+  const buffer = ctx.createBuffer(1, size, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  const dt = 1 / sampleRate;
+  const alpha = (hz: number) => dt / (1 / (2 * Math.PI * hz) + dt);
+  const lowAlpha = alpha(220);
+  let upper = 0, lower = 0;
+  const slosh = Math.floor(sampleRate * 0.38);
+  for (let i = 0; i < slosh; i++) {
+    const u = i / slosh;
+    const white = Math.random() * 2 - 1;
+    upper += alpha(600 + 2400 * u) * (white - upper);
+    lower += lowAlpha * (white - lower);
+    data[i] = (upper - lower) * Math.sin(Math.PI * Math.sqrt(u)) ** 2 * 0.75;
+  }
+
+  const drips = 13;
+  for (let d = 0; d < drips; d++) {
+    const at = d / drips;
+    const start = 0.16 + at ** 1.6 * 0.95 + Math.random() * 0.035;
+    const length = 0.018 + Math.random() * 0.03;
+    const from = 750 + Math.random() * 900;
+    const loud = (0.1 + Math.random() * 0.1) * (1 - at * 0.7);
+    const first = Math.floor(start * sampleRate);
+    const count = Math.floor(length * sampleRate);
+    let p = 0;
+    for (let i = 0; i < count && first + i < size; i++) {
+      const u = i / count;
+      p += 2 * Math.PI * from * (1 + 0.6 * u) * dt;
+      data[first + i] = data[first + i]! + Math.sin(p) * Math.sin(Math.PI * u) ** 2 * loud;
+    }
+  }
+
+  const fade = Math.floor(sampleRate * 0.04);
+  for (let i = 0; i < size; i++) {
+    data[i] = Math.max(-1, Math.min(1, data[i]! * Math.min(1, (size - 1 - i) / fade)));
+  }
+  return buffer;
+}
+
 /** A bird call made from sine sweeps: a quick run of high chirps, or an owl's two low hoots. */
 export function createBirdCallBuffer(ctx: AudioContext, call: 'chirp' | 'hoot'): AudioBuffer {
   const sampleRate = ctx.sampleRate || 44100;

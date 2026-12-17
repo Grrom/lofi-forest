@@ -48,6 +48,8 @@ export interface SplashPixel {
   h: number;
   color: string;
   alpha: number;
+  /** Lies flat on the water surface, so it is only drawn where there is water. */
+  onWater?: boolean;
 }
 
 export interface SplashRing {
@@ -146,9 +148,62 @@ export function sampleSplash(
       const x = Math.round(vx * flight);
       const y = Math.round(depth);
       const alpha = 0.7 * (1 - u);
-      pixels.push({ x: x - r, y, w: 1, h: 1, color: W.shimmer, alpha });
-      pixels.push({ x: x + r, y, w: 1, h: 1, color: W.shimmer, alpha });
+      pixels.push({ x: x - r, y, w: 1, h: 1, color: W.shimmer, alpha, onWater: true });
+      pixels.push({ x: x + r, y, w: 1, h: 1, color: W.shimmer, alpha, onWater: true });
     }
   }
   return { pixels, rings };
+}
+
+export const EXIT_LIFE_MS = 1300;
+/** You have to have been in this long for getting out to splash, so dithering on the bank stays quiet. */
+export const EXIT_MIN_SWIM_MS = 400;
+
+/** Rings left in the water where someone climbed out, relative to that spot. */
+export function sampleExitRings(ageMs: number): SplashRing[] {
+  const rings: SplashRing[] = [];
+  for (let i = 0; i < 2; i++) {
+    const t = (ageMs - i * 220) / 1050;
+    if (t < 0 || t >= 1) continue;
+    const e = t * (2 - t);
+    rings.push({ x: 0, y: 0, rx: 6 + e * 18, ry: 3 + e * 9, alpha: (1 - t) * 0.55 });
+  }
+  return rings;
+}
+
+/**
+ * Water running off someone who just climbed out, relative to their feet: drops let go of the body one after another,
+ * fall, and leave a brief fleck at foot level. Thickest at first, then a last few.
+ */
+export function sampleDrips(ageMs: number, still = false): SplashPixel[] {
+  const pixels: SplashPixel[] = [];
+  if (still || ageMs < 0 || ageMs >= EXIT_LIFE_MS) return pixels;
+  const W = ART_PALETTE.water;
+  const G = 420; // px/s²
+  for (let d = 0; d < 22; d++) {
+    const t = (ageMs - hash(d, 21) ** 2 * 850) / 1000;
+    if (t < 0) continue;
+    const from = 8 + hash(d, 23) * 26;
+    const x = Math.round((hash(d, 25) * 2 - 1) * 11);
+    const landY = Math.round(hash(d, 27) * 4 - 1);
+    const fall = Math.sqrt((2 * (from + landY)) / G);
+    if (t < fall) {
+      pixels.push({
+        x,
+        y: Math.round(-from + (G * t * t) / 2),
+        w: 1,
+        h: t > fall / 2 ? 3 : 2,
+        color: d % 2 ? W.shimmer : ART_PALETTE.swatch.cream,
+        alpha: 0.95,
+      });
+    } else {
+      const u = (t - fall) / 0.22;
+      if (u >= 1) continue;
+      const r = 1 + Math.round(u * 2);
+      const alpha = 0.75 * (1 - u);
+      pixels.push({ x: x - r, y: landY, w: 1, h: 1, color: W.shimmer, alpha });
+      pixels.push({ x: x + r, y: landY, w: 1, h: 1, color: W.shimmer, alpha });
+    }
+  }
+  return pixels;
 }

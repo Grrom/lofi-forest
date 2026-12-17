@@ -42,6 +42,7 @@ import type { DayNightState } from './dayNight';
 import type { ProjectedSilhouette, SilhouetteCaster } from './castShadows';
 import { WaterGrid, type TileCoord, type WaterReflector } from './waterFx';
 import { WaterSurfaceLayer, type WaterUpdateContext } from './waterLayer';
+import { setWaterSurface } from '../systems/waterSurface';
 import { GroundFxLayer, type GroundFxUpdateContext } from './groundLayer';
 import { DEFAULT_WIND_PROFILE, evaluateWind, type WindProfile } from './wind';
 import { foliageHeaviness, heavyFoliageTint, heavySwayFactor } from './storm';
@@ -1301,6 +1302,7 @@ export function renderTiledMap(
   }
 
   // Strictly water-masked surface layer (fish, rippled sprite reflections, bridge shadow/eddies, leaves, rain ripples, sparkles)
+  setWaterSurface(map);
   const waterGrid = new WaterGrid(waterTiles, pierTiles, map.width, map.height, map.tileWidth);
   const waterReflectors: WaterReflector<Sprite>[] = shadowCasters
     .filter((c) =>

@@ -118,6 +118,8 @@ export interface SceneCharacter {
   baseSprite: Sprite;
   /** Under the waterline: no cast shadow or reflection of the whole body. */
   submerged?: boolean;
+  /** How the water mirrors them, when it isn't simply their base sprite. */
+  waterReflector?(): WaterReflector<Sprite>;
   setShadowStyle?(style: ShadowStyle): void;
   setLightTint?(tint: number): void;
 }
@@ -1467,22 +1469,14 @@ export class GameEngine {
         // bridge under-shadow & eddies, downstream leaves, rain ripples, sunlit sparkles & gliding fish
         if (this.mapRenderer.updateWater) {
           const dynamicReflectors: WaterReflector<Sprite>[] = [];
-          if (this.player?.avatar?.baseSprite && !this.player.avatar.submerged) {
-            const base = this.player.avatar.baseSprite;
-            dynamicReflectors.push({
-              source: base,
-              footX: this.player.x,
-              footY: this.player.y,
-              anchorX: base.anchor.x,
-              anchorY: base.anchor.y,
-              flipX: base.scale.x < 0 ? -1 : 1,
-              liftPx: Math.max(0, -base.y),
-              kind: 'character',
-            });
-          }
+          if (this.player?.avatar?.baseSprite) dynamicReflectors.push(this.player.avatar.waterReflector());
           for (const [, rp] of this.characters()) {
             const rpBase = rp.baseSprite;
-            if (!rpBase || rp.submerged) continue;
+            if (!rpBase) continue;
+            if (rp.waterReflector) {
+              dynamicReflectors.push(rp.waterReflector());
+              continue;
+            }
             dynamicReflectors.push({
               source: rpBase,
               footX: rp.x,

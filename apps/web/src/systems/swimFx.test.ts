@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { RING_LIFE_MS, SINK_PX, SPLASH_LIFE_MS, ringShape, sampleSplash, sinkAt } from './swimFx';
 import { swimsAt, type CollisionMap } from './collision';
-import { createSplashBuffer } from '../audio/synths';
+import { createSplashBuffer, createWaterExitBuffer } from '../audio/synths';
+import { EXIT_LIFE_MS, sampleDrips, sampleExitRings } from './swimFx';
 
 describe('sinkAt', () => {
   it('eases down to the swimming depth when wading in', () => {
@@ -75,5 +76,33 @@ describe('createSplashBuffer', () => {
       expect(d.some((v) => Math.abs(v) > 0.05)).toBe(true);
       expect(Math.abs(d[d.length - 1]!)).toBe(0);
     }
+  });
+});
+
+describe('climbing out', () => {
+  it('drips fall from the body for a moment and then stop', () => {
+    expect(sampleDrips(300).length).toBeGreaterThan(3);
+    expect(sampleDrips(300)).toEqual(sampleDrips(300));
+    expect(sampleDrips(EXIT_LIFE_MS)).toEqual([]);
+    expect(sampleDrips(300, true)).toEqual([]);
+  });
+
+  it('leaves rings that fade out', () => {
+    expect(sampleExitRings(500)).toHaveLength(2);
+    expect(sampleExitRings(EXIT_LIFE_MS)).toEqual([]);
+  });
+
+  it('has a sound that stays in range and ends silent', () => {
+    const ctx = {
+      sampleRate: 8000,
+      createBuffer: (_c: number, size: number) => {
+        const data = new Float32Array(size);
+        return { length: size, getChannelData: () => data };
+      },
+    } as unknown as AudioContext;
+    const d = createWaterExitBuffer(ctx).getChannelData(0);
+    expect(d.every((v) => Number.isFinite(v) && Math.abs(v) <= 1)).toBe(true);
+    expect(d.some((v) => Math.abs(v) > 0.05)).toBe(true);
+    expect(Math.abs(d[d.length - 1]!)).toBe(0);
   });
 });
