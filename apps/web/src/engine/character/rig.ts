@@ -11,7 +11,7 @@
 // Coordinates: x right, y up, z towards the viewer, in rig units (about a pixel at scale 1), the feet at the origin.
 // Poses are in screen terms (y negative is up). The figure faces +x with its right side towards the viewer.
 
-import type { BottomId, GenderId, GlassesId, HairId, HatId, ShoeId, TopId } from '@lofi/shared';
+import type { BangsId, BottomId, FacialId, GenderId, GlassesId, HairId, HatId, ShoeId, TopId } from '@lofi/shared';
 import { selOutPixels } from '../art/selout';
 
 export interface Pose {
@@ -86,6 +86,8 @@ export interface CharacterLook {
   hairStyle?: HairId;
   /** Changes the build and the face. Left out, it's the original neutral character. */
   gender?: GenderId;
+  facial?: FacialId;
+  bangs?: BangsId;
   glasses?: GlassesId;
   /** What's on the head, and its three materials: the main body, an accent (cuff, visor, centre) and a trim (pom-pom, button). */
   hat: HatShape;
@@ -496,7 +498,7 @@ function drawMoreHats(head: Frame3, hat: HatShape) {
 /** Hats that sit over the crown, so hair that stands up from it is tucked away. */
 const COVERS_CROWN: ReadonlySet<HatShape> = new Set<HatShape>(['beanie', 'cap', 'bucket', 'straw', 'beret', 'frog', 'mushroom', 'witch']);
 
-function drawHair(head: Frame3, style: HairId, hat: HatShape, gender: GenderId = 'neutral') {
+function drawHair(head: Frame3, style: HairId, hat: HatShape, gender: GenderId = 'neutral', bangs: BangsId = 'none') {
   const hh = (x: number, y: number, z: number) => add(head.t, mv(head.R, [x, y, z]));
   const lock = (c: V3, r: V3, part: number = PART.hair) => ellipsoid(c, head.R, r, part, MAT.hair);
   if (style === 'buzz') {
@@ -507,7 +509,11 @@ function drawHair(head: Frame3, style: HairId, hat: HatShape, gender: GenderId =
   lock(add(head.t, mv(head.R, [-1.4, 1.9, 0])), [7.5, 6.6, 7.2]);
   lock(hh(-1.8, 0.2, 0), [4.2, 4.9, 5.9]);
   // a lower, fuller fringe on the female build, which shortens the forehead without touching the head itself
-  if (gender === 'female') lock(hh(3.5, 3.5, 0), [4.1, 2.9, 5.8]);
+  if (bangs === 'straight') lock(hh(4.4, 2.5, 0), [3.4, 2.5, 6.4]);
+  else if (bangs === 'side') {
+    lock(hh(4.0, 3.3, 1.2), [3.7, 2.8, 5.2]);
+    lock(hh(4.9, 2.2, 3.2), [2.6, 1.4, 2.8]);
+  } else if (gender === 'female') lock(hh(3.5, 3.5, 0), [4.1, 2.9, 5.8]);
   else lock(hh(3.2, 4.4, 0), [4.0, 2.3, 5.6]);
   const covered = COVERS_CROWN.has(hat);
   if (style === 'bob' || style === 'long') {
@@ -592,7 +598,7 @@ function drawBody(S: Solved, look: CharacterLook) {
   sweep(B.neck.t, add(B.neck.t, mv(B.head.R, [0, 1.2, 0])), 1.4, 1.3, PART.neck, MAT.skin);
   // a big head reads better at small sizes: the face in front, hair over the top and back
   ellipsoid(B.head.t, B.head.R, [7.4, 7.0, 6.9], PART.face, MAT.skin);
-  drawHair(B.head, look.hairStyle ?? 'short', look.hat, look.gender);
+  drawHair(B.head, look.hairStyle ?? 'short', look.hat, look.gender, look.bangs);
   drawHat(B.head, look.hat);
   const slender = build.limbs;
   const arm = (A: Ik, sh: V3, up: number, el: number, fo: number, ha: number) => {
@@ -757,6 +763,21 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
       const local: V3 = [5.7, -4.0, side * 4.5], outer = mul(add(head.t, mv(head.R, local)), K)[0] < midX ? -1 : 1;
       for (const dx of [0, outer]) dab(local, dx, look.blush);
     }
+  }
+
+  if (look.facial === 'mustache') {
+    const stache = look.hair[2];
+    const put = (z: number, y: number) => {
+      const local: V3 = [7.0, y, z];
+      if (unit(mv(head.R, unit(local)))[2] < 0.12) return;
+      const p = mul(add(head.t, mv(head.R, local)), K);
+      const i = (OY - Math.round(p[1])) * BW + (OX + Math.round(p[0]));
+      if (Part[i] === PART.face) Col[i] = stache;
+    };
+    // a full lip-warmer with the ends drooping, thick enough to show on any skin
+    for (let z = -3.0; z <= 3.01; z += 0.8) put(z, -3.7);
+    for (let z = -2.2; z <= 2.21; z += 0.8) put(z, -4.5);
+    for (const z of [-3.0, -2.4, 2.4, 3.0]) put(z, -5.3);
   }
 
   // round glasses: a frame round each eye and a bridge between them, wherever the eyes show

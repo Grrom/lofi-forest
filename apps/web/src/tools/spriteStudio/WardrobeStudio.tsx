@@ -14,7 +14,7 @@ import { StorageManager } from '../../systems/StorageManager';
 import { CharacterSprite, CROPS } from '../../ui/wardrobe/CharacterSprite';
 import { ALL_ACTIONS, ALL_FACINGS } from './spriteSheetModel';
 
-type Slot = 'gender' | 'top' | 'bottom' | 'shoes' | 'hat' | 'hair' | 'glasses' | 'skin';
+type Slot = 'gender' | 'facial' | 'bangs' | 'top' | 'bottom' | 'shoes' | 'hat' | 'hair' | 'glasses' | 'skin';
 
 interface ColorField {
   label: string;
@@ -23,6 +23,8 @@ interface ColorField {
 
 const SLOTS: { id: Slot; label: string; colors: ColorField[] }[] = [
   { id: 'gender', label: 'Gender', colors: [] },
+  { id: 'facial', label: 'Facial hair (male)', colors: [] },
+  { id: 'bangs', label: 'Bangs (female)', colors: [] },
   { id: 'top', label: 'Top', colors: [{ label: 'Color', field: 'topColor' }, { label: 'Accent', field: 'topAccent' }] },
   { id: 'bottom', label: 'Bottom', colors: [{ label: 'Color', field: 'bottomColor' }] },
   { id: 'shoes', label: 'Shoes', colors: [{ label: 'Color', field: 'shoesColor' }] },

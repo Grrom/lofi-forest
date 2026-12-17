@@ -3,7 +3,7 @@
 //   pnpm --filter web art:preview <sheet> <out.png> [zoom]
 //
 // sheets: tiles | icons | trees | character | hats | grass | critters
-//         wardrobe-gender | wardrobe-tops | wardrobe-bottoms | wardrobe-shoes | wardrobe-hair | wardrobe-glasses | wardrobe-hats | wardrobe-female-hats | wardrobe-actions
+//         wardrobe-facial | wardrobe-bangs | wardrobe-gender | wardrobe-tops | wardrobe-bottoms | wardrobe-shoes | wardrobe-hair | wardrobe-glasses | wardrobe-hats | wardrobe-female-hats | wardrobe-actions
 // Open the PNG (or read it with an image-capable tool) after every change to the art code.
 
 import { writeFileSync } from 'node:fs';
@@ -24,7 +24,7 @@ import { renderPose } from '../src/engine/character/rig';
 import { CLIPS, RIG_VIEWS, mirrorOf, poseFor, viewOf } from '../src/engine/character/poses';
 import { lookFor } from '../src/engine/character/look';
 import { FEET_X, FEET_Y, FRAME_H, FRAME_W, RIG_SCALE } from '../src/engine/character/characterTextures';
-import { BOTTOM_IDS, GENDER_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, SHOE_IDS, TOP_IDS, encodeWear, type Facing, type PlayerAction, type Wear } from '@lofi/shared';
+import { BANGS_IDS, BOTTOM_IDS, GENDER_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, SHOE_IDS, TOP_IDS, encodeWear, type Facing, type PlayerAction, type Wear } from '@lofi/shared';
 
 interface Img { w: number; h: number; data: Uint8Array }
 
@@ -242,6 +242,16 @@ const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, til
     ...GENDER_IDS.map((gender) => ({ wear: { gender, glasses: 'none' as const } })),
     { wear: { gender: 'female', glasses: 'none', hair: 'bob' } },
     { wear: { gender: 'female', glasses: 'none', hair: 'long', skin: 'deep', top: 'tank', bottom: 'shorts' } },
+  ]),
+  'wardrobe-facial': () => wardrobeSheet([
+    { wear: { gender: 'male', glasses: 'none' } },
+    { wear: { gender: 'male', glasses: 'none', facial: 'mustache' } },
+    { wear: { gender: 'male', glasses: 'none', facial: 'mustache', hair: 'buzz', hairColor: 'oak', skin: 'tan' } },
+    { wear: { gender: 'male', facial: 'mustache', skin: 'deep' } },
+  ]),
+  'wardrobe-bangs': () => wardrobeSheet([
+    ...BANGS_IDS.map((bangs) => ({ wear: { gender: 'female' as const, glasses: 'none' as const, bangs } })),
+    ...BANGS_IDS.map((bangs) => ({ wear: { gender: 'female' as const, glasses: 'none' as const, bangs, hair: 'long' as const, hairColor: 'oak' as const } })),
   ]),
   'wardrobe-tops': () => wardrobeSheet(TOP_IDS.map((top) => ({ wear: { top } }))),
   'wardrobe-bottoms': () => wardrobeSheet(BOTTOM_IDS.map((bottom) => ({ wear: { bottom } }))),

@@ -13,6 +13,7 @@ export const COLOR_LABELS: Record<ColorChoice, string> = {
 
 export const ITEM_LABELS: Record<string, string> = {
   neutral: 'Neutral', male: 'Male', female: 'Female',
+  mustache: 'Mustache', straight: 'Straight', side: 'Side-swept',
   tee: 'Tee', longsleeve: 'Long sleeve', hoodie: 'Hoodie', sweater: 'Sweater', striped: 'Striped', flannel: 'Flannel', tank: 'Tank',
   sweatpants: 'Sweatpants', jeans: 'Jeans', shorts: 'Shorts', cargos: 'Cargos', overalls: 'Overalls', skirt: 'Skirt',
   sneakers: 'Sneakers', boots: 'Boots', sandals: 'Sandals',

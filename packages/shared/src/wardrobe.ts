@@ -9,6 +9,8 @@ export const SHOE_IDS = ['sneakers', 'boots', 'sandals'] as const;
 export const GLASSES_IDS = ['round', 'none', 'square', 'shades'] as const;
 export const HAIR_IDS = ['short', 'buzz', 'bob', 'long', 'ponytail', 'bun', 'curly'] as const;
 export const GENDER_IDS = ['neutral', 'male', 'female'] as const;
+export const FACIAL_IDS = ['none', 'mustache'] as const;
+export const BANGS_IDS = ['none', 'straight', 'side'] as const;
 export const SKIN_IDS = ['peach', 'porcelain', 'tan', 'brown', 'deep'] as const;
 export const COLOR_IDS = [
   'ink', 'charcoal', 'grey', 'slate', 'cream', 'tan', 'brown', 'oak', 'mustard',
@@ -23,12 +25,18 @@ export type ShoeId = (typeof SHOE_IDS)[number];
 export type GlassesId = (typeof GLASSES_IDS)[number];
 export type HairId = (typeof HAIR_IDS)[number];
 export type GenderId = (typeof GENDER_IDS)[number];
+export type FacialId = (typeof FACIAL_IDS)[number];
+export type BangsId = (typeof BANGS_IDS)[number];
 export type SkinId = (typeof SKIN_IDS)[number];
 export type ColorId = (typeof COLOR_IDS)[number];
 export type ColorChoice = (typeof COLOR_CHOICES)[number];
 
 export interface Wear {
   gender: GenderId;
+  /** Only worn by the male build. */
+  facial: FacialId;
+  /** Only worn by the female build. */
+  bangs: BangsId;
   top: TopId;
   topColor: ColorChoice;
   topAccent: ColorChoice;
@@ -48,6 +56,8 @@ export interface Wear {
 /** Every field's choices. The first choice of each is its default. */
 export const WEAR_OPTIONS: { [K in keyof Wear]: readonly Wear[K][] } = {
   gender: GENDER_IDS,
+  facial: FACIAL_IDS,
+  bangs: BANGS_IDS,
   top: TOP_IDS,
   topColor: COLOR_CHOICES,
   topAccent: COLOR_CHOICES,
@@ -66,7 +76,7 @@ export const WEAR_OPTIONS: { [K in keyof Wear]: readonly Wear[K][] } = {
 
 // Short keys keep a fully customised outfit well inside the 512-byte frame limit.
 const KEYS: Record<keyof Wear, string> = {
-  gender: 'x',
+  gender: 'x', facial: 'f', bangs: 'bg',
   top: 't', topColor: 'tc', topAccent: 'ta',
   bottom: 'b', bottomColor: 'bc',
   shoes: 's', shoesColor: 'sc',

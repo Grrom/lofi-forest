@@ -360,3 +360,35 @@ describe('eyelashes', () => {
     });
   }
 });
+
+describe('bangs', () => {
+  const EYE = 0x00ff00;
+  const eyePixels = (wear: string, view: 'front' | 'frontSide' | 'side') => {
+    const look = { ...lookFor('#b85344', 'none', wear), eye: EYE, eyeLight: undefined };
+    const p = renderPose(poseFor('idle', view, 0), look, RIG_SCALE);
+    return Array.from(p.color).filter((c) => c === EYE).length;
+  };
+  for (const view of ['front', 'frontSide', 'side'] as const) {
+    for (const bangs of ['straight', 'side']) {
+      it(`never cover an eye: ${bangs} (${view})`, () => {
+        expect(eyePixels(`x=female,g=none,bg=${bangs}`, view)).toBe(eyePixels('x=female,g=none', view));
+      });
+    }
+  }
+});
+
+describe('facial hair and bangs by gender', () => {
+  it('only the male build wears a mustache, and only the female build wears bangs', () => {
+    expect(lookFor('#b85344', 'none', 'x=male,f=mustache').facial).toBe('mustache');
+    expect(lookFor('#b85344', 'none', 'x=female,f=mustache').facial).toBe('none');
+    expect(lookFor('#b85344', 'none', 'x=neutral,f=mustache').facial).toBe('none');
+    expect(lookFor('#b85344', 'none', 'x=female,bg=side').bangs).toBe('side');
+    expect(lookFor('#b85344', 'none', 'x=male,bg=side').bangs).toBe('none');
+  });
+
+  it('a mustache changes the male render and nothing else changes it', () => {
+    const px = (wear: string) => Array.from(renderPose(poseFor('idle', 'front', 0), lookFor('#b85344', 'none', wear), RIG_SCALE).color).join();
+    expect(px('x=male,f=mustache')).not.toBe(px('x=male'));
+    expect(px('x=female,f=mustache')).toBe(px('x=female'));
+  });
+});

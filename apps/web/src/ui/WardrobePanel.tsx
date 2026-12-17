@@ -6,7 +6,7 @@ import {
 } from '../engine/character/outfitChoices';
 import { CLIPS } from '../engine/character/poses';
 import {
-  BOTTOM_IDS, COLOR_CHOICES, COLOR_IDS, GENDER_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, PUBLIC_ROOM_CODE, SHOE_IDS, SKIN_IDS, TOP_IDS,
+  BANGS_IDS, BOTTOM_IDS, COLOR_CHOICES, COLOR_IDS, FACIAL_IDS, GENDER_IDS, GLASSES_IDS, HAIR_IDS, HAT_IDS, PUBLIC_ROOM_CODE, SHOE_IDS, SKIN_IDS, TOP_IDS,
   decodeWear, sanitizeName, type ColorChoice, type Facing, type Outfit, type PlayerAction,
 } from '@lofi/shared';
 import { parseRoomParam } from '../net/createTransport';
@@ -286,6 +286,16 @@ export function WardrobePanel({
                     ))}
                   </div>
                 </fieldset>
+                {wear.gender === 'male' && (
+                  <Items label="Facial hair" ids={FACIAL_IDS} selected={wear.facial} crop={CROPS.head}
+                    preview={(facial) => withWear(bare, { facial, glasses: 'none' })}
+                    onPick={(facial) => setOutfit((o) => withWear(o, { facial }))} />
+                )}
+                {wear.gender === 'female' && (
+                  <Items label="Bangs" ids={BANGS_IDS} selected={wear.bangs} crop={CROPS.head}
+                    preview={(bangs) => withWear(bare, { bangs, glasses: 'none' })}
+                    onPick={(bangs) => setOutfit((o) => withWear(o, { bangs }))} />
+                )}
                 <Items label="Hair" ids={HAIR_IDS} selected={wear.hair} crop={CROPS.head}
                   preview={(hair) => withWear(bare, { hair })}
                   onPick={(hair) => setOutfit((o) => withWear(o, { hair }))} />

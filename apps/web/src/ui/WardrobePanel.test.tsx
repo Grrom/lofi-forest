@@ -157,6 +157,26 @@ describe('WardrobePanel', () => {
     expect(outfit().wear).toBe('x=female,h=curly');
   });
 
+  it('offers a mustache to Male only and bangs to Female only', () => {
+    const has = (name: string) => screen.queryByRole('button', { name }) !== null;
+    render(<WardrobePanel />);
+    openTab('Body');
+    expect(has('Facial hair: Mustache') || has('Bangs: Straight')).toBe(false);
+    click('Gender: Male');
+    expect(has('Facial hair: Mustache')).toBe(true);
+    expect(has('Bangs: Straight')).toBe(false);
+    click('Facial hair: Mustache');
+    expect(outfit().wear).toBe('x=male,f=mustache');
+    click('Gender: Female');
+    expect(has('Facial hair: Mustache')).toBe(false);
+    click('Bangs: Side-swept');
+    // the mustache choice is remembered (it just isn't drawn on a female build)
+    expect(outfit().wear).toBe('x=female,f=mustache,bg=side,h=bob');
+    click('Gender: Male');
+    expect(has('Bangs: Side-swept')).toBe(false);
+    expect(screen.getByRole('button', { name: 'Facial hair: Mustache' }).getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('Reset returns to the original character', () => {
     render(<WardrobePanel />);
     click('Top: Flannel');

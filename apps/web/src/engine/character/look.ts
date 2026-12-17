@@ -158,6 +158,9 @@ export function lookFor(colorHex?: string, hatId?: string, wearCode?: string): C
     hair: dyed(w.hairColor, HAIR),
     hairStyle: w.hair,
     gender: w.gender,
+    // each is only worn by the build it belongs to, but stays chosen if you switch and switch back
+    facial: w.gender === 'male' ? w.facial : 'none',
+    bangs: w.gender === 'female' ? w.bangs : 'none',
     top: w.top,
     shirt: dyed(w.topColor, SHIRTS[resolveShirt(colorHex)]),
     topAccent: dyed(w.topAccent, TOP_ACCENTS[w.top]),
