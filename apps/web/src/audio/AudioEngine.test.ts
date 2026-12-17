@@ -125,6 +125,8 @@ describe('AudioEngine', () => {
     expect((engine.biomeGains as any).campfire).toBeUndefined();
 
     // Emit biomeChanged to pub
+    engine.setWeather('downpour');
+    (engine.biomeGains.rain.gain.linearRampToValueAtTime as any).mockClear();
     gameEvents.emit('biomeChanged', { biome: 'pub' });
 
     // Pub mix: pub 1, rain 0.35 through a 900 Hz low-pass, forest 0
@@ -137,6 +139,21 @@ describe('AudioEngine', () => {
   });
 
   // Acceptance criterion:
+  it('rain volume follows the weather, not the biome', () => {
+    mockCtx.currentTime = 3;
+    const ramp = engine.biomeGains.rain.gain.linearRampToValueAtTime as any;
+
+    engine.setWeather('clear');
+    ramp.mockClear();
+    engine.setBiome('lake');
+    expect(ramp).toHaveBeenLastCalledWith(0, 4.5);
+
+    engine.setWeather('downpour');
+    ramp.mockClear();
+    engine.setBiome('forest');
+    expect(ramp).toHaveBeenLastCalledWith(1, 4.5);
+  });
+
   // Test: a null rain buffer creates a noise source.
   it('a null rain buffer creates a noise source', async () => {
     // mockLoader returns null for 'rain'

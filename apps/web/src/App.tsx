@@ -96,7 +96,7 @@ export default function App({ search }: { search?: string } = {}) {
     () => gameEngine?.atmosphere?.currentBiome ?? 'forest'
   );
   const [autoWeatherPhase, setAutoWeatherPhase] = useState<WeatherPhase>(
-    () => evaluateWeather('auto', gameEngine?.atmosphere?.currentBiome ?? 'forest', false).phase
+    () => evaluateWeather('auto').phase
   );
   const [connectionStatus, setConnectionStatus] = useState<TransportStatus>('connected');
   const [assignedName, setAssignedName] = useState<string | null>(
@@ -284,12 +284,12 @@ export default function App({ search }: { search?: string } = {}) {
 
   useEffect(() => {
     if (prefs.weather !== 'auto') return;
-    setAutoWeatherPhase(evaluateWeather('auto', currentBiome, false).phase);
+    setAutoWeatherPhase(evaluateWeather('auto').phase);
     const id = setInterval(() => {
-      setAutoWeatherPhase(evaluateWeather('auto', currentBiome, false).phase);
+      setAutoWeatherPhase(evaluateWeather('auto').phase);
     }, 2000);
     return () => clearInterval(id);
-  }, [prefs.weather, currentBiome]);
+  }, [prefs.weather]);
 
   const handleTimeOfDay = (next: TimeOfDaySetting) => {
     if (gameEngine?.setTimeOfDay) {

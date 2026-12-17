@@ -747,7 +747,7 @@ export class Atmosphere {
   }
 
   public getWeatherState(nowMs = Date.now(), worldX = 0): WeatherState {
-    return evaluateWeather(this.weather, this.currentBiome, this.isInterior, nowMs, worldX);
+    return evaluateWeather(this.weather, this.isInterior, nowMs, worldX);
   }
 
   /** How well a campfire burns in the current wet (1 dry, 0 drowned); indoor hearths are never wet. */

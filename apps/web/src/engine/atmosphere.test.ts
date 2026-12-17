@@ -97,15 +97,16 @@ describe('Atmosphere', () => {
     expect(dynamicContainer.children).toHaveLength(0);
   });
 
-  it('rain is active while camera is in lake and responds to setWeather (suppressed indoors)', () => {
+  it('rain does not depend on the biome and responds to setWeather (suppressed indoors)', () => {
     const layer = new Container();
     const atmosphere = new Atmosphere(layer);
 
-    atmosphere.setBiome('forest');
-    expect(atmosphere.isRaining()).toBe(false);
-
-    atmosphere.setBiome('lake');
-    expect(atmosphere.isRaining()).toBe(true);
+    for (let t = 0; t < 6 * 3600_000; t += 60_000) {
+      atmosphere.setBiome('forest');
+      const inForest = atmosphere.isRaining(t);
+      atmosphere.setBiome('lake');
+      expect(atmosphere.isRaining(t)).toBe(inForest);
+    }
 
     atmosphere.setWeather('clear');
     expect(atmosphere.isRaining()).toBe(false);
@@ -188,6 +189,7 @@ describe('Atmosphere', () => {
     cam.lookAt(400, 300);
     const container = new Container();
     const atmosphere = new Atmosphere(container);
+    atmosphere.setWeather('clear');
     const veil = () => container.children.find((c) => c.label === 'fogVeil')!;
     const banks = () => container.children.find((c) => c.label === 'fogBanks')!.children.filter((c) => c.visible).length;
 
@@ -222,7 +224,7 @@ describe('Atmosphere', () => {
     const cam = new Camera();
     cam.updateViewport(800, 600);
     cam.lookAt(400, 300);
-    const run = (weather: 'auto' | 'clear' | 'rain', timeOfDay: 'dawn' | 'night' | 'day') => {
+    const run = (weather: 'clear' | 'rain', timeOfDay: 'dawn' | 'night' | 'day') => {
       const atmosphere = new Atmosphere(new Container());
       atmosphere.setWeather(weather);
       atmosphere.setTimeOfDay(timeOfDay);
@@ -231,10 +233,9 @@ describe('Atmosphere', () => {
       atmosphere.destroy();
       return level;
     };
-    expect(run('auto', 'dawn')).toBeGreaterThan(0.5);
-    expect(run('clear', 'dawn')).toBe(run('auto', 'dawn'));
+    expect(run('clear', 'dawn')).toBeGreaterThan(0.5);
     expect(run('clear', 'night')).toBeGreaterThan(0.4);
-    expect(run('auto', 'day')).toBe(0);
+    expect(run('clear', 'day')).toBe(0);
     expect(run('rain', 'dawn')).toBe(0);
   });
 
@@ -267,6 +268,7 @@ describe('Atmosphere', () => {
 
   it('tint fades in for rain or focus and out again, and rain is 1×3 streaks', () => {
     const atmosphere = new Atmosphere(new Container());
+    atmosphere.setWeather('clear');
     expect(atmosphere.stepTint(1)).toBe(0);
 
     atmosphere.setWeather('rain');

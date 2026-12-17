@@ -1,6 +1,6 @@
 import type { BiomeDef, BiomeId, BiomeRoomTone, FootstepSurface } from '@lofi/shared';
 import { StorageManager, type VolumePrefs } from '../systems/StorageManager';
-import { RAIN_AUDIO_GAIN, evaluateWeather, windProfileForWeather, type WeatherSetting } from '../engine/weather';
+import { RAIN_AUDIO_GAIN, evaluateWeather, windProfileForWeather, type WeatherPhase, type WeatherSetting } from '../engine/weather';
 import { evaluateWind } from '../engine/wind';
 import { gameEvents } from '../engine/events';
 import { assetLoader, type AssetLoader } from '../engine/assets/AssetLoader';
@@ -469,6 +469,8 @@ export class AudioEngine {
   private currentBiomeId: BiomeId = 'forest';
   private weatherSetting: WeatherSetting = StorageManager.get().weather;
   private isInteriorMap = false;
+  /** The weather phase the rain sound is currently mixed for. */
+  private rainPhase: WeatherPhase = 'clear';
   private windTimer: ReturnType<typeof setInterval> | null = null;
 
   // BGM Queue
@@ -497,7 +499,7 @@ export class AudioEngine {
     this.customAssetLoader = loader;
     this.emitters = new EmitterManager(loader, 0.08, (worldX, nowMs) => {
       if (this.isInteriorMap) return 0;
-      const outdoor = evaluateWeather(this.weatherSetting, this.currentBiomeId, false, nowMs, worldX);
+      const outdoor = evaluateWeather(this.weatherSetting, false, nowMs, worldX);
       return evaluateWind(nowMs, worldX, windProfileForWeather(outdoor.phase), false).gust;
     });
 
@@ -670,19 +672,16 @@ export class AudioEngine {
           this.currentBiomeId,
           this.customAssetLoader.getCatalog()?.biomes
         );
-    const initOutdoor = evaluateWeather(this.weatherSetting, this.currentBiomeId, false);
+    const initOutdoor = evaluateWeather(this.weatherSetting, false);
+    this.rainPhase = initOutdoor.phase;
     const initMuffled = this.isInteriorMap || initMix.rainFilterCutoff < 20000;
     const initWind = evaluateWind(Date.now(), 0, initOutdoor.windProfile, false);
     forestGain.gain.value = initMix.forest;
     rainBiomeGain.gain.value =
-      this.weatherSetting === 'auto'
-        ? initMix.rain
-        : RAIN_AUDIO_GAIN[this.weatherSetting] * (initMuffled ? 0.35 : 1);
+      RAIN_AUDIO_GAIN[initOutdoor.phase] * (initMuffled ? 0.35 : 1);
     pubGain.gain.value = initMix.pub;
     rainFilter.frequency.value =
-      this.weatherSetting === 'auto'
-        ? initMix.rainFilterCutoff
-        : initMuffled
+      initMuffled
           ? 900
           : 20000;
     windGain.gain.value = this.targetWindGain(initWind.gust, initMuffled);
@@ -981,6 +980,7 @@ export class AudioEngine {
   public setBiome(biome: BiomeId): void {
     this.currentBiomeId = biome;
     if (!this.ctx || !this.biomeGains) return;
+    this.rainPhase = evaluateWeather(this.weatherSetting).phase;
 
     const biomeDef = this.resolveBiomeDef(biome);
     const mix = biomeDef
@@ -991,15 +991,9 @@ export class AudioEngine {
 
     const isMuffled = this.isInteriorMap || mix.rainFilterCutoff < 20000;
     const rainTarget =
-      this.weatherSetting === 'auto'
-        ? mix.rain
-        : RAIN_AUDIO_GAIN[this.weatherSetting] * (isMuffled ? 0.35 : 1);
+      RAIN_AUDIO_GAIN[this.rainPhase] * (isMuffled ? 0.35 : 1);
     const rainCutoff =
-      this.weatherSetting === 'auto'
-        ? mix.rainFilterCutoff
-        : isMuffled
-          ? 900
-          : 20000;
+      isMuffled ? 900 : 20000;
 
     const targets: [BiomeAmbienceChannel, number][] = [
       ['forest', mix.forest],
@@ -1111,7 +1105,10 @@ export class AudioEngine {
   private startWindTimer(): void {
     if (this.windTimer !== null) return;
     this.windTimer = setInterval(() => {
-      this.updateWindAudio(Date.now());
+      const now = Date.now();
+      // automatic weather changes on its own: remix the rain when it does
+      if (evaluateWeather(this.weatherSetting, false, now).phase !== this.rainPhase) this.syncWeatherAudio(now);
+      else this.updateWindAudio(now);
     }, WIND_UPDATE_INTERVAL_MS);
   }
 
@@ -1151,7 +1148,7 @@ export class AudioEngine {
   public updateWindAudio(nowMs = Date.now(), isMuffled = this.isCurrentZoneMuffled()): void {
     if (!this.ctx || !this.windGain) return;
     const listenerX = this.emitters.getLastListener()?.x ?? 0;
-    const outdoor = evaluateWeather(this.weatherSetting, this.currentBiomeId, false, nowMs, listenerX);
+    const outdoor = evaluateWeather(this.weatherSetting, false, nowMs, listenerX);
     const profile = windProfileForWeather(outdoor.phase);
     const wind = evaluateWind(nowMs, listenerX, profile, false);
 
@@ -1166,6 +1163,7 @@ export class AudioEngine {
 
   public syncWeatherAudio(nowMs = Date.now()): void {
     if (!this.ctx || !this.biomeGains) return;
+    this.rainPhase = evaluateWeather(this.weatherSetting, false, nowMs).phase;
     const biomeDef = this.resolveBiomeDef(this.currentBiomeId);
     const mix = biomeDef
       ? biomeDef.ambience
@@ -1174,15 +1172,9 @@ export class AudioEngine {
     const now = this.ctx.currentTime;
     const rampEnd = now + BIOME_RAMP_SEC;
     const rainTarget =
-      this.weatherSetting === 'auto'
-        ? mix.rain
-        : RAIN_AUDIO_GAIN[this.weatherSetting] * (isMuffled ? 0.35 : 1);
+      RAIN_AUDIO_GAIN[this.rainPhase] * (isMuffled ? 0.35 : 1);
     const rainCutoff =
-      this.weatherSetting === 'auto'
-        ? mix.rainFilterCutoff
-        : isMuffled
-          ? 900
-          : 20000;
+      isMuffled ? 900 : 20000;
     rampAudioParam(this.biomeGains.rain?.gain, rainTarget, now, rampEnd);
     if (this.rainFilter) {
       rampAudioParam(this.rainFilter.frequency, rainCutoff, now, rampEnd);
