@@ -2,7 +2,18 @@ import { getInnerAAColor, getSelOutColor } from '../art/selout';
 import { describe, it, expect } from 'vitest';
 import type { PlayerAction } from '@lofi/shared';
 import { jointsOf, renderPose } from './rig';
-import { CLIPS, RIG_VIEWS, RUNJUMP_STEPS, RUNJUMP_VARIANTS, frameAt, mirrorOf, poseFor, viewOf } from './poses';
+import {
+  CELEBRATE_STEPS,
+  CELEBRATE_VARIANTS,
+  CLIPS,
+  RIG_VIEWS,
+  RUNJUMP_STEPS,
+  RUNJUMP_VARIANTS,
+  frameAt,
+  mirrorOf,
+  poseFor,
+  viewOf,
+} from './poses';
 import { lookFor, parseHex, resolveShirt } from './look';
 import { FEET_X, FEET_Y, FRAME_H, FRAME_W, RIG_SCALE } from './characterTextures';
 
@@ -24,8 +35,9 @@ describe('character rig', () => {
           const p = renderPose(poseFor(action, view, i), look, RIG_SCALE);
           const b = bounds(p);
           expect(p.n).toBeGreaterThan(80);
-          // reaches the ground (a jump's airborne frames tuck the legs up, so they only have to stay close to it)
-          expect(b.y1).toBeGreaterThanOrEqual(action === 'jump' || action === 'runjump' ? -6 : 0);
+          // reaches the ground (airborne jump and celebrate frames tuck the legs up, so they only have to stay close to it)
+          const airborne = action === 'jump' || action === 'runjump' || action === 'celebrate';
+          expect(b.y1).toBeGreaterThanOrEqual(airborne ? -6 : 0);
           expect(b.y1).toBeLessThanOrEqual(2);
           expect(b.y0).toBeGreaterThanOrEqual(-FEET_Y);
           expect(b.x0).toBeGreaterThanOrEqual(-FEET_X);
@@ -325,6 +337,86 @@ describe('character poses', () => {
         expect(Array.from(a.xs), `variant ${v} step ${s}->${s + 1}`).not.toEqual(Array.from(b.xs));
       }
     }
+  });
+
+  it('celebrate syncs two alternating 10-step (1000 ms) leaps with airborne foot tuck, grounded landing crouch, and high V-cheer arms', () => {
+    expect(CLIPS.celebrate.frames).toBe(CELEBRATE_STEPS * CELEBRATE_VARIANTS);
+    expect(CLIPS.celebrate.frameMs * CELEBRATE_STEPS).toBe(1000);
+
+    for (const view of RIG_VIEWS) {
+      for (let i = 0; i < CLIPS.celebrate.frames; i++) {
+        const pose = poseFor('celebrate', view, i);
+        const j = jointsOf(pose);
+        for (const side of j.sides) {
+          const reach = Math.hypot(
+            side.hand[0] - side.shoulder[0],
+            side.hand[1] - side.shoulder[1],
+            side.hand[2] - side.shoulder[2]
+          );
+          expect(reach, `celebrate ${view} frame ${i} arm bend`).toBeLessThan(8.48);
+        }
+        const b = bounds(renderPose(pose, look, RIG_SCALE));
+        const step = i % CELEBRATE_STEPS;
+        if (step >= 7) {
+          // landing cushion & coil steps plant feet firmly on the ground
+          expect(b.y1, `celebrate ${view} step ${step} grounded`).toBeGreaterThanOrEqual(0);
+          expect(b.y1).toBeLessThanOrEqual(2);
+        } else if (step === 2 || step === 3) {
+          // apex steps tuck both feet off the ground
+          expect(b.y1, `celebrate ${view} step ${step} airborne tuck`).toBeLessThan(0);
+        }
+      }
+    }
+
+    // Variant 0 (step 2) punches right hand higher; Variant 1 (step 12) mirrors to punch left hand higher
+    const apex0 = jointsOf(poseFor('celebrate', 'front', 2));
+    const apex1 = jointsOf(poseFor('celebrate', 'front', CELEBRATE_STEPS + 2));
+    expect(apex0.sides[0].hand[1]).toBeGreaterThan(22);
+    expect(apex0.sides[1].hand[1]).toBeGreaterThan(20);
+    expect(apex0.sides[0].hand[1]).toBeGreaterThan(apex0.sides[1].hand[1]);
+    expect(apex1.sides[1].hand[1]).toBeGreaterThan(apex1.sides[0].hand[1]);
+  });
+
+  it('vibe, sit, and sleep orient limbs to every view, keep elbows flexed, and evolve across their loops', () => {
+    for (const action of ['vibe', 'sit', 'sleep'] as const) {
+      for (const view of RIG_VIEWS) {
+        for (let i = 0; i < CLIPS[action].frames; i++) {
+          const j = jointsOf(poseFor(action, view, i));
+          for (const side of j.sides) {
+            const reach = Math.hypot(
+              side.hand[0] - side.shoulder[0],
+              side.hand[1] - side.shoulder[1],
+              side.hand[2] - side.shoulder[2]
+            );
+            expect(reach, `${action} ${view} frame ${i} arm reach`).toBeLessThan(8.45);
+          }
+        }
+      }
+    }
+
+    // Vibe alternates hip sway, shoulder roll, and toe-tap ankle lift between beats 1 and 5
+    const vibe1 = jointsOf(poseFor('vibe', 'front', 1));
+    const vibe5 = jointsOf(poseFor('vibe', 'front', 5));
+    expect(vibe1.sides[1].ankle[1]).toBeGreaterThan(vibe1.sides[0].ankle[1] + 1);
+    expect(vibe5.sides[0].ankle[1]).toBeGreaterThan(vibe5.sides[1].ankle[1] + 1);
+    expect(Math.sign(vibe1.sides[0].shoulder[1] - vibe1.sides[1].shoulder[1])).toBe(
+      -Math.sign(vibe5.sides[0].shoulder[1] - vibe5.sides[1].shoulder[1])
+    );
+
+    // Sit and sleep extend feet forward along the facing direction (+z in front, -z in back) instead of sideways
+    for (const action of ['sit', 'sleep'] as const) {
+      const front = jointsOf(poseFor(action, 'front', 0));
+      const back = jointsOf(poseFor(action, 'back', 0));
+      expect(front.sides[0].ankle[2]).toBeGreaterThan(2.5);
+      expect(front.sides[1].ankle[2]).toBeGreaterThan(2.5);
+      expect(back.sides[0].ankle[2]).toBeLessThan(-2.5);
+      expect(back.sides[1].ankle[2]).toBeLessThan(-2.5);
+    }
+
+    // Sleep nods the head lower than sit
+    const sitCrown = renderPose(poseFor('sit', 'side', 0), look, RIG_SCALE).crown[1];
+    const sleepCrown = renderPose(poseFor('sleep', 'side', 7), look, RIG_SCALE).crown[1];
+    expect(sleepCrown).toBeGreaterThan(sitCrown);
   });
 });
 

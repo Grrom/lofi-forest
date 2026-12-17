@@ -18,6 +18,8 @@ export interface ActionClip {
 
 export const RUNJUMP_STEPS = 6;
 export const RUNJUMP_VARIANTS = 3;
+export const CELEBRATE_STEPS = 10;
+export const CELEBRATE_VARIANTS = 2;
 
 export const CLIPS: Record<PlayerAction, ActionClip> = {
   idle: { frames: 4, frameMs: 400 },
@@ -27,9 +29,10 @@ export const CLIPS: Record<PlayerAction, ActionClip> = {
   jump: { frames: 6, frameMs: 87 },
   runjump: { frames: RUNJUMP_STEPS * RUNJUMP_VARIANTS, frameMs: 87 },
   vibe: { frames: 8, frameMs: 110 },
-  sit: { frames: 4, frameMs: 500 },
-  sleep: { frames: 4, frameMs: 600 },
-  celebrate: { frames: 4, frameMs: 150 },
+  sit: { frames: 8, frameMs: 360 },
+  sleep: { frames: 8, frameMs: 450 },
+  // two alternating 10-step (1000 ms) cheer leaps synced 1:1 with ProceduralAnimator's 1000 ms bounce arcs
+  celebrate: { frames: CELEBRATE_STEPS * CELEBRATE_VARIANTS, frameMs: 100 },
   // 4-frame breaststroke cycle: arms pull forward then back, pace-scaled like walk/run
   swim: { frames: 4, frameMs: 300 },
 };
@@ -795,37 +798,384 @@ export function poseFor(action: PlayerAction, view: RigView, i: number): Pose {
       };
     }
     case 'vibe': {
-      // a little dance: bob on the beat, hands up and down in turn, a sway
+      // Two-beat lofi groove (frames 0..3 sway right, 4..7 sway left): double-time knee bounce + head nod on the
+      // downbeats (i = 1, 5), alternating toe/heel tap on the unweighted foot while the stance foot stays grounded,
+      // and phase-lagged bent forearms grooving with ribcage twist and shoulder roll across every view.
+      const d = LEAN_DIR[view], cd = Math.cos(d), sd = Math.sin(d);
+      const at = (ahead: number, out: number): [number, number] => [ahead * cd - out * sd, ahead * sd + out * cd];
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const toPose = (sx: number, wz: number): [number, number] => [sx * cy + wz * sy, wz * cy - sx * sy];
+      const diag = view === 'frontSide';
+      const endOn = view === 'front' || view === 'back';
+
+      const k = [
+        { sway: 0.45, crouch: 0.9, nod: 0.12, sh: 0.45, rArm: 0.3, rLift: 2.8, lArm: -0.25, lLift: 0.4, rUp: 0, rP: 0, lUp: 0.6, lP: -12 },
+        { sway: 1.0, crouch: 2.2, nod: 0.52, sh: 0.95, rArm: 0.7, rLift: 5.2, lArm: -0.5, lLift: 0.8, rUp: 0, rP: 0, lUp: 1.6, lP: -22 },
+        { sway: 0.7, crouch: 1.2, nod: 0.15, sh: 0.65, rArm: 0.5, rLift: 3.9, lArm: -0.25, lLift: 1.4, rUp: 0, rP: 0, lUp: 0.8, lP: -14 },
+        { sway: 0.12, crouch: 0.25, nod: -0.25, sh: 0.08, rArm: 0.1, rLift: 1.6, lArm: 0.1, lLift: 1.6, rUp: 0, rP: 0, lUp: 0, lP: 0 },
+        { sway: -0.45, crouch: 0.9, nod: 0.12, sh: -0.45, rArm: -0.25, rLift: 0.4, lArm: 0.3, lLift: 2.8, rUp: 0.6, rP: -12, lUp: 0, lP: 0 },
+        { sway: -1.0, crouch: 2.2, nod: 0.52, sh: -0.95, rArm: -0.5, rLift: 0.8, lArm: 0.7, lLift: 5.2, rUp: 1.6, rP: -22, lUp: 0, lP: 0 },
+        { sway: -0.7, crouch: 1.2, nod: 0.15, sh: -0.65, rArm: -0.25, rLift: 1.4, lArm: 0.5, lLift: 3.9, rUp: 0.8, rP: -14, lUp: 0, lP: 0 },
+        { sway: -0.12, crouch: 0.25, nod: -0.25, sh: -0.08, rArm: 0.1, rLift: 1.6, lArm: 0.1, lLift: 1.6, rUp: 0, rP: 0, lUp: 0, lP: 0 },
+      ][i % 8]!;
+
+      let sxR: number, wzR: number, sxL: number, wzL: number;
+      if (view === 'back') {
+        sxR = 2.3 + k.sway * 0.7; wzR = -k.rUp * 0.5;
+        sxL = -2.3 + k.sway * 0.7; wzL = -k.lUp * 0.5;
+      } else if (view === 'backSide') {
+        sxR = 1.45 + k.sway * 0.55 + k.rUp * 0.5; wzR = 1.85 - k.rUp * 0.5;
+        sxL = -1.25 + k.sway * 0.55 + k.lUp * 0.5; wzL = -1.85 - k.lUp * 0.5;
+      } else if (view === 'front') {
+        sxR = -2.5 - k.sway * 0.7; wzR = k.rUp * 0.6;
+        sxL = 2.5 - k.sway * 0.7; wzL = k.lUp * 0.6;
+      } else if (view === 'frontSide') {
+        sxR = -1.15 - k.sway * 0.45 + k.rUp * 0.6; wzR = 2.0 + k.rUp * 0.5;
+        sxL = 1.25 - k.sway * 0.45 + k.lUp * 0.6; wzL = -2.0 + k.lUp * 0.5;
+      } else {
+        sxR = -0.35 + k.rUp * 1.05; wzR = 2.2 + k.sway * 0.4;
+        sxL = 0.75 + k.lUp * 1.05; wzL = -2.2 + k.sway * 0.4;
+      }
+      const [ffx, fzz] = toPose(sxR, wzR);
+      const [fbx, bzz] = toPose(sxL, wzL);
+
+      const vibeLean = 0.5 + (k.crouch - 0.25) * 0.35;
+      const shY = 18.0 - k.crouch;
+      const span = side ? 3.5 : diag ? 3.1 : 2.6;
+      let fx: number, fz: number, bx: number, bz: number;
+      if (view === 'backSide') {
+        const cx = vibeLean * 0.48 + k.sway * 0.45;
+        [fx, fz] = toPose(cx + 5.1 + Math.max(0, k.rLift - 1.5) * 0.32 + k.rArm * 0.45, 1.8 - k.rArm * 1.4);
+        [bx, bz] = toPose(cx - 5.5 - Math.max(0, k.lLift - 1.5) * 0.32 - k.lArm * 0.35, -2.0 - k.lArm * 1.4);
+      } else {
+        const outBase = endOn ? 5.8 : diag ? 5.7 : 5.2;
+        const outR = outBase + Math.max(0, k.rLift - 1.5) * 0.32 + k.sway * 0.45;
+        const outL = -outBase - Math.max(0, k.lLift - 1.5) * 0.32 + k.sway * 0.45;
+        [fx, fz] = at(1.0 + k.rArm * span, outR);
+        [bx, bz] = at(1.0 + k.lArm * span, outL);
+      }
+      const elbow = (sSign: 1 | -1, lift: number): [number, number, number] => {
+        if (view === 'backSide') {
+          const [ex, ez] = toPose(-0.2 + sSign * (lift * 0.06), 1.35);
+          return [ex, -0.95 + lift * 0.05, ez];
+        }
+        const [ex, ez] = at(-1.0, sSign * ((diag ? 0.75 : 0.55) + lift * 0.08));
+        return [ex, -0.9 + lift * 0.05, ez];
+      };
+      const kneeBias = view === 'backSide' ? -1.2 : 0;
+      const knee = (up: number): [number, number, number] => {
+        const [kx, kz] = at(6.5 + up * 0.8, kneeBias);
+        return [kx, 0.4 + up * 0.5, kz];
+      };
+      const baseTurn = view === 'side' || view === 'frontSide' ? 24 * DEG : view === 'backSide' ? 28 * DEG : d;
+      const turnAmp = view === 'backSide' ? 7 * DEG : 15 * DEG;
       return {
-        yaw, crouch: 1 + Math.abs(s) * 1.6, twist: s * 1.5, hx: s * 0.8,
-        fx: 2 + c * 2, fy: -11 - Math.max(0, s) * 5,
-        bx: 6 - c * 2, by: -11 - Math.max(0, -s) * 5,
-        ffx: -2, fbx: 3,
+        yaw,
+        lean: vibeLean,
+        leanDir: d,
+        crouch: k.crouch,
+        turn: baseTurn - k.sh * turnAmp,
+        shoulderRoll: -k.sh * (view === 'backSide' ? 5.5 : 8.5) * DEG,
+        clavicle: view === 'backSide' ? 0.16 : 0.3,
+        hx: k.sway * 0.78,
+        hy: k.nod,
+        ffx, fzz, ffy: -4 - k.rUp,
+        fbx, bzz, fby: -4 - k.lUp,
+        fx, fy: -(shY - (6.6 - k.rLift)), fz,
+        bx, by: -(shY - (6.6 - k.lLift)), bz,
+        elbows: [elbow(1, k.rLift), elbow(-1, k.lLift)],
+        knees: [knee(k.rUp), knee(k.lUp)],
+        footYaw: view === 'side' ? 16 * DEG : d,
+        ...(view === 'front' ? { footSplay: 14 * DEG } : {}),
+        footPitch: [k.rP * DEG, k.lP * DEG],
+        depthDim: endOn,
       };
     }
     case 'sit': {
-      // sitting on a log: pelvis down, knees up, hands on the knees, a slow breath
+      // Cozy 8-step seated idle: spine and legs oriented along the character's true view heading, hands resting on the
+      // knees/thighs, soft breathing through the chest, a calm head glance, and a gentle relaxed toe rock.
+      const d = LEAN_DIR[view], cd = Math.cos(d), sd = Math.sin(d);
+      const at = (ahead: number, out: number): [number, number] => [ahead * cd - out * sd, ahead * sd + out * cd];
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const toPose = (sx: number, wz: number): [number, number] => [sx * cy + wz * sy, wz * cy - sx * sy];
+      const diag = view === 'frontSide';
+      const endOn = view === 'front' || view === 'back';
+
+      const k = [
+        { breath: 0.0, hx: 0.0, hy: 0.1, rP: 4, lP: 4, sh: 0.0 },
+        { breath: 0.55, hx: 0.16, hy: 0.04, rP: 8, lP: 4, sh: 0.12 },
+        { breath: 1.0, hx: 0.32, hy: -0.04, rP: 13, lP: 3, sh: 0.2 },
+        { breath: 0.65, hx: 0.22, hy: 0.02, rP: 9, lP: 4, sh: 0.1 },
+        { breath: 0.1, hx: 0.0, hy: 0.12, rP: 4, lP: 5, sh: 0.0 },
+        { breath: 0.5, hx: -0.18, hy: 0.06, rP: 4, lP: 9, sh: -0.12 },
+        { breath: 0.9, hx: -0.28, hy: 0.0, rP: 3, lP: 12, sh: -0.18 },
+        { breath: 0.45, hx: -0.14, hy: 0.08, rP: 4, lP: 7, sh: -0.08 },
+      ][i % 8]!;
+
+      const crouch = 4.6 - k.breath * 0.38;
+      const sitLean = 1.7 - k.breath * 0.22;
+      let ffx: number, fzz: number, fbx: number, bzz: number;
+      if (view === 'back') {
+        [ffx, fzz] = toPose(2.3, -3.5);
+        [fbx, bzz] = toPose(-2.3, -3.5);
+      } else if (view === 'backSide') {
+        [ffx, fzz] = toPose(3.6, -0.7);
+        [fbx, bzz] = toPose(1.3, -3.8);
+      } else if (view === 'front') {
+        [ffx, fzz] = toPose(-2.4, 3.8);
+        [fbx, bzz] = toPose(2.4, 3.8);
+      } else if (view === 'frontSide') {
+        [ffx, fzz] = toPose(1.6, 3.9);
+        [fbx, bzz] = toPose(3.9, 0.9);
+      } else {
+        [ffx, fzz] = toPose(4.2, 2.1);
+        [fbx, bzz] = toPose(4.5, -2.1);
+      }
+
+      const shY = 18.0 - crouch;
+      let fx: number, fz: number, bx: number, bz: number;
+      if (view === 'backSide') {
+        const cx = sitLean * 0.48;
+        [fx, fz] = toPose(cx + 3.9, 1.0);
+        [bx, bz] = toPose(cx - 3.6, -2.6);
+      } else {
+        const handOut = endOn ? 3.8 : diag ? 3.9 : 3.6;
+        [fx, fz] = at(2.8, handOut);
+        [bx, bz] = at(2.8, -handOut);
+      }
+      const elbow = (sSign: 1 | -1): [number, number, number] => {
+        if (view === 'backSide') {
+          const [ex, ez] = toPose(-0.25, 1.35);
+          return [ex, -0.8, ez];
+        }
+        const [ex, ez] = at(-1.0, sSign * 0.65);
+        return [ex, -0.8, ez];
+      };
+      const knee = (sSign: 1 | -1): [number, number, number] => {
+        const [kx, kz] = at(6.5, sSign * (endOn ? 0.45 : 0.3));
+        return [kx, 1.8, kz];
+      };
+      const baseTurn = view === 'side' || view === 'frontSide' ? 24 * DEG : view === 'backSide' ? 28 * DEG : d;
       return {
-        yaw, crouch: 4 + Math.max(0, s) * 0.4, lean: 2,
-        ffx: 4, fbx: 5, ffy: -4, fby: -4,
-        fx: 4, fy: -5.5, bx: 6, by: -5.5,
+        yaw,
+        lean: sitLean,
+        leanDir: d,
+        crouch,
+        turn: baseTurn - k.sh * 6 * DEG,
+        shoulderRoll: -k.sh * 3 * DEG,
+        hx: k.hx,
+        hy: k.hy,
+        ffx, fzz, ffy: -4,
+        fbx, bzz, fby: -4,
+        fx, fy: -(shY - 6.7), fz,
+        bx, by: -(shY - 6.7), bz,
+        elbows: [elbow(1), elbow(-1)],
+        knees: [knee(1), knee(-1)],
+        footYaw: view === 'side' ? 14 * DEG : d,
+        footSplay: 14 * DEG,
+        footPitch: [k.rP * DEG, k.lP * DEG],
+        depthDim: endOn,
       };
     }
     case 'sleep': {
-      // dozing where they sit: head dropped, eyes shut, breathing
+      // Cozy 8-step seated nap: curled gently forward along the view heading with eyes shut, hands tucked warmly in the
+      // lap, and a slow asymmetric breath (inhale 0..3 lifts the chest slightly; sleepy exhale 4..7 nods the head deeper).
+      const d = LEAN_DIR[view], cd = Math.cos(d), sd = Math.sin(d);
+      const at = (ahead: number, out: number): [number, number] => [ahead * cd - out * sd, ahead * sd + out * cd];
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const toPose = (sx: number, wz: number): [number, number] => [sx * cy + wz * sy, wz * cy - sx * sy];
+      const diag = view === 'frontSide';
+      const endOn = view === 'front' || view === 'back';
+
+      // exhale: 0 = top of inhale, 1 = deepest sleepy exhale nod
+      const exhale = [0.65, 0.3, 0.05, 0.0, 0.25, 0.6, 0.9, 1.0][i % 8]!;
+      const crouch = 4.55 + exhale * 0.55;
+      const napLean = 2.85 + exhale * 0.55;
+
+      let ffx: number, fzz: number, fbx: number, bzz: number;
+      if (view === 'back') {
+        [ffx, fzz] = toPose(2.15, -3.1);
+        [fbx, bzz] = toPose(-2.15, -3.1);
+      } else if (view === 'backSide') {
+        [ffx, fzz] = toPose(3.3, -0.5);
+        [fbx, bzz] = toPose(1.1, -3.4);
+      } else if (view === 'front') {
+        [ffx, fzz] = toPose(-2.2, 3.3);
+        [fbx, bzz] = toPose(2.2, 3.3);
+      } else if (view === 'frontSide') {
+        [ffx, fzz] = toPose(1.4, 3.5);
+        [fbx, bzz] = toPose(3.5, 0.7);
+      } else {
+        [ffx, fzz] = toPose(3.7, 2.0);
+        [fbx, bzz] = toPose(4.0, -2.0);
+      }
+
+      const shY = 18.0 - crouch;
+      let fx: number, fz: number, bx: number, bz: number;
+      if (view === 'backSide') {
+        const cx = napLean * 0.48;
+        [fx, fz] = toPose(cx + 3.4, 1.1);
+        [bx, bz] = toPose(cx - 3.3, -2.3);
+      } else {
+        const handOut = endOn ? 3.1 : diag ? 3.2 : 2.9;
+        [fx, fz] = at(2.4, handOut);
+        [bx, bz] = at(2.4, -handOut);
+      }
+      const elbow = (sSign: 1 | -1): [number, number, number] => {
+        if (view === 'backSide') {
+          const [ex, ez] = toPose(-0.25, 1.35);
+          return [ex, -0.85, ez];
+        }
+        const [ex, ez] = at(-1.0, sSign * 0.6);
+        return [ex, -0.85, ez];
+      };
+      const knee = (sSign: 1 | -1): [number, number, number] => {
+        const [kx, kz] = at(6.2, sSign * (endOn ? 0.35 : 0.25));
+        return [kx, 1.6, kz];
+      };
+      const baseTurn = view === 'side' || view === 'frontSide' ? 24 * DEG : view === 'backSide' ? 28 * DEG : d;
       return {
-        yaw, crouch: 4 + Math.max(0, s) * 0.5, lean: 3.5, hy: 2.2 + s * 0.3, hx: 0.6, eyesClosed: true,
-        ffx: 4, fbx: 5, ffy: -4, fby: -4,
-        fx: 3, fy: -4.5, bx: 5, by: -4.5,
+        yaw,
+        lean: napLean,
+        leanDir: d,
+        crouch,
+        turn: baseTurn,
+        shoulderRoll: (0.04 + exhale * 0.04),
+        hy: 1.85 + exhale * 0.7,
+        hx: 0.52 + exhale * 0.24,
+        eyesClosed: true,
+        ffx, fzz, ffy: -4,
+        fbx, bzz, fby: -4,
+        fx, fy: -(shY - 6.4), fz,
+        bx, by: -(shY - 6.4), bz,
+        elbows: [elbow(1), elbow(-1)],
+        knees: [knee(1), knee(-1)],
+        footYaw: view === 'side' ? 12 * DEG : d,
+        footSplay: 10 * DEG,
+        footPitch: [6 * DEG, 6 * DEG],
+        depthDim: endOn,
       };
     }
     case 'celebrate': {
-      // arms thrown up, pumping
-      const pump = i % 2 === 0 ? 0 : 3;
+      // Two alternating 10-step (1000 ms) celebration leaps locked 1:1 to ProceduralAnimator's 1000 ms bounce cycle
+      // (steps 0..6 = 0..700 ms airborne jump arc; steps 7..9 = 700..1000 ms cushioned landing & coil into the next leap).
+      // Variant 0 (0..9) punches the right arm & knee high first; Variant 1 (10..19) mirrors to lead with the left side.
+      const d = LEAN_DIR[view], cd = Math.cos(d), sd = Math.sin(d);
+      const at = (ahead: number, out: number): [number, number] => [ahead * cd - out * sd, ahead * sd + out * cd];
+      const cy = Math.cos(yaw), sy = Math.sin(yaw);
+      const toPose = (sx: number, wz: number): [number, number] => [sx * cy + wz * sy, wz * cy - sx * sy];
+      const diag = view === 'frontSide';
+      const endOn = view === 'front' || view === 'back';
+
+      const idx = ((i % CLIPS.celebrate.frames) + CLIPS.celebrate.frames) % CLIPS.celebrate.frames;
+      const swap = Math.floor(idx / CELEBRATE_STEPS) === 1;
+      const step = idx % CELEBRATE_STEPS;
+
+      // 10 beats across 1000 ms:
+      // 0: spring launch | 1: fast ascent | 2: high fist-pump | 3: soaring apex swap | 4: wide float
+      // 5: trailing-arm descent | 6: touchdown contact | 7: cushioned landing squash | 8: rebound gather | 9: coil
+      const raw = [
+        { crouch: 0.2, lean: 0.3, hy: -0.2, hx: -0.18, sh: -0.4, fA: 0.2, fU: 0.5, fP: 20, bA: -0.2, bU: 0, bP: 12, fArm: 0.25, fLift: 8.2, bArm: 0.05, bLift: 6.6, spread: 2.0 },
+        { crouch: -0.6, lean: -0.35, hy: -0.42, hx: -0.38, sh: -0.75, fA: 0.65, fU: 2.8, fP: 8, bA: -0.55, bU: 2.0, bP: 34, fArm: 0.35, fLift: 13.8, bArm: -0.1, bLift: 11.6, spread: 3.8 },
+        { crouch: -1.0, lean: -0.55, hy: -0.52, hx: -0.5, sh: -0.95, fA: 0.85, fU: 4.2, fP: -12, bA: -0.7, bU: 3.6, bP: 38, fArm: 0.32, fLift: 16.0, bArm: -0.18, bLift: 12.8, spread: 4.3 },
+        { crouch: -0.9, lean: -0.4, hy: -0.46, hx: -0.25, sh: -0.45, fA: 0.55, fU: 3.8, fP: -16, bA: -0.45, bU: 3.8, bP: 34, fArm: 0.12, fLift: 14.6, bArm: 0.28, bLift: 15.2, spread: 4.5 },
+        { crouch: -0.5, lean: 0.1, hy: -0.24, hx: 0.06, sh: 0.12, fA: 0.32, fU: 2.3, fP: -6, bA: -0.2, bU: 2.3, bP: 22, fArm: 0.0, fLift: 12.4, bArm: 0.2, bLift: 13.0, spread: 4.0 },
+        { crouch: 0.0, lean: 0.6, hy: 0.0, hx: 0.12, sh: 0.28, fA: 0.15, fU: 1.0, fP: 10, bA: -0.05, bU: 0.9, bP: 12, fArm: -0.05, fLift: 8.6, bArm: 0.1, bLift: 9.0, spread: 2.6 },
+        { crouch: 1.3, lean: 1.3, hy: 0.22, hx: 0.08, sh: 0.2, fA: 0.05, fU: 0, fP: 0, bA: 0.0, bU: 0, bP: 0, fArm: -0.2, fLift: 4.0, bArm: -0.15, bLift: 4.2, spread: 1.0 },
+        { crouch: 2.8, lean: 2.1, hy: 0.45, hx: 0.0, sh: 0.05, fA: 0.0, fU: 0, fP: 0, bA: 0.0, bU: 0, bP: 0, fArm: -0.45, fLift: 1.0, bArm: -0.45, bLift: 1.0, spread: 0.2 },
+        { crouch: 2.2, lean: 1.7, hy: 0.28, hx: 0.14, sh: 0.25, fA: -0.05, fU: 0, fP: 0, bA: 0.05, bU: 0, bP: 0, fArm: -0.35, fLift: 1.8, bArm: -0.25, bLift: 2.2, spread: 0.4 },
+        { crouch: 1.1, lean: 1.0, hy: 0.05, hx: 0.2, sh: 0.35, fA: -0.1, fU: 0, fP: 4, bA: 0.1, bU: 0.3, bP: -4, fArm: 0.15, fLift: 5.0, bArm: 0.25, bLift: 5.6, spread: 1.2 },
+      ][step]!;
+
+      const rA = swap ? raw.bA : raw.fA, rU = swap ? raw.bU : raw.fU, rP = swap ? raw.bP : raw.fP;
+      const lA = swap ? raw.fA : raw.bA, lU = swap ? raw.fU : raw.bU, lP = swap ? raw.fP : raw.bP;
+      const rArm = swap ? raw.bArm : raw.fArm, rLift = swap ? raw.bLift : raw.fLift;
+      const lArm = swap ? raw.fArm : raw.bArm, lLift = swap ? raw.fLift : raw.bLift;
+      const sh = swap ? -raw.sh : raw.sh;
+      const hx = swap ? -raw.hx : raw.hx;
+
+      let sxR: number, wzR: number, sxL: number, wzL: number;
+      if (view === 'back') {
+        sxR = 2.25 - sh * 0.35; wzR = -rA * 3.1;
+        sxL = -2.25 - sh * 0.35; wzL = -lA * 3.1;
+      } else if (view === 'backSide') {
+        sxR = 1.4 + rA * 2.9; wzR = 1.85 - rA * 2.4;
+        sxL = -1.2 + lA * 2.9; wzL = -1.85 - lA * 2.4;
+      } else if (view === 'front') {
+        sxR = -2.45 + sh * 0.35; wzR = rA * 3.1;
+        sxL = 2.45 + sh * 0.35; wzL = lA * 3.1;
+      } else if (view === 'frontSide') {
+        sxR = -1.1 + rA * 2.9; wzR = 2.0 + rA * 2.2;
+        sxL = 1.1 + lA * 2.9; wzL = -2.0 + lA * 2.2;
+      } else {
+        sxR = 0.2 + rA * 3.8; wzR = 2.2;
+        sxL = 0.2 + lA * 3.8; wzL = -2.2;
+      }
+      const [ffx, fzz] = toPose(sxR, wzR);
+      const [fbx, bzz] = toPose(sxL, wzL);
+
+      const celLean = view === 'backSide' ? raw.lean * 0.8 : raw.lean;
+      const shY = 18.0 - raw.crouch;
+      const highN = Math.max(0, (rLift - 5) / 11);
+      const highF = Math.max(0, (lLift - 5) / 11);
+      const span = diag ? 2.6 : 2.2;
+      let fx: number, fz: number, bx: number, bz: number;
+      if (view === 'side') {
+        // In profile, open a clean V around the head: near arm (z > 0) cheers up behind the ear so its sleeve never
+        // crosses the cheek/eye, while far arm (z < 0, behind the head) punches up-and-forward past the brow.
+        [fx, fz] = [0.3 + rArm * 1.6 - highN * 1.85, 4.8 + raw.spread * 0.45];
+        [bx, bz] = [0.5 + lArm * 1.8 + highF * 2.6, -(4.8 + raw.spread * 0.45)];
+      } else if (view === 'backSide') {
+        const cx = Math.max(0, celLean) * 0.48;
+        [fx, fz] = toPose(cx + 4.8 + raw.spread * 0.95 + rArm * 0.35, 1.7 - rArm * 1.4);
+        [bx, bz] = toPose(cx - 5.3 - raw.spread * 0.95 + lArm * 0.3, -1.9 - lArm * 1.4);
+      } else {
+        const armOut = (endOn ? 5.2 : 5.3) + raw.spread * 0.98;
+        [fx, fz] = at(0.4 + rArm * span, armOut);
+        [bx, bz] = at(0.4 + lArm * span, -armOut);
+      }
+      const elbow = (sSign: 1 | -1, lift: number): [number, number, number] => {
+        const high = Math.max(0, (lift - 6) / 9);
+        if (view === 'side') {
+          return sSign === 1
+            ? [-1.3 - high * 0.4, -0.85 + high * 0.9, 0.6 + high * 1.1]
+            : [-0.8 + high * 1.4, -0.85 + high * 1.1, -(0.6 + high * 1.1)];
+        }
+        if (view === 'backSide') {
+          const [ex, ez] = toPose(-0.1 + sSign * high * 1.5, 1.35 - high * 0.7);
+          return [ex, -0.9 + high * 1.2, ez];
+        }
+        const [ex, ez] = at(-1.0 + high * 1.6, sSign * ((diag ? 0.75 : 0.55) + high * 2.0));
+        return [ex, -0.85 + high * 1.2, ez];
+      };
+      const kneeBias = view === 'backSide' ? -1.2 : 0;
+      const knee = (ahead: number, up: number): [number, number, number] => {
+        const [kx, kz] = at(5.0 + ahead * 2.4, kneeBias);
+        return [kx, -3.5 + Math.max(0, ahead) * 4.5 + up * 0.45, kz];
+      };
+      const baseTurn = view === 'side' || view === 'frontSide' ? 24 * DEG : view === 'backSide' ? 28 * DEG : d;
+      const turnAmp = view === 'backSide' ? 7 * DEG : 15 * DEG;
+      const highFrac = Math.max(0, (Math.max(rLift, lLift) - 6) / 10);
       return {
-        yaw, crouch: pump * 0.4,
-        fx: 1, fy: -19 + pump, bx: 7, by: -19 + pump,
-        ffx: -2, fbx: 3,
+        yaw,
+        lean: celLean,
+        leanDir: d,
+        crouch: raw.crouch,
+        turn: baseTurn - sh * turnAmp,
+        shoulderRoll: sh * (view === 'backSide' ? 5 : 9) * DEG,
+        clavicle: (view === 'backSide' ? 0.16 : 0.28) + highFrac * 0.14,
+        hy: raw.hy,
+        hx,
+        ffx, fzz, ffy: -4 - rU,
+        fbx, bzz, fby: -4 - lU,
+        fx, fy: -(shY - (6.8 - rLift)), fz,
+        bx, by: -(shY - (6.8 - lLift)), bz,
+        elbows: [elbow(1, rLift), elbow(-1, lLift)],
+        knees: [knee(rA, rU), knee(lA, lU)],
+        footYaw: view === 'side' ? 16 * DEG : d,
+        ...(view === 'front' ? { footSplay: 15 * DEG } : {}),
+        footPitch: [rP * DEG, lP * DEG],
+        depthDim: endOn,
       };
     }
     case 'swim': {

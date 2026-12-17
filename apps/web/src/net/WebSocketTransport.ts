@@ -1,4 +1,5 @@
 import type {
+  ClientChatMsg,
   ClientEmoteMsg,
   ClientHelloMsg,
   ClientStateMsg,
@@ -43,6 +44,7 @@ export class WebSocketTransport implements TransportAdapter {
   private players: Map<string, PlayerNetState> = new Map();
   private playersListeners = new Set<(players: Map<string, PlayerNetState>) => void>();
   private emoteListeners = new Set<(playerId: string, e: EmoteId) => void>();
+  private chatListeners = new Set<(playerId: string, m: string) => void>();
   private statusListeners = new Set<(status: TransportStatus) => void>();
 
   private retryCount = 0;
@@ -166,6 +168,21 @@ export class WebSocketTransport implements TransportAdapter {
       };
       this.ws.send(JSON.stringify(msg));
     }
+  }
+
+  public sendChat(m: string): void {
+    if (this.spectator) return;
+    if (this.ws && (this.ws.readyState === 1 || this.ws.readyState === this.ws.OPEN)) {
+      const msg: ClientChatMsg = { t: 'chat', m };
+      this.ws.send(JSON.stringify(msg));
+    }
+  }
+
+  public onChat(cb: (playerId: string, m: string) => void): () => void {
+    this.chatListeners.add(cb);
+    return () => {
+      this.chatListeners.delete(cb);
+    };
   }
 
   public onPlayersChange(cb: (players: Map<string, PlayerNetState>) => void): () => void {
@@ -341,6 +358,12 @@ export class WebSocketTransport implements TransportAdapter {
       case 'emote': {
         if (msg.id !== this.myId) {
           this.notifyEmote(msg.id, msg.e);
+        }
+        break;
+      }
+      case 'chat': {
+        if (msg.id !== this.myId) {
+          for (const cb of Array.from(this.chatListeners)) cb(msg.id, msg.m);
         }
         break;
       }

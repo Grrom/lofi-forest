@@ -23,6 +23,9 @@ export interface TransportAdapter {
   sendEmote(e: EmoteId): void;
   onPlayersChange(cb: (players: Map<string, PlayerNetState>) => void): () => void;
   onEmote(cb: (playerId: string, e: EmoteId) => void): () => void;
+  /** Speech bubbles: optional so older transports and test doubles keep working */
+  sendChat?(m: string): void;
+  onChat?(cb: (playerId: string, m: string) => void): () => void;
   onStatusChange(cb: (status: TransportStatus) => void): () => void;
 
   sendCabinState?(state: P2PCabinStateMsg, targetPeerId?: string): void;

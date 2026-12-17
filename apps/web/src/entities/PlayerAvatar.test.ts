@@ -256,13 +256,36 @@ describe('PlayerAvatar', () => {
     avatar.celebrate();
     expect(avatar.action).toBe('celebrate');
 
+    // Midway through first celebrate jump (350 ms elapsed): lifted off ground and shadow shrinks
+    avatar.update(0.016, start + 350);
+    expect(avatar.action).toBe('celebrate');
+    expect(avatar.baseSprite.position.y).toBeLessThan(-10);
+    expect(avatar.shadow.scale.x).toBeLessThan(1);
+
     // Midway through celebrate (1500 ms elapsed)
     avatar.update(0.016, start + 1500);
     expect(avatar.action).toBe('celebrate');
 
-    // After 3000 ms elapsed, reverts to previous action ('idle')
+    // After 3000 ms elapsed, reverts to previous action ('idle') and shadow restores to 1
     avatar.update(0.016, start + 3001);
     expect(avatar.action).toBe('idle');
+    expect(avatar.shadow.scale.x).toBe(1);
+
+    avatar.destroy();
+  });
+
+  it('setAction("celebrate") on remote avatars also starts the bounce clock and confetti burst', () => {
+    const start = 20000;
+    vi.spyOn(Date, 'now').mockReturnValue(start);
+
+    const avatar = new PlayerAvatar({ action: 'idle' });
+    avatar.setAction('celebrate');
+    expect(avatar.action).toBe('celebrate');
+    expect(avatar.particlesContainer.children.length).toBeGreaterThan(0);
+
+    avatar.update(0.016, start + 350);
+    expect(avatar.action).toBe('celebrate');
+    expect(avatar.baseSprite.position.y).toBeLessThan(-10);
 
     avatar.destroy();
   });

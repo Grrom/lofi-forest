@@ -4,11 +4,13 @@ import { WebSocket, WebSocketServer } from 'ws';
 import {
   clampToWorld,
   generateLobbyName,
+  CHAT_COOLDOWN_MS,
   MAX_FRAME_BYTES,
   parseClientMessage,
   sanitizeName,
   type Outfit,
   type PlayerNetState,
+  type ServerChatMsg,
   type ServerEmoteMsg,
   type ServerFullMsg,
   type ServerSnapMsg,
@@ -49,6 +51,7 @@ interface PlayerSession {
   ws: WebSocket;
   state: PlayerNetState | null;
   lastEmoteTime: number;
+  lastChatTime: number;
 }
 
 interface SpectatorSession {
@@ -500,6 +503,7 @@ export function createServer(options?: Partial<ServerConfig>) {
             ws,
             state: null,
             lastEmoteTime: 0,
+            lastChatTime: 0,
           };
           players.set(playerId, playerSession);
 
@@ -552,6 +556,21 @@ export function createServer(options?: Partial<ServerConfig>) {
             e: msg.e,
           };
           const payload = JSON.stringify(emoteMsg);
+          for (const client of wss.clients) {
+            if (client !== ws && client.readyState === WebSocket.OPEN) {
+              client.send(payload);
+            }
+          }
+        }
+        return;
+      }
+
+      if (msg.t === 'chat') {
+        const now = Date.now();
+        if (now - playerSession.lastChatTime >= CHAT_COOLDOWN_MS) {
+          playerSession.lastChatTime = now;
+          const chatMsg: ServerChatMsg = { t: 'chat', id: playerSession.id, m: msg.m };
+          const payload = JSON.stringify(chatMsg);
           for (const client of wss.clients) {
             if (client !== ws && client.readyState === WebSocket.OPEN) {
               client.send(payload);

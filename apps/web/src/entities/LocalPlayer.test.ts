@@ -924,4 +924,99 @@ describe('LocalPlayer', () => {
       expect(player.action).not.toBe('jump');
     });
   });
+
+  describe('triggerAction and playerActionChanged', () => {
+    it('toggles vibe, sit (anywhere on dry ground or snapping to nearby seat), sleep, and celebrate', () => {
+      const map = createMockMap();
+      const seat = map.seats[0]; // at (100, 100)
+      const player = new LocalPlayer(map, undefined, undefined, {
+        initialX: 250,
+        initialY: 250,
+        skipPixi: true,
+      });
+
+      const actionsSeen: string[] = [];
+      const unsub = gameEvents.on('playerActionChanged', ({ action }) => {
+        actionsSeen.push(action);
+      });
+
+      // 1. Vibe toggles on and off
+      expect(player.triggerAction('vibe')).toBe('vibe');
+      expect(player.action).toBe('vibe');
+      expect(player.triggerAction('vibe')).toBe('idle');
+
+      // 2. Sit away from any bench sits right in place and emits playerSat
+      const satListener = vi.fn();
+      const unsubSat = gameEvents.on('playerSat', satListener);
+      expect(player.triggerAction('sit')).toBe('sit');
+      expect(player.x).toBe(250);
+      expect(player.y).toBe(250);
+      expect(satListener).toHaveBeenCalledTimes(1);
+      expect(player.triggerAction('sit')).toBe('idle');
+
+      // 3. Sit near a seat snaps onto the seat
+      player.x = seat.x + 10;
+      player.y = seat.y + 10;
+      expect(player.triggerAction('sit')).toBe('sit');
+      expect(player.x).toBe(seat.x + TILE_SIZE / 2);
+      expect(player.y).toBe(seat.y + SEAT_FOOT_OFFSET_PX);
+
+      // 4. Nap switches directly from sit to sleep, and clicking Nap again wakes up to idle
+      expect(player.triggerAction('sleep')).toBe('sleep');
+      expect(player.triggerAction('sleep')).toBe('idle');
+
+      // 5. Celebrate runs celebrate and clicking again cancels back to previous action
+      player.triggerAction('vibe');
+      expect(player.triggerAction('celebrate', 5000)).toBe('celebrate');
+      expect(player.triggerAction('celebrate', 5500)).toBe('vibe');
+
+      expect(actionsSeen).toEqual([
+        'vibe',
+        'idle',
+        'sit',
+        'idle',
+        'sit',
+        'sleep',
+        'idle',
+        'vibe',
+        'celebrate',
+        'vibe',
+      ]);
+
+      unsubSat();
+      unsub();
+      player.destroy();
+    });
+
+    it('does not allow manual sit or sleep while swimming in water', () => {
+      const map = createMockMap();
+      (map as any).water = new Array(map.width * map.height).fill(1);
+      const player = new LocalPlayer(map, undefined, undefined, {
+        initialX: 250,
+        initialY: 250,
+        skipPixi: true,
+      });
+      player.action = 'swim';
+
+      expect(player.triggerAction('sit')).toBe('swim');
+      expect(player.triggerAction('sleep')).toBe('swim');
+
+      player.destroy();
+    });
+  });
+
+  it('say() emits a cleaned localChat once per cooldown and ignores empty text', () => {
+    const player = new LocalPlayer(createMockMap(), new Camera(), undefined, { skipPixi: true });
+    const listener = vi.fn();
+    gameEvents.on('localChat', listener);
+
+    expect(player.say('   ', 10_000)).toBe(false);
+    expect(player.say('  hello   world ', 10_000)).toBe(true);
+    expect(listener).toHaveBeenCalledWith({ message: 'hello world' });
+
+    // Too soon after the last one
+    expect(player.say('again', 10_500)).toBe(false);
+    expect(player.say('again', 12_000)).toBe(true);
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
 });

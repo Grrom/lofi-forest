@@ -3,6 +3,7 @@ import type {
   BiomeId,
   CabinPermissionMode,
   EmoteId,
+  PlayerAction,
   PlayerNetState,
   PomoBadge,
 } from '@lofi/shared';
@@ -33,7 +34,11 @@ export interface GameEventPayloads {
     hostName?: string | null;
   };
   pomoPhaseChanged: { phase: PomoBadge; endsAtMs: number | null };
+  playerActionChanged: { action: PlayerAction };
   localEmote: { emote: EmoteId };
+  localChat: { message: string };
+  /** What the local player is typing (never sent): text while the chat box is open, null when it closes */
+  chatDraft: { text: string | null };
   localInput: Record<string, never>;
   toast: { message: string; durationMs?: number };
   playersChanged: { players: Map<string, PlayerNetState> };

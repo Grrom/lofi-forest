@@ -1,6 +1,6 @@
 // Pure, Pixi-free Frog NPC behavior & habitat spawning. Frogs come out when the ground is wet: they sit by the water and
 // the puddles, croak now and then, hop from spot to spot, and spring away from anyone who walks up. Dry weather sends them
-// back to dozing by the shore. They never vanish. Wall-clock driven (nowMs), like the other NPCs.
+// back to dozing by the shore until they leave (see spawnRules.ts for when they turn up and go). Wall-clock driven (nowMs), like the other NPCs.
 
 import { TILE_SIZE } from '@lofi/shared';
 import { collectPuddleSites } from '../../engine/puddles';

@@ -1,42 +1,13 @@
 import React from 'react';
 import { EMOTE_IDS, type EmoteId } from '@lofi/shared';
-import { gameEngine } from '../engine/game';
-import { gameEvents } from '../engine/events';
 import { PixelIcon } from '../ui/hud/PixelIcon';
+import { EMOTE_DATA } from '../systems/actionsRegistry';
+import {
+  triggerLocalEmote,
+  resetStandaloneEmoteCooldown,
+} from './ActionsPanel';
 
-export const EMOTE_DATA: Record<
-  EmoteId,
-  { hotkey: string; label: string; icon: string }
-> = {
-  heart: { hotkey: '1', label: 'Heart', icon: '❤️' },
-  coffee: { hotkey: '2', label: 'Coffee', icon: '☕' },
-  music: { hotkey: '3', label: 'Music', icon: '🎵' },
-  wave: { hotkey: '4', label: 'Wave', icon: '👋' },
-  zzz: { hotkey: '5', label: 'Zzz', icon: '💤' },
-  sparkle: { hotkey: '6', label: 'Sparkle', icon: '✨' },
-};
-
-let standaloneLastEmoteTime = -Infinity;
-
-export function triggerLocalEmote(
-  emoteId: EmoteId,
-  now: number = Date.now()
-): boolean {
-  if (gameEngine?.player) {
-    return gameEngine.player.triggerEmote(emoteId, now);
-  }
-  if (now - standaloneLastEmoteTime < 1000) {
-    return false;
-  }
-  standaloneLastEmoteTime = now;
-  gameEvents.emit('localInput', {});
-  gameEvents.emit('localEmote', { emote: emoteId });
-  return true;
-}
-
-export function resetStandaloneEmoteCooldown(): void {
-  standaloneLastEmoteTime = -Infinity;
-}
+export { EMOTE_DATA, triggerLocalEmote, resetStandaloneEmoteCooldown };
 
 export function EmoteBar() {
   const handleEmoteClick = (emoteId: EmoteId) => {
@@ -68,7 +39,7 @@ export function EmoteBar() {
               handleEmoteClick(id);
             }}
           >
-            <PixelIcon name={id} />
+            <PixelIcon name={data.icon} />
             <span className="hud-muted">{data.hotkey}</span>
           </button>
         );

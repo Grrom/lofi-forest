@@ -8,6 +8,7 @@ import type {
   PomoBadge,
 } from '@lofi/shared';
 import { ART_PALETTE } from '@lofi/shared';
+import { CHAT_COOLDOWN_MS, sanitizeChat } from '@lofi/shared';
 import { PLAYER_JUMP_MS, PLAYER_RUN_SPEED_PX_S, PLAYER_SPEED_PX_S, TILE_SIZE } from '@lofi/shared';
 import type { WorldLayers } from '../engine/layers';
 import type { Camera } from '../engine/camera';
@@ -39,22 +40,19 @@ import { PlayerAvatar } from './PlayerAvatar';
 import { AfkDetector } from '../systems/AfkDetector';
 import { StorageManager } from '../systems/StorageManager';
 import { showEmote, type EmoteBubble } from './EmoteBubble';
+import { showChat } from './ChatBubble';
+import { setDraft } from './DraftBubble';
 import { pomodoroController } from '../systems/PomodoroController';
 import { facingFromVector } from '../systems/facing';
 import { mirrorOf } from '../engine/character/poses';
+import {
+  getActionFromKey,
+  getEmoteFromKey,
+  type ExpressiveActionId,
+} from '../systems/actionsRegistry';
 
 export { showEmote, type EmoteBubble } from './EmoteBubble';
-
-export function getEmoteFromKey(code: string, key?: string): EmoteId | null {
-  const k = key || code;
-  if (code === 'Digit1' || code === '1' || code === 'Numpad1' || k === '1') return 'heart';
-  if (code === 'Digit2' || code === '2' || code === 'Numpad2' || k === '2') return 'coffee';
-  if (code === 'Digit3' || code === '3' || code === 'Numpad3' || k === '3') return 'music';
-  if (code === 'Digit4' || code === '4' || code === 'Numpad4' || k === '4') return 'wave';
-  if (code === 'Digit5' || code === '5' || code === 'Numpad5' || k === '5') return 'zzz';
-  if (code === 'Digit6' || code === '6' || code === 'Numpad6' || k === '6') return 'sparkle';
-  return null;
-}
+export { getActionFromKey, getEmoteFromKey, type ExpressiveActionId };
 
 const JUMP_BUFFER_MS = 150;
 export const ACCEL_RATE = 18;
@@ -102,7 +100,17 @@ export class LocalPlayer {
   public y: number = 0;
   public biome: BiomeId = 'forest';
   public facing: Facing = 'down';
-  public action: PlayerAction = 'idle';
+  private _action: PlayerAction = 'idle';
+
+  public get action(): PlayerAction {
+    return this._action;
+  }
+
+  public set action(next: PlayerAction) {
+    if (this._action === next) return;
+    this._action = next;
+    gameEvents.emit('playerActionChanged', { action: next });
+  }
 
   public isAutoStroll: boolean = false;
   public currentPath: Array<{ x: number; y: number }> = [];
@@ -134,18 +142,21 @@ export class LocalPlayer {
   private lastDoorId: string | null = null;
   private unsubAssignedName?: () => void;
   private celebrateUntilMs = 0;
+  private celebrateTimeoutId: ReturnType<typeof setTimeout> | null = null;
   private jumpUntilMs = 0;
   private jumpAction: 'jump' | 'runjump' = 'jump';
   /** A Space press that came while still airborne counts when it lands, if it's this recent. */
   private jumpBufferedUntilMs = 0;
   private previousActionBeforeCelebrate: PlayerAction = 'idle';
   private lastEmoteTime = -Infinity;
+  private lastChatTime = -Infinity;
   /** Whether the player was in water on the previous frame, for detecting the dry→wet transition. */
   private wasInWater = false;
   /** Where and since when the current swim has been going, for the sound of climbing out. */
   private swim = { x: 0, y: 0, sinceMs: 0 };
   private unsubStorage?: () => void;
   private unsubPomo?: () => void;
+  private unsubDraft?: () => void;
 
   private onKeyDownBound?: (e: KeyboardEvent) => void;
   private onKeyUpBound?: (e: KeyboardEvent) => void;
@@ -201,6 +212,10 @@ export class LocalPlayer {
       () => this.isAutoStroll || pomodoroController.phase === 'focus'
     );
 
+    // The text being typed shows over this character, for this player only
+    this.unsubDraft = gameEvents.on('chatDraft', ({ text }) => {
+      if (this.avatar) setDraft(this.avatar, text, this.layers?.worldUiLayer);
+    });
     this.unsubPomo = gameEvents.on('pomoPhaseChanged', ({ phase }) => {
       this.setStatus(phase);
     });
@@ -341,6 +356,23 @@ export class LocalPlayer {
     return true;
   }
 
+  /** Say something: a speech bubble over this character, and over it for everyone else in the room */
+  public say(raw: string, now: number = Date.now()): boolean {
+    const message = sanitizeChat(raw);
+    if (!message || now - this.lastChatTime < CHAT_COOLDOWN_MS) return false;
+    this.lastChatTime = now;
+
+    if (this.afkDetector?.isSleeping) {
+      this.afkDetector.wakeUp();
+    }
+    gameEvents.emit('localInput', {});
+    gameEvents.emit('localChat', { message });
+    if (this.avatar) {
+      showChat(this.avatar, message, this.layers?.worldUiLayer);
+    }
+    return true;
+  }
+
   public handleKeyDown(
     code: string,
     key?: string,
@@ -377,12 +409,9 @@ export class LocalPlayer {
       return;
     }
 
-    if (code === 'KeyV') {
-      if (this.afkDetector?.isSleeping) {
-        this.afkDetector.wakeUp();
-      }
-      this.action = this.action === 'vibe' ? 'idle' : 'vibe';
-      gameEvents.emit('localInput', {});
+    const actionId = getActionFromKey(code);
+    if (actionId) {
+      this.triggerAction(actionId, now);
       return;
     }
 
@@ -464,7 +493,7 @@ export class LocalPlayer {
     this.isAutoStroll = enabled;
 
     if (enabled) {
-      if (this.action === 'sit') {
+      if (this.action === 'sit' || this.action === 'sleep' || this.action === 'vibe') {
         this.action = 'idle';
       }
       this.strollWaitUntilMs = 0;
@@ -489,7 +518,7 @@ export class LocalPlayer {
       gameEvents.emit('localInput', {});
     }
 
-    if (this.action === 'sit') {
+    if (this.action === 'sit' || this.action === 'sleep' || this.action === 'vibe') {
       this.action = 'idle';
     }
 
@@ -707,7 +736,7 @@ export class LocalPlayer {
     }
 
     this.currentPath = [];
-    if (this.action === 'sit') {
+    if (this.action === 'sit' || this.action === 'sleep' || this.action === 'vibe') {
       this.action = 'idle';
     }
     this.camera?.lookAt(this.x, this.y);
@@ -1277,12 +1306,95 @@ export class LocalPlayer {
     }
   }
 
-  public celebrate(): void {
+  public triggerAction(
+    actionId: ExpressiveActionId,
+    now: number = Date.now()
+  ): PlayerAction {
+    if (this.isAutoStroll) {
+      this.setAutoStroll(false);
+    }
+
+    const wasAction = this.action;
+    if (this.afkDetector?.isSleeping) {
+      this.afkDetector.wakeUp();
+    }
+
+    switch (actionId) {
+      case 'vibe': {
+        if (wasAction === 'vibe') {
+          this.action = 'idle';
+        } else {
+          this.currentPath = [];
+          this.velocity = { x: 0, y: 0 };
+          this.action = 'vibe';
+        }
+        break;
+      }
+      case 'sit': {
+        if (wasAction === 'sit') {
+          this.action = 'idle';
+        } else if (!this.sitNearestSeat()) {
+          if (!swimsAt(this.x, this.y, this.collisionMap)) {
+            this.currentPath = [];
+            this.velocity = { x: 0, y: 0 };
+            this.action = 'sit';
+            if (this.promptContainer) {
+              this.promptContainer.visible = false;
+            }
+            gameEvents.emit('playerSat', { biome: this.biome });
+          }
+        }
+        break;
+      }
+      case 'sleep': {
+        if (wasAction === 'sleep') {
+          this.action = 'idle';
+        } else if (!swimsAt(this.x, this.y, this.collisionMap)) {
+          this.currentPath = [];
+          this.velocity = { x: 0, y: 0 };
+          this.action = 'sleep';
+        }
+        break;
+      }
+      case 'celebrate': {
+        if (wasAction === 'celebrate') {
+          if (this.celebrateTimeoutId) {
+            clearTimeout(this.celebrateTimeoutId);
+            this.celebrateTimeoutId = null;
+          }
+          this.celebrateUntilMs = 0;
+          const prev =
+            this.previousActionBeforeCelebrate === 'celebrate'
+              ? 'idle'
+              : this.previousActionBeforeCelebrate || 'idle';
+          this.action = prev;
+        } else {
+          this.currentPath = [];
+          this.celebrate(now);
+        }
+        break;
+      }
+    }
+
+    gameEvents.emit('localInput', {});
+    return this.action;
+  }
+
+  public celebrate(now: number = Date.now()): void {
     if (this.action !== 'celebrate') {
       this.previousActionBeforeCelebrate = this.action;
     }
     this.action = 'celebrate';
-    this.celebrateUntilMs = Date.now() + 3000;
+    this.celebrateUntilMs = now + 3000;
+    if (this.celebrateTimeoutId) {
+      clearTimeout(this.celebrateTimeoutId);
+    }
+    this.celebrateTimeoutId = setTimeout(() => {
+      this.celebrateTimeoutId = null;
+      if (this.action === 'celebrate' && Date.now() >= this.celebrateUntilMs) {
+        this.action = this.previousActionBeforeCelebrate || 'idle';
+      }
+    }, 3000);
     this.avatar?.celebrate();
   }
 
@@ -1299,6 +1411,10 @@ export class LocalPlayer {
   }
 
   public destroy(): void {
+    if (this.celebrateTimeoutId) {
+      clearTimeout(this.celebrateTimeoutId);
+      this.celebrateTimeoutId = null;
+    }
     if (this.teleportTransition) {
       if (this.teleportTransition.midpointTimeoutId) {
         clearTimeout(this.teleportTransition.midpointTimeoutId);
@@ -1325,6 +1441,11 @@ export class LocalPlayer {
       this.unsubStorage();
       this.unsubStorage = undefined;
     }
+    if (this.unsubDraft) {
+      this.unsubDraft();
+      this.unsubDraft = undefined;
+    }
+    if (this.avatar) setDraft(this.avatar, null);
     if (this.unsubPomo) {
       this.unsubPomo();
       this.unsubPomo = undefined;

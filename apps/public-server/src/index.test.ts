@@ -630,6 +630,46 @@ describe('public-server integration tests', () => {
     }
   });
 
+  it('relays a cleaned chat bubble to others, rate limited, and drops empty messages', async () => {
+    const instance = await startServer(0, '127.0.0.1');
+    const clients: TestClient[] = [];
+    try {
+      const c1 = await createTestClient(instance.port, '/ws');
+      const c2 = await createTestClient(instance.port, '/ws');
+      clients.push(c1, c2);
+
+      c1.send({ t: 'hello', name: 'P1', outfit: { baseId: 'b1', hatId: 'h1', colorHex: '#fff' } });
+      const w1 = await c1.waitForMessage<ServerWelcomeMsg>((m: any) => m.t === 'welcome');
+      c2.send({ t: 'hello', name: 'P2', outfit: { baseId: 'b2', hatId: 'h2', colorHex: '#000' } });
+      await c2.waitForMessage((m: any) => m.t === 'welcome');
+
+      c1.send({ t: 'chat', m: '   ' });
+      let empty: unknown = null;
+      try {
+        empty = await c2.waitForMessage((m: any) => m.t === 'chat', 150);
+      } catch {
+        // Expected timeout
+      }
+      expect(empty).toBeNull();
+
+      c1.send({ t: 'chat', m: '  hello   there ' });
+      const chat = await c2.waitForMessage<{ t: string; id: string; m: string }>((m: any) => m.t === 'chat');
+      expect(chat).toEqual({ t: 'chat', id: w1.id, m: 'hello there' });
+
+      c1.send({ t: 'chat', m: 'spam' });
+      let second: unknown = null;
+      try {
+        second = await c2.waitForMessage((m: any) => m.t === 'chat', 150);
+      } catch {
+        // Expected timeout
+      }
+      expect(second).toBeNull();
+    } finally {
+      clients.forEach((c) => c.terminate());
+      await instance.close();
+    }
+  });
+
   // Additional behavior test: Disconnecting player is reported in snap left array
   it('reports disconnected player in snap left array', async () => {
     const instance = await startServer(0, '127.0.0.1');

@@ -36,8 +36,8 @@ Workspace-specific commands:
    Only human-created or procedural placeholder pixel art and audio are allowed in this repository. No AI-generated art, music, or speech files may ever be committed.
    Art drawn by code is procedural and allowed: see `docs/GENERATED_ART.md` for how it's made (and how to preview and test it). Never commit image or audio files produced by an image/audio model.
 
-6. **No free-text chat**:
-   Communication is strictly limited to pre-defined emotes, status badges, and non-text interactions. There is no free-text messaging anywhere in the client or server.
+6. **Speech bubbles only, no chat history**:
+   Players can type a short line (`MAX_CHAT_LEN`) that shows only as a text bubble over their character, for everyone nearby, for `CHAT_BUBBLE_MS`. There is no chat log, list, scrollback or storage of messages anywhere: not in the client, not on the server. Messages are cleaned with `sanitizeChat` on every hop (server, P2P, client) and rate limited (`CHAT_COOLDOWN_MS`). Do not add a message history UI or persist messages.
 
 7. **Every behavior change needs a Vitest test**:
    Any new behavior, bug fix, or logic change must be accompanied by a Vitest unit or component test covering the acceptance criteria.

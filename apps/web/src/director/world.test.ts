@@ -1,5 +1,6 @@
 import { Container } from 'pixi.js';
 import { describe, expect, it, vi } from 'vitest';
+import { evaluateDayNight } from '../engine/dayNight';
 import { generateStarterMap } from '../engine/starterMapData';
 import { parseTiledMap } from '../engine/tiled';
 import { PlayerAvatar } from '../entities/PlayerAvatar';
@@ -54,7 +55,9 @@ describe('director critters', () => {
   it('adds one where its kind can live, and clears a kind', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const map = parseTiledMap(generateStarterMap());
-    const npcs = new NpcManager(new Container(), map);
+    const npcs = new NpcManager(new Container(), map, { seed: 1 });
+    // fireflies come out at dusk
+    npcs.update({ nowMs: 0, dayNight: evaluateDayNight('night', 0), isRaining: false, isInterior: false, players: [] });
     const home = npcs.fireflies[0]!;
     const before = npcs.fireflies.length;
     expect(npcs.spawnAt('firefly', (home as any).state.homeX, (home as any).state.homeY)).toBe(true);

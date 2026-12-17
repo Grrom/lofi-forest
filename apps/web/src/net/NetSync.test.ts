@@ -11,10 +11,12 @@ function createMockTransport(): TransportAdapter & {
   playersCb: ((p: Map<string, PlayerNetState>) => void) | null;
   emoteCb: ((id: string, e: any) => void) | null;
   statusCb: ((s: TransportStatus) => void) | null;
+  chatCb: ((id: string, m: string) => void) | null;
 } {
   let playersCb: ((p: Map<string, PlayerNetState>) => void) | null = null;
   let emoteCb: ((id: string, e: any) => void) | null = null;
   let statusCb: ((s: TransportStatus) => void) | null = null;
+  let chatCb: ((id: string, m: string) => void) | null = null;
 
   return {
     mode: 'solo',
@@ -22,6 +24,13 @@ function createMockTransport(): TransportAdapter & {
     disconnect: vi.fn(),
     sendLocalState: vi.fn(),
     sendEmote: vi.fn(),
+    sendChat: vi.fn(),
+    onChat: vi.fn((cb) => {
+      chatCb = cb;
+      return () => {
+        chatCb = null;
+      };
+    }),
     onPlayersChange: vi.fn((cb) => {
       playersCb = cb;
       return () => {
@@ -45,6 +54,9 @@ function createMockTransport(): TransportAdapter & {
     },
     get emoteCb() {
       return emoteCb;
+    },
+    get chatCb() {
+      return chatCb;
     },
     get statusCb() {
       return statusCb;
@@ -406,5 +418,23 @@ describe('NetSync', () => {
 
     netSync.destroy();
     StorageManager.reset();
+  });
+
+  it('forwards local chat to the transport and shows incoming chat over the remote avatar', () => {
+    const showChat = vi.fn();
+    const remote = { showChat, update: vi.fn(), destroy: vi.fn() } as unknown as RemotePlayer;
+    const remotePlayers = new Map<string, RemotePlayer>([['peer-1', remote]]);
+    const netSync = new NetSync(mockTransport, { autoStart: false, remotePlayers });
+    netSync.start();
+
+    gameEvents.emit('localChat', { message: 'hello' });
+    expect(mockTransport.sendChat).toHaveBeenCalledWith('hello');
+
+    mockTransport.chatCb!('peer-1', 'hi back');
+    expect(showChat).toHaveBeenCalledWith('hi back');
+    mockTransport.chatCb!('nobody', 'ignored');
+    expect(showChat).toHaveBeenCalledTimes(1);
+
+    netSync.stop();
   });
 });

@@ -138,6 +138,16 @@ export class NetSync {
     });
     this.unsubs.push(unsubRemoteEmote);
 
+    // Speech bubbles travel the same way: local say -> transport, incoming -> bubble over the remote avatar
+    const unsubChat = this.events.on('localChat', ({ message }) => {
+      this.transport.sendChat?.(message);
+    });
+    this.unsubs.push(unsubChat);
+    const unsubRemoteChat = this.transport.onChat?.((playerId, message) => {
+      this.remotePlayers.get(playerId)?.showChat(message);
+    });
+    if (unsubRemoteChat) this.unsubs.push(unsubRemoteChat);
+
     // Incoming players change
     const unsubPlayers = this.transport.onPlayersChange((players) => {
       this.handlePlayersChange(players);

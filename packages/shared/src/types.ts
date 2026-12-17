@@ -69,7 +69,17 @@ export interface ClientEmoteMsg {
   e: EmoteId;
 }
 
-export type ClientMessage = ClientHelloMsg | ClientOutfitMsg | ClientStateMsg | ClientEmoteMsg;
+export interface ClientChatMsg {
+  t: 'chat';
+  m: string;
+}
+
+export type ClientMessage =
+  | ClientHelloMsg
+  | ClientOutfitMsg
+  | ClientStateMsg
+  | ClientEmoteMsg
+  | ClientChatMsg;
 
 export interface ServerWelcomeMsg {
   t: 'welcome';
@@ -90,6 +100,12 @@ export interface ServerEmoteMsg {
   e: EmoteId;
 }
 
+export interface ServerChatMsg {
+  t: 'chat';
+  id: string;
+  m: string;
+}
+
 export interface ServerFullMsg {
   t: 'full';
 }
@@ -98,12 +114,17 @@ export type ServerMessage =
   | ServerWelcomeMsg
   | ServerSnapMsg
   | ServerEmoteMsg
+  | ServerChatMsg
   | ServerFullMsg;
 
 export type P2PPlayerMsg = Omit<PlayerNetState, 'id'>;
 
 export interface P2PEmoteMsg {
   e: EmoteId;
+}
+
+export interface P2PChatMsg {
+  m: string;
 }
 
 export type CabinPermissionMode = 'look' | 'decorate';

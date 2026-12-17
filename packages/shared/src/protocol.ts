@@ -8,6 +8,7 @@ import {
   MAX_CABIN_MODE_BYTES,
   MAX_CABIN_STATE_BYTES,
   MAX_CABIN_UNLOCKED,
+  MAX_CHAT_LEN,
   MAX_FRAME_BYTES,
   MAX_NAME_LEN,
   PUBLIC_ROOM_CODE,
@@ -27,6 +28,7 @@ import type {
   P2PCabinEditMsg,
   P2PCabinModeMsg,
   P2PCabinStateMsg,
+  P2PChatMsg,
   P2PEmoteMsg,
   P2PPlayerMsg,
   PlayerAction,
@@ -221,6 +223,11 @@ export function parseClientMessage(raw: unknown): ClientMessage | null {
         e: msg.e,
       };
     }
+    case 'chat': {
+      const m = sanitizeChat(msg.m);
+      if (!m) return null;
+      return { t: 'chat', m };
+    }
     default:
       return null;
   }
@@ -283,6 +290,12 @@ export function parseServerMessage(raw: unknown): ServerMessage | null {
         e: msg.e,
       };
     }
+    case 'chat': {
+      if (typeof msg.id !== 'string' || msg.id.length === 0) return null;
+      const m = sanitizeChat(msg.m);
+      if (!m) return null;
+      return { t: 'chat', id: msg.id, m };
+    }
     case 'full': {
       return { t: 'full' };
     }
@@ -335,6 +348,41 @@ export function validateP2PPlayer(v: unknown): P2PPlayerMsg | null {
     outfit: cleanOutfit(p.outfit),
     pomo: p.pomo,
   };
+}
+
+/**
+ * Clean a speech-bubble message: printable characters only, whitespace collapsed, cut to MAX_CHAT_LEN.
+ * Returns null when nothing is left. Never throws.
+ */
+export function sanitizeChat(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const clean = v
+    // eslint-disable-next-line no-control-regex
+    .replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const cut = Array.from(clean).slice(0, MAX_CHAT_LEN).join('').trim();
+  return cut.length > 0 ? cut : null;
+}
+
+/**
+ * Validate P2P chat message. Returns typed P2PChatMsg or null. Never throws.
+ */
+export function validateChat(v: unknown): P2PChatMsg | null {
+  if (v == null) return null;
+  if (typeof v === 'string') {
+    try {
+      const parsed = JSON.parse(v);
+      if (parsed && typeof parsed === 'object') v = parsed;
+    } catch {
+      // not JSON
+    }
+  }
+  if (typeof v === 'object' && v !== null && 'm' in v) {
+    const m = sanitizeChat((v as { m: unknown }).m);
+    if (m) return { m };
+  }
+  return null;
 }
 
 /**

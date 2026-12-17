@@ -204,7 +204,7 @@ export function butterflyTargetActivity(ctx: NpcWorldContext): number {
 }
 
 /**
- * Out of season (night, rain, wet ground, indoors): a butterfly never vanishes, it flies to the nearest flower and
+ * Out of season (night, rain, wet ground, indoors): a butterfly still on the map flies to the nearest flower and
  * settles there with its wings folded, until the weather turns again.
  */
 function stepRoost(npc: ButterflyNpcState, ctx: NpcWorldContext, dt: number): void {

@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor, act, within } from '@testing-library/react';
 import App from './App';
+import { gameEvents } from './engine/events';
 import { StorageManager, resetStorageManager } from './systems/StorageManager';
 import { audioEngine } from './audio/AudioEngine';
 import { createMockAudioContext } from './audio/mockAudioContext';
@@ -222,33 +223,40 @@ describe('apps/web HUD and Audio UI', () => {
     (gameEngine as any).player = undefined;
   });
 
-  it('renders the Vibe HUD toggle and allows toggling vibe', () => {
-    const mockMap: any = {
-      width: 10,
-      height: 10,
-      collision: new Array(100).fill(0),
-    };
-    const player = new LocalPlayer(mockMap, undefined, undefined, {
-      skipPixi: true,
-    });
+  it('keeps actions and emotes in a bottom-center dock and toggles them', () => {
+    const mockMap: any = { width: 10, height: 10, collision: new Array(100).fill(0) };
+    const player = new LocalPlayer(mockMap, undefined, undefined, { skipPixi: true });
     gameEngine.player = player;
 
-    render(<App />);
-    const vibeBtn = screen.getByRole('button', { name: /toggle vibe/i });
-    expect(vibeBtn).toBeDefined();
-    expect(vibeBtn.textContent).toContain('Vibe: OFF');
+    const { container } = render(<App />);
+    // Always visible: no popover to open, and it lives in the bottom-center corner
+    const dock = container.querySelector('.hud-dock')!;
+    expect(dock.closest('.hud-corner')!.className).toContain('hud-bottom-center');
+    expect(screen.getByRole('toolbar', { name: /emotes/i })).toBeDefined();
     expect(player.action).toBe('idle');
 
-    // Toggle ON
+    const vibeBtn = screen.getByRole('button', { name: /action vibe/i });
     fireEvent.click(vibeBtn);
-    expect(vibeBtn.textContent).toContain('Vibe: ON');
     expect(player.action).toBe('vibe');
+    expect(vibeBtn.getAttribute('aria-pressed')).toBe('true');
 
-    // Toggle OFF
-    fireEvent.click(vibeBtn);
-    expect(vibeBtn.textContent).toContain('Vibe: OFF');
+    // Switch directly to Sit
+    const sitBtn = screen.getByRole('button', { name: /action sit/i });
+    fireEvent.click(sitBtn);
+    expect(player.action).toBe('sit');
+    expect(sitBtn.getAttribute('aria-pressed')).toBe('true');
+    expect(vibeBtn.getAttribute('aria-pressed')).toBe('false');
+
+    // Toggle Sit OFF
+    fireEvent.click(sitBtn);
     expect(player.action).toBe('idle');
+    expect(sitBtn.getAttribute('aria-pressed')).toBe('false');
 
+    const triggerEmoteSpy = vi.spyOn(player, 'triggerEmote');
+    fireEvent.click(screen.getByRole('button', { name: /emote heart/i }));
+    expect(triggerEmoteSpy).toHaveBeenCalledWith('heart', expect.any(Number));
+
+    player.destroy();
     (gameEngine as any).player = undefined;
   });
 
@@ -305,64 +313,97 @@ describe('apps/web HUD and Audio UI', () => {
     }
   });
 
-  it('pressing V key updates Vibe HUD button to ON and toggling back to OFF', () => {
-    const mockMap: any = {
-      width: 10,
-      height: 10,
-      collision: new Array(100).fill(0),
-    };
-    const player = new LocalPlayer(mockMap, undefined, undefined, {
-      skipPixi: true,
-    });
+  it('pressing V key updates the dock active action to Vibe and back', () => {
+    const mockMap: any = { width: 10, height: 10, collision: new Array(100).fill(0) };
+    const player = new LocalPlayer(mockMap, undefined, undefined, { skipPixi: true });
     gameEngine.player = player;
 
     render(<App />);
-    const vibeBtn = screen.getByRole('button', { name: /toggle vibe/i });
-    expect(vibeBtn.textContent).toContain('Vibe: OFF');
+    const vibeBtn = screen.getByRole('button', { name: /action vibe/i });
+    expect(vibeBtn.getAttribute('aria-pressed')).toBe('false');
 
-    // Press V key -> action becomes 'vibe' and HUD button updates to ON
     act(() => {
       player.handleKeyDown('KeyV');
     });
     expect(player.action).toBe('vibe');
-    expect(vibeBtn.textContent).toContain('Vibe: ON');
+    expect(vibeBtn.getAttribute('aria-pressed')).toBe('true');
 
-    // Press V key again -> action becomes 'idle' and HUD button updates to OFF
     act(() => {
       player.handleKeyDown('KeyV');
     });
     expect(player.action).toBe('idle');
-    expect(vibeBtn.textContent).toContain('Vibe: OFF');
+    expect(vibeBtn.getAttribute('aria-pressed')).toBe('false');
 
+    player.destroy();
     (gameEngine as any).player = undefined;
   });
 
-  it('clicking Vibe HUD button wakes sleeping player and sets action to vibe with label ON', async () => {
-    const mockMap: any = {
-      width: 10,
-      height: 10,
-      collision: new Array(100).fill(0),
-    };
-    const player = new LocalPlayer(mockMap, undefined, undefined, {
-      skipPixi: true,
-    });
+  it('selecting Vibe in the dock wakes an AFK-sleeping player and sets the action to Vibe', async () => {
+    const mockMap: any = { width: 10, height: 10, collision: new Array(100).fill(0) };
+    const player = new LocalPlayer(mockMap, undefined, undefined, { skipPixi: true });
     gameEngine.player = player;
 
     render(<App />);
-    const vibeBtn = screen.getByRole('button', { name: /toggle vibe/i });
+    act(() => {
+      player.afkDetector!.goToSleep();
+    });
+    expect(player.action).toBe('sleep');
+    expect(screen.getByRole('button', { name: /action nap/i }).getAttribute('aria-pressed')).toBe('true');
 
-    // Put player to sleep via AfkDetector
-    player.action = 'sleep';
-    player.afkDetector!.isSleeping = true;
-    player.afkDetector!.action = 'sleep';
-
+    const vibeBtn = screen.getByRole('button', { name: /action vibe/i });
     await act(async () => {
       fireEvent.click(vibeBtn);
     });
 
+    expect(player.afkDetector!.isSleeping).toBe(false);
     expect(player.action).toBe('vibe');
-    expect(vibeBtn.textContent).toContain('Vibe: ON');
+    expect(vibeBtn.getAttribute('aria-pressed')).toBe('true');
 
+    player.destroy();
+    (gameEngine as any).player = undefined;
+  });
+
+  it('sends what you type as a speech bubble and keeps no chat history', () => {
+    const mockMap: any = { width: 10, height: 10, collision: new Array(100).fill(0) };
+    const player = new LocalPlayer(mockMap, undefined, undefined, { skipPixi: true });
+    gameEngine.player = player;
+    const say = vi.spyOn(player, 'say');
+
+    const { container } = render(<App />);
+    expect(container.querySelector('.hud-chat')!.closest('.hud-corner')!.className).toContain('hud-bottom-center');
+
+    const drafts: Array<string | null> = [];
+    const unsubDraft = gameEvents.on('chatDraft', ({ text }) => drafts.push(text));
+    const input = screen.getByRole('textbox', { name: /chat message/i }) as HTMLInputElement;
+    // The Talk button tells the player how to start, and then how to finish
+    const talk = screen.getByRole('button', { name: 'Talk' });
+    expect(talk.textContent).toContain('T');
+    fireEvent.focus(input);
+    expect(talk.getAttribute('aria-pressed')).toBe('true');
+    expect(talk.textContent).toContain('Send');
+    fireEvent.change(input, { target: { value: 'hello there' } });
+    fireEvent.submit(input.closest('form')!);
+
+    expect(drafts).toContain('hello there');
+    expect(say).toHaveBeenCalledWith('hello there', expect.any(Number));
+    expect(input.value).toBe('');
+    // Nothing of it lingers in the page: it only ever shows over the character
+    expect(container.textContent).not.toContain('hello there');
+
+    // T from the game focuses the box; Enter sends and lets go, so it takes another T for the next message
+    expect(document.activeElement).not.toBe(input);
+    fireEvent.keyDown(window, { code: 'KeyT', key: 't' });
+    expect(document.activeElement).toBe(input);
+    fireEvent.change(input, { target: { value: 'second' } });
+    fireEvent.submit(input.closest('form')!);
+    expect(document.activeElement).not.toBe(input);
+    fireEvent.keyDown(window, { code: 'KeyT', key: 't' });
+    expect(document.activeElement).toBe(input);
+    fireEvent.blur(input);
+    expect(drafts[drafts.length - 1]).toBeNull();
+    unsubDraft();
+
+    player.destroy();
     (gameEngine as any).player = undefined;
   });
 
@@ -532,7 +573,9 @@ describe('apps/web HUD and Audio UI', () => {
     expect(
       screen.queryByRole('button', { name: /toggle auto-stroll/i })
     ).toBeNull();
-    expect(screen.queryByRole('button', { name: /toggle vibe/i })).toBeNull();
+    expect(
+      screen.queryByRole('button', { name: /actions and emotes/i })
+    ).toBeNull();
     expect(
       screen.queryByRole('button', { name: /toggle camera zoom/i })
     ).toBeNull();
@@ -981,10 +1024,11 @@ describe('apps/web HUD and Audio UI', () => {
     }
   });
 
-  it('puts the menus top left and the stroll and vibe actions bottom right', () => {
+  it('puts the menus top left, and stroll, actions and talk bottom center', () => {
     render(<App />);
     const corner = (name: string) => screen.getByRole('button', { name }).closest('.hud-corner')!.className;
     for (const name of ['Toggle Wardrobe', 'Map', 'Friends']) expect(corner(name)).toContain('hud-top-left');
-    for (const name of ['Toggle Auto-Stroll', 'Toggle Vibe']) expect(corner(name)).toContain('hud-bottom-right');
+    expect(corner('Toggle Auto-Stroll')).toContain('hud-bottom-center');
+    expect(screen.getByRole('button', { name: 'Talk' }).closest('.hud-corner')!.className).toContain('hud-bottom-center');
   });
 });

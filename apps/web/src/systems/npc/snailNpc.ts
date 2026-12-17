@@ -134,8 +134,8 @@ function nextWaypoint(npc: SnailNpcState): void {
 }
 
 /**
- * Advance a single Snail NPC one step on wall-clock time. Snails never appear or vanish: on dry ground they stay pulled
- * into their shell, and they put their heads out and crawl once the ground is properly wet.
+ * Advance a single Snail NPC one step on wall-clock time. Whether a snail is on the map at all is up to spawnRules.ts; once there, on dry ground it stays pulled
+ * into its shell, and it puts its head out and crawls once the ground is properly wet.
  */
 export function stepSnailNpc(npc: SnailNpcState, ctx: NpcWorldContext): void {
   const dt = Math.max(0, Math.min(0.25, ctx.dtSec));

@@ -104,6 +104,8 @@ export interface SpawnBirdsOptions {
   maxCount?: number;
   minSpacingPx?: number;
   nowMs?: number;
+  /** Lay out up to this many flocks, each species picked at random, instead of the usual fixed sparrow/robin split. */
+  maxFlocks?: number;
 }
 
 /** Sparrows in small flocks (one by the cabin) and robins on their own, on open grass. */
@@ -145,9 +147,13 @@ export function spawnBirdsForMap(map: ParsedTiledMap, options: SpawnBirdsOptions
     centres.push({ x: near.x, y: near.y, species: 'sparrow' });
   }
   for (const spot of grass) {
-    if (centres.length >= flockCount + robinCount) break;
+    if (centres.length >= (options.maxFlocks ?? flockCount + robinCount)) break;
     if (centres.some((c) => Math.hypot(c.x - spot.x, c.y - spot.y) < spacing)) continue;
-    centres.push({ x: spot.x, y: spot.y, species: centres.length < flockCount ? 'sparrow' : 'robin' });
+    const species: BirdSpecies =
+      options.maxFlocks !== undefined
+        ? hash(centres.length, 13, 8113) < 0.55 ? 'sparrow' : 'robin'
+        : centres.length < flockCount ? 'sparrow' : 'robin';
+    centres.push({ x: spot.x, y: spot.y, species });
   }
 
   const birds: BirdNpcState[] = [];

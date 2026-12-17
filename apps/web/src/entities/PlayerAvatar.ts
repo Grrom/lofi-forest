@@ -29,6 +29,7 @@ import type { WaterReflector } from '../engine/waterFx';
 import { prefersReducedMotion } from '../systems/motion';
 
 export { showEmote, type EmoteBubble } from './EmoteBubble';
+import { destroyChatBubble, showChat, type ChatBubble } from './ChatBubble';
 
 export interface PlayerAvatarOptions {
   outfit?: Outfit;
@@ -138,6 +139,9 @@ export class PlayerAvatar extends Container {
       : { ...StorageManager.get().profile.outfit };
     this.facing = options?.facing ?? 'down';
     this.action = options?.action ?? 'idle';
+    if (this.action === 'celebrate') {
+      this.celebrateStartTime = this.actionStartTime;
+    }
     this.playerName = options?.name !== undefined ? options.name : StorageManager.get().profile.name;
     this.showNames = options?.showNames !== undefined ? options.showNames : StorageManager.get().showNames;
     this.status = options?.status ?? 'none';
@@ -297,7 +301,8 @@ export class PlayerAvatar extends Container {
 
   private updateRigFrame(now: number): void {
     const view = viewOf(this.facing);
-    const elapsed = Math.max(0, now - this.actionStartTime);
+    const start = this.action === 'celebrate' ? this.celebrateStartTime : this.actionStartTime;
+    const elapsed = Math.max(0, now - start);
     const i =
       this.action === 'runjump'
         ? Math.max(0, this.runJumpVariant) * RUNJUMP_STEPS +
@@ -341,11 +346,19 @@ export class PlayerAvatar extends Container {
     if (action === 'runjump') {
       this.runJumpVariant = (this.runJumpVariant + 1) % RUNJUMP_VARIANTS;
     }
-    if (action === 'swim') this.swimFx.enter(Date.now(), isJump(this.action) ? 'big' : 'small');
-    else if (action !== 'celebrate') this.swimFx.leave(Date.now(), action === 'walk' || action === 'run' || action === 'idle');
+    const now = Date.now();
+    if (action === 'swim') this.swimFx.enter(now, isJump(this.action) ? 'big' : 'small');
+    else if (action !== 'celebrate') this.swimFx.leave(now, action === 'walk' || action === 'run' || action === 'idle');
+    if (action === 'celebrate') {
+      this.previousAction = this.action;
+      this.celebrateStartTime = now;
+    }
     this.action = action;
-    this.actionStartTime = Date.now();
+    this.actionStartTime = now;
 
+    if (action === 'celebrate') {
+      this.spawnCelebrateBurst();
+    }
     if (action !== 'sleep') {
       this.clearZzzParticles();
     }
@@ -416,10 +429,13 @@ export class PlayerAvatar extends Container {
 
   public celebrate(): void {
     if (this.action !== 'celebrate') {
-      this.previousAction = this.action;
+      this.setAction('celebrate');
+      return;
     }
-    this.setAction('celebrate');
-    this.celebrateStartTime = Date.now();
+    const now = Date.now();
+    this.celebrateStartTime = now;
+    this.actionStartTime = now;
+    this.rigFrameKey = '';
     this.spawnCelebrateBurst();
   }
 
@@ -478,16 +494,16 @@ export class PlayerAvatar extends Container {
       this.statusSprite.texture = animFrameAt(this.statusAnim, now);
     }
 
-    // The shadow stays on the ground and shrinks as the figure rises
-    const lift = isJump(this.action) ? -ProceduralAnimator.sample('jump', now - this.actionStartTime).offsetY : 0;
-    this.shadow.scale.set(1 - Math.min(0.4, lift / 60));
-    this.shadow.visible = !this.swimFx.submerged;
-    this.sink = this.swimFx.update(now);
-
-    // 2. Procedural animation sampling
+    // 2. Procedural animation sampling (sampled before shadow so celebrate & jump lift shrink the ground shadow)
     const tMs =
       this.action === 'celebrate' ? now - this.celebrateStartTime : isJump(this.action) ? now - this.actionStartTime : now;
     const anim: AnimationSample = ProceduralAnimator.sample(this.action, tMs);
+
+    // The shadow stays on the ground and shrinks as the figure rises
+    const lift = isJump(this.action) || this.action === 'celebrate' ? Math.max(0, -anim.offsetY) : 0;
+    this.shadow.scale.set(1 - Math.min(0.4, lift / 60));
+    this.shadow.visible = !this.swimFx.submerged;
+    this.sink = this.swimFx.update(now);
 
     if (!this.still) this.bodyShape = this.body.update(dt, this.x, this.y, this.action);
 
@@ -535,7 +551,12 @@ export class PlayerAvatar extends Container {
 
     this.baseSprite.position.set(0, oy);
     // anchored at the feet, so it squashes into the ground and leans from it
-    this.baseSprite.scale.set(facingSign * this.bodyShape.scaleX, this.bodyShape.scaleY);
+    const celScaleX = !this.still && this.action === 'celebrate' ? 1 + (anim.scaleX - 1) * 0.45 : 1;
+    const celScaleY = !this.still && this.action === 'celebrate' ? 1 + (anim.scaleY - 1) * 0.45 : 1;
+    this.baseSprite.scale.set(
+      facingSign * this.bodyShape.scaleX * celScaleX,
+      this.bodyShape.scaleY * celScaleY
+    );
     this.baseSprite.rotation = this.bodyShape.rotation;
 
     this.headAnchor.x = this.rigCrown.x * facingSign;
@@ -593,8 +614,13 @@ export class PlayerAvatar extends Container {
     return showEmote(this, emoteId, this.worldUiLayer, clock);
   }
 
+  public showChat(message: string, clock?: () => number): ChatBubble {
+    return showChat(this, message, this.worldUiLayer, clock);
+  }
+
   public override destroy(options?: Parameters<Container['destroy']>[0]): void {
     destroyEmoteBubble(this);
+    destroyChatBubble(this);
     this.holdFrame(null);
     if (this.unsubStorage) {
       this.unsubStorage();

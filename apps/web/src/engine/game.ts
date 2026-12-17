@@ -25,6 +25,8 @@ import type { NpcPlayerSample } from '../systems/npc/types';
 import { gameEvents } from './events';
 import { LocalPlayer, isInputFocused } from '../entities/LocalPlayer';
 import { updateEmoteBubbles } from '../entities/EmoteBubble';
+import { updateChatBubbles } from '../entities/ChatBubble';
+import { updateDraftBubbles } from '../entities/DraftBubble';
 import { FastTravelSystem, defaultFastTravelSystem } from '../systems/FastTravelSystem';
 import { updateActiveBursts, clearActiveBursts } from './particles';
 import type {
@@ -1546,6 +1548,8 @@ export class GameEngine {
 
     // Update active emote bubbles
     updateEmoteBubbles(now);
+    updateChatBubbles(now);
+    updateDraftBubbles(now);
 
     // Update active particle bursts
     updateActiveBursts(now);

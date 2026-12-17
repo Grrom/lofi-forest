@@ -26,6 +26,14 @@ export class LocalTransport implements TransportAdapter {
     // Solo mode: no remote peers to send to
   }
 
+  public sendChat(_m: string): void {
+    // Solo mode: no remote peers to send to
+  }
+
+  public onChat(_cb: (playerId: string, m: string) => void): () => void {
+    return () => {};
+  }
+
   public onPlayersChange(cb: (players: Map<string, PlayerNetState>) => void): () => void {
     this.playersListeners.add(cb);
     // Solo mode: no remote players

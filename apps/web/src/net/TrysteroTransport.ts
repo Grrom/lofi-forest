@@ -3,6 +3,7 @@ import {
   validateCabinEdit,
   validateCabinMode,
   validateCabinState,
+  validateChat,
   validateEmote,
   validateP2PPlayer,
   type EmoteId,
@@ -48,6 +49,8 @@ export class TrysteroTransport implements TransportAdapter {
 
   private latestLocalState: Omit<PlayerNetState, 'id'> | null = null;
   private sendPlayerFn: ((data: any, targetPeerId?: string) => void) | null = null;
+  private sendChatFn: ((data: any, targetPeerId?: string) => void) | null = null;
+  private chatListeners = new Set<(playerId: string, m: string) => void>();
   private sendEmoteFn: ((data: any, targetPeerId?: string) => void) | null = null;
   private sendCabinStateFn: ((data: any, targetPeerId?: string) => void) | null = null;
   private sendCabinEditFn: ((data: any, targetPeerId?: string) => void) | null = null;
@@ -305,6 +308,18 @@ export class TrysteroTransport implements TransportAdapter {
       this.notifyEmote(peerId, validated.e);
     });
 
+    this.sendChatFn = bindAction('chat', (data, peerId) => {
+      if (!this.checkRateLimit(peerId)) {
+        return;
+      }
+      const validated = validateChat(data);
+      if (!validated) {
+        return;
+      }
+      this.peerLastSeen.set(peerId, this.clock());
+      for (const cb of this.chatListeners) cb(peerId, validated.m);
+    });
+
     this.sendCabinStateFn = bindAction('cabin_state', (data, peerId) => {
       if (!this.checkRateLimit(peerId)) {
         return;
@@ -459,6 +474,7 @@ export class TrysteroTransport implements TransportAdapter {
 
     this.sendPlayerFn = null;
     this.sendEmoteFn = null;
+    this.sendChatFn = null;
     this.sendCabinStateFn = null;
     this.sendCabinEditFn = null;
     this.sendCabinModeFn = null;
@@ -483,6 +499,19 @@ export class TrysteroTransport implements TransportAdapter {
     if (this.sendEmoteFn && this.status === 'connected') {
       this.sendEmoteFn({ e });
     }
+  }
+
+  public sendChat(m: string): void {
+    if (this.sendChatFn && this.status === 'connected') {
+      this.sendChatFn({ m });
+    }
+  }
+
+  public onChat(cb: (playerId: string, m: string) => void): () => void {
+    this.chatListeners.add(cb);
+    return () => {
+      this.chatListeners.delete(cb);
+    };
   }
 
   public sendCabinState(state: P2PCabinStateMsg, targetPeerId?: string): void {

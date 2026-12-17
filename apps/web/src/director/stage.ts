@@ -248,7 +248,11 @@ export class DirectorStage {
     if (this.critterKey) this.engine.rebuildCritters();
     this.critterKey = key;
     const manager = this.engine.npcManager!;
-    for (const kind of CRITTER_KINDS) if (!scene.critters.ambient[kind]) manager.clear(kind);
+    for (const kind of CRITTER_KINDS) {
+      const ambient = !!scene.critters.ambient[kind];
+      manager.setAmbient(kind, ambient);
+      if (!ambient) manager.clear(kind);
+    }
     this.homeless = scene.critters.added.filter((c) => !manager.spawnAt(c.kind, c.x, c.y)).map((c) => c.id);
   }
 

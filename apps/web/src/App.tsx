@@ -25,7 +25,9 @@ import { StatusPill } from './components/StatusPill';
 import { MixerPanel } from './components/MixerPanel';
 import { gameEvents } from './engine/events';
 import { WardrobePanel } from './ui/WardrobePanel';
-import { EmoteBar } from './components/EmoteBar';
+import { triggerLocalAction } from './components/ActionsPanel';
+import { ActionsDock } from './components/ActionsDock';
+import { ChatInput } from './components/ChatInput';
 import { BiomeDiscoveryToast } from './components/BiomeDiscoveryToast';
 import { PomoCard } from './components/PomoCard';
 import { RosterPanel } from './components/RosterPanel';
@@ -33,7 +35,12 @@ import { RoomControls } from './components/RoomControls';
 import { CabinDecorPanel } from './components/CabinDecorPanel';
 import { createTransport, parseRoomParam } from './net/createTransport';
 import type { TransportStatus } from './net/TransportAdapter';
-import { PUBLIC_ROOM_CODE, type BiomeId, type CabinPermissionMode } from '@lofi/shared';
+import {
+  PUBLIC_ROOM_CODE,
+  type BiomeId,
+  type CabinPermissionMode,
+  type PlayerAction,
+} from '@lofi/shared';
 import type { CabinRole } from './systems/cabinVisit';
 
 type Panel = 'sound' | 'settings' | 'wardrobe' | 'map' | 'friends';
@@ -84,7 +91,9 @@ export default function App({ search }: { search?: string } = {}) {
   const [toast, setToast] = useState<string | null>(() =>
     defaultFastTravelSystem.getActiveToast()
   );
-  const [isVibing, setIsVibing] = useState(false);
+  const [activeAction, setActiveAction] = useState<PlayerAction>(
+    () => gameEngine?.player?.action ?? 'idle'
+  );
   const [openPanel, setOpenPanel] = useState<Panel | null>(null);
   const togglePanel = (panel: Panel) => setOpenPanel((open) => (open === panel ? null : panel));
   const [playerCount, setPlayerCount] = useState(0);
@@ -133,14 +142,18 @@ export default function App({ search }: { search?: string } = {}) {
   );
 
   useEffect(() => {
-    // Sync Auto-Stroll and Vibe states on manual input
+    // Sync Auto-Stroll and active character action on manual input or action change
     const unsubInput = gameEvents.on('localInput', () => {
       if (gameEngine?.player) {
         setIsAutoStroll(gameEngine.player.isAutoStroll);
-        setIsVibing(gameEngine.player.action === 'vibe');
+        setActiveAction(gameEngine.player.action);
       } else {
         setIsAutoStroll(false);
       }
+    });
+
+    const unsubAction = gameEvents.on('playerActionChanged', ({ action }) => {
+      setActiveAction(action);
     });
 
     // Subscribe to fast travel discovery toasts
@@ -172,6 +185,7 @@ export default function App({ search }: { search?: string } = {}) {
 
     const unsubMapChanged = gameEvents.on('mapChanged', ({ mapId }) => {
       setCurrentMapId(mapId);
+      setActiveAction(gameEngine?.player?.action ?? 'idle');
       setIsDecorating(gameEngine?.isDecorating ?? false);
       setCabinItemCount(gameEngine?.cabinLayout?.items?.length ?? 0);
       const visit = gameEngine?.getCabinVisitState?.();
@@ -211,6 +225,7 @@ export default function App({ search }: { search?: string } = {}) {
 
     return () => {
       unsubInput();
+      unsubAction();
       unsubToast();
       unsubGameToast();
       unsubStatus();
@@ -340,16 +355,6 @@ export default function App({ search }: { search?: string } = {}) {
         ? defaultFastTravelSystem.landmarks
         : DEFAULT_LANDMARKS;
 
-  const handleToggleVibe = () => {
-    if (gameEngine?.player) {
-      gameEvents.emit('localInput', {});
-      const next = gameEngine.player.action === 'vibe' ? 'idle' : 'vibe';
-      gameEngine.player.action = next;
-      setIsVibing(next === 'vibe');
-    } else {
-      setIsVibing((prev) => !prev);
-    }
-  };
   if (spectatorParams.spectator) {
     return isOverlayVisible ? (
       <StreamOverlay
@@ -455,11 +460,14 @@ export default function App({ search }: { search?: string } = {}) {
         <PomoCard />
       </div>
 
-      <div className="hud-panel hud-dock hud-fade">
-        <EmoteBar />
-      </div>
-
-      <div className="hud-corner hud-bottom-right hud-fade">
+      <div className="hud-corner hud-bottom-center hud-fade">
+        <ActionsDock
+          activeAction={activeAction}
+          onTriggerAction={(actionId) => {
+            const next = triggerLocalAction(actionId, activeAction);
+            setActiveAction(next);
+          }}
+        />
         <HudButton
           icon="stroll"
           text="Stroll"
@@ -471,17 +479,7 @@ export default function App({ search }: { search?: string } = {}) {
         >
           <span className="sr-only">Auto-Stroll: {isAutoStroll ? 'ON' : 'OFF'}</span>
         </HudButton>
-        <HudButton
-          icon="vibe"
-          text="Vibe"
-          className="hud-vibe-btn"
-          aria-label="Toggle Vibe"
-          aria-pressed={isVibing}
-          title="Sway to the music (V)"
-          onClick={handleToggleVibe}
-        >
-          <span className="sr-only">Vibe: {isVibing ? 'ON' : 'OFF'}</span>
-        </HudButton>
+        <ChatInput />
       </div>
 
       {openPanel === 'sound' && (

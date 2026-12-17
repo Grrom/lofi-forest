@@ -71,7 +71,11 @@ describe('NPC pixel art & NpcManager (Fireflies, Butterflies, Fish, Frogs and Sn
       isInterior: false,
       nowMs: 1000,
       waterContainer,
+      seed: 5,
     });
+    // nothing is placed up front: the first tick brings out whatever the day and weather allow
+    mgr.update({ nowMs: 1000, dayNight: evaluateDayNight('day'), isRaining: false, isInterior: false, players: [] });
+    mgr.update({ nowMs: 1100, dayNight: evaluateDayNight('night'), isRaining: false, isInterior: false, players: [] });
 
     expect(mgr.fireflies.length).toBeGreaterThan(0);
     expect(mgr.butterflies.length).toBeGreaterThan(0);

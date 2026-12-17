@@ -27,7 +27,6 @@
 .hud-pomo-card,
 .hud-popover > .hud-panel { position: relative; }
 .hud-pomo-card::after,
-.hud-dock::after,
 .hud-popover > .hud-panel::after,
 .wardrobe-panel::after {
   content: '';
@@ -147,21 +146,10 @@ h2.hud-title, .hud-title h2 { font-weight: 400; }
 .hud-top-left { top: 12px; left: 12px; flex-direction: column; align-items: flex-start; }
 .hud-top-right { top: 12px; right: 12px; align-items: flex-start; }
 .hud-bottom-left { bottom: 12px; left: 12px; }
-.hud-bottom-right { bottom: 12px; right: 12px; }
-.hud-dock {
-  position: fixed;
-  z-index: 100;
-  bottom: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px;
-  user-select: none;
-}
+.hud-bottom-right { bottom: 12px; right: 12px; align-items: flex-end; }
+.hud-bottom-center { bottom: 12px; left: 50%; transform: translateX(-50%); align-items: flex-end; }
 
-/* One popover at a time, under the buttons that open it */
+/* One popover at a time, near the buttons that open it */
 .hud-popover {
   position: fixed;
   padding: 20px 0 6px;
@@ -176,6 +164,27 @@ h2.hud-title, .hud-title h2 { font-weight: 400; }
 .hud-popover.top-left { top: 66px; left: 12px; }
 .hud-popover > * { pointer-events: auto; }
 .hud-popover[hidden] { display: none; }
+
+.hud-dock { gap: 6px; user-select: none; }
+.hud-dock-group { gap: 4px; }
+.hud-dock-sep { width: 2px; align-self: stretch; background: var(--hud-outline); opacity: 0.5; }
+.hud-dock-btn { gap: 2px; padding: 4px 6px; min-width: 40px; align-items: center; }
+
+.hud-chat { display: flex; }
+.hud-talk-btn { gap: 6px; }
+.hud-chat-key {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  padding: 0 4px;
+  font-family: 'Jersey 10', monospace;
+  font-size: 18px;
+  color: var(--hud-outline);
+  background: var(--hud-accent);
+  border: 2px solid var(--hud-outline);
+  border-radius: 4px;
+}
 
 .hud-badge {
   min-width: 16px;
@@ -312,11 +321,8 @@ h2.hud-title, .hud-title h2 { font-weight: 400; }
 }
 
 @media (max-width: 860px) {
-  /* The emotes take the whole bottom edge; the timer and the stroll and vibe buttons sit above them */
-  .hud-dock { justify-content: center; width: calc(100vw - 24px); }
-  .hud-bottom-left,
-  .hud-bottom-right { bottom: 108px; }
-  .hud-bottom-right { flex-direction: column; }
+  .hud-bottom-center { bottom: 64px; max-width: calc(100vw - 24px); flex-wrap: wrap; justify-content: center; }
+  .hud-dock { flex-wrap: wrap; justify-content: center; }
   .hud-menu .hud-btn > span:not(.hud-badge) { display: none; }
   .hud-top-right .audio-unlock-pill { position: fixed; top: 64px; right: 12px; }
   .hud-popover.top-left { top: 64px; }

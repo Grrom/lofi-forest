@@ -24,6 +24,11 @@ export const MAX_FRAME_BYTES = 512;
 export const P2P_MAX_PEERS = 10;
 
 export const EMOTE_HOLD_MS = 3500;
+
+/** Speech bubbles: short, transient, never stored or listed anywhere */
+export const MAX_CHAT_LEN = 80;
+export const CHAT_COOLDOWN_MS = 1500;
+export const CHAT_BUBBLE_MS = 6000;
 export const AFK_MS = 300000;
 
 export const TELEPORT_SNAP_PX = 256;
