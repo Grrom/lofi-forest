@@ -6,7 +6,8 @@ import { evaluateDayNight } from '../../engine/dayNight';
 import { renderRows } from '../../engine/art/pixelArt';
 import { parseTiledMap } from '../../engine/tiled';
 import { renderDuckPixels, waddlePose } from '../../entities/DuckNpc';
-import { debugSendDuckToBank, debugSendDuckToWater, landIdlePose, spawnDucksForMap, stepDuckNpc, type DuckNpcState, type DuckPose } from './duckNpc';
+import { sendDuckToBank, sendDuckToWater } from './testHelpers';
+import { landIdlePose, spawnDucksForMap, stepDuckNpc, type DuckNpcState, type DuckPose } from './duckNpc';
 import type { NpcWorldContext } from './types';
 
 const map = parseTiledMap(
@@ -119,7 +120,7 @@ describe('duck feet', () => {
     const ducks = spawnDucksForMap(map, { nowMs: 0 });
     const d = ducks.find((x) => x.bankSpots.length > 0);
     if (!d) return;
-    const sent = debugSendDuckToBank(d);
+    const sent = sendDuckToBank(d);
     expect(sent).toBe(true);
     expect(d.state).toBe('toBank');
 
@@ -140,7 +141,7 @@ describe('duck feet', () => {
     expect(sawWalkOnLand).toBe(true);
 
     // Returning from the bank to water: waddles on dry land, then swims once in water
-    const back = debugSendDuckToWater(d);
+    const back = sendDuckToWater(d);
     expect(back).toBe(true);
     let sawWalkLeavingBank = false;
     let sawSwimReturning = false;
@@ -157,6 +158,55 @@ describe('duck feet', () => {
     }
     expect(sawWalkLeavingBank).toBe(true);
     expect(sawSwimReturning).toBe(true);
+  });
+
+  it('emits periodic ripples while swimming and entering water, never on dry land', () => {
+    const ducks = spawnDucksForMap(map, { nowMs: 0 });
+    const d = ducks.find((x) => x.bankSpots.length > 0 && x.waypoints.length > 1);
+    expect(d).toBeDefined();
+    if (!d) return;
+
+    // 1. Calm paddling across open water emits multiple ripple rings over time
+    const farWp = d.waypoints.find((w) => Math.hypot(w.x - d.x, w.y - d.y) > 20) ?? d.waypoints[1]!;
+    d.state = 'paddling';
+    d.targetX = farWp.x;
+    d.targetY = farWp.y;
+    d.ringBornAtMs = -Infinity;
+
+    const ringTimes = new Set<number>();
+    for (let t = 100; t <= 4000 && d.state === 'paddling'; t += 50) {
+      stepDuckNpc(d, ctxAt(t));
+      if (Number.isFinite(d.ringBornAtMs)) {
+        ringTimes.add(d.ringBornAtMs);
+        expect(d.isWater(d.ringX, d.ringY)).toBe(true);
+      }
+    }
+    expect(ringTimes.size).toBeGreaterThanOrEqual(2);
+
+    // 2. Starting on the bank (even when startled) never spawns a dry-land ripple, then emits one upon entering water
+    const bank = d.bankSpots[0]!;
+    d.x = bank.x;
+    d.y = bank.y;
+    d.state = 'onBank';
+    d.untilMs = 50_000;
+    d.ringBornAtMs = -Infinity;
+
+    stepDuckNpc(d, ctxAt(5000, { players: [{ x: bank.x + 12, y: bank.y, speed: 80, action: 'run' }] }));
+    expect(d.ringBornAtMs).toBe(-Infinity);
+
+    d.x = bank.x;
+    d.y = bank.y;
+    d.state = 'onBank';
+    expect(sendDuckToWater(d)).toBe(true);
+    let enteredWaterRipple = false;
+    for (let t = 5050; t <= 35_000 && (d.state as DuckNpcState['state']) === 'paddling'; t += 50) {
+      stepDuckNpc(d, ctxAt(t));
+      if (Number.isFinite(d.ringBornAtMs)) {
+        expect(d.isWater(d.ringX, d.ringY)).toBe(true);
+        enteredWaterRipple = true;
+      }
+    }
+    expect(enteredWaterRipple).toBe(true);
   });
 
   it('keeps head steady across walk1..walk4 and keeps saved duck asset.json overrides free of legs on swim', () => {

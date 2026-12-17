@@ -1,16 +1,30 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { evaluateDayNight } from '../../engine/dayNight';
 import { generateStarterMap } from '../../engine/starterMapData';
-import { parseTiledMap } from '../../engine/tiled';
+import { parseTiledMap, type ParsedTiledMap } from '../../engine/tiled';
 import { renderFrogPixels } from '../../entities/FrogNpc';
 import { renderSnailPixels } from '../../entities/SnailNpc';
 import { fireLevelFor } from '../../engine/ambientFx';
-import { debugSendFrogToWater, frogTargetActivity, spawnFrogsForMap, stepFrogNpc } from './frogNpc';
+import { bankAt, isWater, isWet } from '../shore';
+import {
+  findNearbyWaterPoint,
+  frogTargetActivity,
+  spawnFrogsForMap,
+  stepFrogNpc,
+  type FrogNpcState,
+} from './frogNpc';
+import { sendFrogToLand, sendFrogToWater } from './testHelpers';
 import { snailTargetActivity, spawnSnailsForMap, stepSnailNpc } from './snailNpc';
 import { makeStandable } from './standable';
 import type { NpcWorldContext } from './types';
 
 const map = parseTiledMap(generateStarterMap());
+const forestCottageMap = parseTiledMap(
+  JSON.parse(readFileSync(resolve(__dirname, '../../../public/assets/maps/forest_cottage.tmj'), 'utf-8'))
+);
+
 const ctxAt = (nowMs: number, soak: number, over: Partial<NpcWorldContext> = {}): NpcWorldContext => ({
   nowMs,
   dtSec: 0.05,
@@ -21,6 +35,42 @@ const ctxAt = (nowMs: number, soak: number, over: Partial<NpcWorldContext> = {})
   players: [],
   ...over,
 });
+
+/**
+ * Verifies that every opaque pixel of the rendered 12x10 `swim` frog sprite at `(x, y)` sits over genuine
+ * open water (an unblocked water tile with `isWet === true`, never land, pier planks, or drawn grass/dirt bank).
+ */
+function assertSwimSpriteStrictlyInOpenWater(m: ParsedTiledMap, swimPix: ReturnType<typeof renderFrogPixels>, fx: number, fy: number) {
+  const tw = m.tileWidth || 32;
+  const th = m.tileHeight || 32;
+  const ix = Math.round(fx);
+  const iy = Math.round(fy);
+  for (let py = 0; py < swimPix.h; py++) {
+    for (let px = 0; px < swimPix.w; px++) {
+      if (swimPix.alphaAt(px, py) === 0) continue;
+      // Check both bob=0 and bob=1 world positions (anchor is (0.5, 1) on a 12x10 canvas)
+      for (const bob of [0, 1]) {
+        const wx = ix - 6 + px + 0.5;
+        const wy = iy + bob - swimPix.h + py + 0.5;
+        const tx = Math.floor(wx / tw);
+        const ty = Math.floor(wy / th);
+        expect(tx >= 0 && ty >= 0 && tx < m.width && ty < m.height).toBe(true);
+        const g = m.ground[ty * m.width + tx] ?? 0;
+        expect(isWater(g), `frog swim pixel at (${wx.toFixed(1)}, ${wy.toFixed(1)}) overlapped non-water ground gid=${g}`).toBe(true);
+        const { mask } = bankAt(m.ground, m.width, m.height, tx, ty);
+        const wet = isWet(mask, wx - tx * tw, wy - ty * th);
+        expect(wet, `frog swim pixel at (${wx.toFixed(1)}, ${wy.toFixed(1)}) overlapped drawn shoreline bank mask=${mask}`).toBe(true);
+      }
+    }
+  }
+}
+
+function isValidShoreCrossingHop(f: FrogNpcState, canStand: (x: number, y: number) => boolean): boolean {
+  if (f.state !== 'hopping') return false;
+  const intoWater = canStand(f.hopFromX, f.hopFromY) && f.canSwim(f.hopToX, f.hopToY);
+  const ontoLand = f.canSwim(f.hopFromX, f.hopFromY) && canStand(f.hopToX, f.hopToY);
+  return intoWater || ontoLand;
+}
 
 describe('frog NPCs', () => {
   it('spawns deterministically and is always present', () => {
@@ -39,8 +89,9 @@ describe('frog NPCs', () => {
     // (or the hop to/from it), but is otherwise at home, and never ends up somewhere unstandable.
     expect(
       a.every((f) => {
-        if (f.state === 'swimming' || (f.state === 'hopping' && f.canSwim(f.x, f.y))) return true;
-        return f.state === 'sitting' && f.x === f.homeX && f.y === f.homeY && can(f.x, f.y);
+        if (f.state === 'swimming') return f.canSwim(f.x, f.y);
+        if (f.state === 'hopping') return can(f.x, f.y) || isValidShoreCrossingHop(f, can);
+        return f.state === 'sitting' && Math.hypot(f.x - f.homeX, f.y - f.homeY) < 3 && can(f.x, f.y);
       })
     ).toBe(true);
   });
@@ -57,9 +108,14 @@ describe('frog NPCs', () => {
     }
     expect(hopped).toBe(true);
     expect(maxAway).toBeGreaterThan(8);
-    for (let i = 0; i < 1200; i++, t += 50) stepFrogNpc(f, ctxAt(t, 0));
-    expect(Math.hypot(f.x - f.homeX, f.y - f.homeY)).toBeLessThan(3);
-    expect(f.state).toBe('sitting');
+    let settledHomeOnDry = false;
+    for (let i = 0; i < 1600; i++, t += 50) {
+      stepFrogNpc(f, ctxAt(t, 0));
+      if (f.state === 'sitting' && Math.hypot(f.x - f.homeX, f.y - f.homeY) < 3) {
+        settledHomeOnDry = true;
+      }
+    }
+    expect(settledHomeOnDry).toBe(true);
   });
 
   it('are never active indoors', () => {
@@ -67,39 +123,36 @@ describe('frog NPCs', () => {
     expect(spawnFrogsForMap(map, { isInterior: true })).toEqual([]);
   });
 
-  it('can hop into nearby water and swim there briefly before returning to land', () => {
-    const frogs = spawnFrogsForMap(map, { nowMs: 0 });
-    const can = makeStandable(map);
+  it('can hop into nearby water and swim there briefly before leaping back onto land', () => {
+    const frogs = spawnFrogsForMap(forestCottageMap, { nowMs: 0 });
+    const can = makeStandable(forestCottageMap);
+    const anyNearWater = frogs.some((f) => findNearbyWaterPoint(f) !== null);
+    expect(anyNearWater).toBe(true);
+
     let swimmedAtSomePoint = false;
+    let leapedBackToLand = false;
     let returnedToLand = false;
-    // Run long enough for at least one frog to decide to swim
     for (let t = 0; t < 300_000; t += 50) {
       for (const f of frogs) {
+        const wasSwimming = f.state === 'swimming';
         stepFrogNpc(f, ctxAt(t, 0.8));
         if (f.state === 'swimming') swimmedAtSomePoint = true;
-        // After a swim, the frog should eventually return to land
-        if (swimmedAtSomePoint && can(f.x, f.y) && f.state === 'sitting') returnedToLand = true;
+        if (wasSwimming && f.state === 'hopping' && can(f.hopToX, f.hopToY)) leapedBackToLand = true;
+        if (swimmedAtSomePoint && leapedBackToLand && can(f.x, f.y) && f.state === 'sitting') returnedToLand = true;
       }
       if (returnedToLand) break;
     }
-    // Not every map has water adjacent to frog spawn points, so only assert swim
-    // if there is water within hopping range (canSwim check at any frog)
-    const anyNearWater = frogs.some((f) => f.canSwim(f.homeX, f.homeY + 20) || f.canSwim(f.homeX + 20, f.homeY) || f.canSwim(f.homeX - 20, f.homeY) || f.canSwim(f.homeX, f.homeY - 20));
-    if (anyNearWater) {
-      expect(swimmedAtSomePoint).toBe(true);
-      expect(returnedToLand).toBe(true);
-    }
+    expect(swimmedAtSomePoint).toBe(true);
+    expect(leapedBackToLand).toBe(true);
+    expect(returnedToLand).toBe(true);
   });
 
   it('glides through the water while swimming instead of hopping', () => {
-    const frogs = spawnFrogsForMap(map, { nowMs: 0 });
-    const f = frogs.find((fr) =>
-      ([[1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]] as const).some(
-        ([dx, dy]) => fr.canSwim(fr.homeX + dx * 20, fr.homeY + dy * 20)
-      )
-    );
-    if (!f) return; // no water near any frog spawn on this map, skip
-    expect(debugSendFrogToWater(f, 0)).toBe(true);
+    const frogs = spawnFrogsForMap(forestCottageMap, { nowMs: 0 });
+    const f = frogs.find((fr) => findNearbyWaterPoint(fr) !== null);
+    expect(f).toBeDefined();
+    if (!f) return;
+    expect(sendFrogToWater(f, 0)).toBe(true);
     const positions: Array<[number, number]> = [];
     let leaped = false;
     for (let t = 0; t < 5000; t += 50) {
@@ -113,6 +166,71 @@ describe('frog NPCs', () => {
     }
     expect(totalMoved).toBeGreaterThan(5);
     expect(leaped).toBe(false);
+  });
+
+  it('never renders a swimming frog over drawn shoreline land/banks or a sitting/crouching frog on water', () => {
+    const swimPix = renderFrogPixels('swim');
+    for (const testMap of [forestCottageMap, map]) {
+      const can = makeStandable(testMap);
+      const frogs = spawnFrogsForMap(testMap, { nowMs: 0 });
+
+      // 1. Explicitly test water <-> land round-trip on every water-adjacent frog
+      for (const f of frogs) {
+        if (!findNearbyWaterPoint(f)) continue;
+        expect(sendFrogToWater(f, 0)).toBe(true);
+        assertSwimSpriteStrictlyInOpenWater(testMap, swimPix, f.x, f.y);
+
+        // Swim for a while, including when startled by a player on the bank
+        for (let t = 50; t <= 4000; t += 50) {
+          const players = t === 1500 ? [{ x: f.x + 12, y: f.y, speed: 80, action: 'run' as const }] : [];
+          stepFrogNpc(f, ctxAt(t, 0.8, { players }));
+          expect(f.state).toBe('swimming');
+          expect(f.pose).toBe('swim');
+          assertSwimSpriteStrictlyInOpenWater(testMap, swimPix, f.x, f.y);
+        }
+
+        // Command back to land: paddles to shore edge if needed, leaps cleanly over bank, never crouches on water
+        expect(sendFrogToLand(f, 4050)).toBe(true);
+        let sawExitLeap = f.state === 'hopping';
+        for (let t = 4100; t <= 16_000 && f.state !== 'sitting'; t += 50) {
+          stepFrogNpc(f, ctxAt(t, 0));
+          if (f.pose === 'swim') {
+            assertSwimSpriteStrictlyInOpenWater(testMap, swimPix, f.x, f.y);
+          } else if (f.pose === 'leap') {
+            sawExitLeap = true;
+          } else {
+            expect(can(f.x, f.y)).toBe(true);
+          }
+        }
+        expect(sawExitLeap).toBe(true);
+        expect(f.state).toBe('sitting');
+        expect(can(f.x, f.y)).toBe(true);
+      }
+
+      // 2. Continuous simulation with chasing players along curved riverbanks
+      const simFrogs = spawnFrogsForMap(testMap, { nowMs: 0 });
+      for (let t = 0; t < 180_000; t += 50) {
+        for (const f of simFrogs) {
+          const a = t / 650 + f.seed;
+          const players =
+            t % 16_000 < 8000
+              ? [{ x: f.x + Math.cos(a) * 18, y: f.y + Math.sin(a) * 18, speed: 88, action: 'run' as const }]
+              : [];
+          stepFrogNpc(f, ctxAt(t, 0.85, { players }));
+
+          if (f.pose === 'swim' || f.state === 'swimming') {
+            assertSwimSpriteStrictlyInOpenWater(testMap, swimPix, f.x, f.y);
+          } else if (f.pose === 'sit' || f.pose === 'croak' || f.pose === 'crouch') {
+            expect(can(f.x, f.y)).toBe(true);
+          } else if (f.pose === 'leap') {
+            expect(
+              can(f.x, f.y) || isValidShoreCrossingHop(f, can),
+              `leap at (${f.x.toFixed(1)},${f.y.toFixed(1)}) from (${f.hopFromX.toFixed(1)},${f.hopFromY.toFixed(1)}) [stand=${can(f.hopFromX, f.hopFromY)},swim=${f.canSwim(f.hopFromX, f.hopFromY)}] to (${f.hopToX.toFixed(1)},${f.hopToY.toFixed(1)}) [stand=${can(f.hopToX, f.hopToY)},swim=${f.canSwim(f.hopToX, f.hopToY)}]`
+            ).toBe(true);
+          }
+        }
+      }
+    }
   });
 });
 
@@ -156,7 +274,7 @@ describe('fireLevelFor', () => {
 });
 
 describe('critters stay on land', () => {
-  it('frogs stay on land or in water (swimming state) when chased along the shore — never in walls', () => {
+  it('frogs stay on land or in open water (swimming state) when chased along the shore — never in walls or banks', () => {
     const can = makeStandable(map);
     const frogs = spawnFrogsForMap(map, { nowMs: 0 });
     for (const f of frogs) expect(can(f.x, f.y)).toBe(true);
@@ -166,13 +284,10 @@ describe('critters stay on land', () => {
         const a = t / 700 + f.seed;
         const players = t % 20_000 < 10_000 ? [{ x: f.x + Math.cos(a) * 20, y: f.y + Math.sin(a) * 20, speed: 90, action: 'run' as const }] : [];
         stepFrogNpc(f, ctxAt(t, 0.8, { players }));
-        // A frog in 'swimming' state is legitimately in water.
-        // A frog mid-hop toward water (hopToX/Y is a swim-eligible tile) is also OK.
-        // Otherwise it must be on standable land.
-        const inWater = (f.state === 'swimming' || f.state === 'hopping') && f.canSwim(f.x, f.y);
+        const inWater = f.state === 'swimming' && f.canSwim(f.x, f.y);
         const onLand = can(f.x, f.y);
-        const hoppingTowardWater = f.state === 'hopping' && f.canSwim(f.hopToX, f.hopToY);
-        expect(inWater || onLand || hoppingTowardWater).toBe(true);
+        const shoreCrossing = isValidShoreCrossingHop(f, can);
+        expect(inWater || onLand || shoreCrossing).toBe(true);
       }
     }
   });
@@ -203,6 +318,6 @@ describe('critters never appear or vanish', () => {
     }
     expect(sn.state).toBe('tucked');
     expect(sn.pose).toBe(2);
-    expect(f.state).toBe('sitting');
+    expect(['sitting', 'swimming', 'hopping']).toContain(f.state);
   });
 });

@@ -70,7 +70,7 @@ const BANK_SCAN_RADIUS_PX = 56;
 /** Probability of a floating duck choosing to waddle to a bank spot on each decision tick. */
 const BANK_PROB = 0.07;
 
-function hash(a: number, b: number, c: number): number {
+export function hash(a: number, b: number, c: number): number {
   let n = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263) ^ Math.imul(c | 0, 1442695041);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
@@ -265,7 +265,7 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
       duck.state = 'fleeing';
       duck.targetX = best.x;
       duck.targetY = best.y;
-      ripple(duck, nowMs);
+      if (duck.isWater(duck.x, duck.y)) ripple(duck, nowMs);
     }
   }
 
@@ -289,6 +289,8 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
         duck.untilMs = nowMs + 1200 + Math.round(hash(duck.seed, duck.step, 9107) * 3500);
       }
     } else {
+      const prevX = duck.x;
+      const prevY = duck.y;
       duck.x += (dx / dist) * speed * dt;
       duck.y += (dy / dist) * speed * dt;
       if (Math.abs(dx) > 1) duck.facing = dx >= 0 ? 'right' : 'left';
@@ -296,8 +298,14 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
       // so a duck swimming across the pond toward a bank spot never walks on water.
       if (duck.isWater(duck.x, duck.y)) {
         duck.pose = Math.floor((nowMs + duck.seed * 71) / (duck.state === 'fleeing' ? 120 : 320)) % 2 === 0 ? 'swim' : 'paddle';
-        if (duck.state === 'fleeing' && nowMs - duck.ringBornAtMs > 420) ripple(duck, nowMs);
+        const ripplePeriodMs = duck.state === 'fleeing' ? 420 : 1300;
+        if (!inWater || nowMs - duck.ringBornAtMs > ripplePeriodMs) ripple(duck, nowMs);
       } else {
+        if (inWater) {
+          duck.ringBornAtMs = nowMs;
+          duck.ringX = prevX;
+          duck.ringY = prevY;
+        }
         duck.pose = waddlePose(duck.seed, nowMs);
       }
     }
@@ -382,37 +390,4 @@ export function stepDuckNpc(duck: DuckNpcState, ctx: NpcWorldContext): void {
     return;
   }
   duck.untilMs = nowMs + 2000;
-}
-
-/**
- * Debug-only commands for manually driving a duck to the bank or back to water, bypassing the
- * usual random decision. Used by the dev NPC debug panel to demonstrate the behaviour on demand.
- */
-export function debugSendDuckToBank(duck: DuckNpcState): boolean {
-  if (duck.bankSpots.length === 0 || duck.state === 'onBank' || duck.state === 'toBank') return false;
-  const bank = duck.bankSpots[Math.floor(hash(duck.seed, duck.step, 9201) * duck.bankSpots.length)]!;
-  duck.state = 'toBank';
-  duck.targetX = bank.x;
-  duck.targetY = bank.y;
-  duck.step += 1;
-  return true;
-}
-
-export function debugSendDuckToWater(duck: DuckNpcState): boolean {
-  if (duck.state !== 'onBank' && duck.state !== 'toBank') return false;
-  let nearest: { x: number; y: number } | null = null;
-  let nearestDist = Infinity;
-  for (const w of duck.waypoints) {
-    const d = Math.hypot(w.x - duck.x, w.y - duck.y);
-    if (d < nearestDist) {
-      nearestDist = d;
-      nearest = w;
-    }
-  }
-  const target = nearest ?? { x: duck.homeX, y: duck.homeY };
-  duck.state = 'paddling';
-  duck.targetX = target.x;
-  duck.targetY = target.y;
-  duck.step += 1;
-  return true;
 }

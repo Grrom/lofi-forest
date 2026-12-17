@@ -1,15 +1,17 @@
-import { Sprite, Texture, type Container } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import { textureOf } from '../engine/art/artTextures';
 import { PAL } from '../engine/art/palette';
 import { Pix, type Rgb } from '../engine/art/pix';
 import { selOut } from '../engine/art/selout';
 import { stepFrogNpc, type FrogNpcState, type FrogPose } from '../systems/npc/frogNpc';
 import type { NpcWorldContext } from '../systems/npc/types';
+import { drawSurfaceRing } from './FishNpc';
 
 const { foliage: FO, swatch: SW, outline: OL } = PAL;
 
 const FROG_W = 12;
 const FROG_H = 10;
+const RING_LIFE_MS = 1050;
 
 /** One row string per pixel row, bottom-aligned in the picture. `.` is empty; the letters are the legend's colours. */
 function fromRows(rows: readonly string[], legend: Record<string, Rgb>, w: number, h: number): Pix {
@@ -105,38 +107,63 @@ function getFrogTexture(pose: FrogPose): Texture {
 /** Pixi entity wrapper for a Frog NPC living in `entityLayer` (Y-sorted by ground `footY`). */
 export class FrogNpcEntity {
   public readonly state: FrogNpcState;
+  public readonly container = new Container();
   public readonly sprite: Sprite;
+  private readonly fx = new Graphics();
   private lastPose: FrogPose | null = null;
 
   constructor(state: FrogNpcState, entityLayer: Container) {
     this.state = state;
+    this.container.label = `npc_${state.id}`;
     this.sprite = new Sprite(getFrogTexture(state.pose));
-    this.sprite.label = `npc_${state.id}`;
     this.sprite.anchor.set(0.5, 1);
-    this.syncSprite();
-    entityLayer.addChild(this.sprite);
+    this.container.addChild(this.fx, this.sprite);
+    this.syncSprite(Date.now());
+    entityLayer.addChild(this.container);
   }
 
   public update(ctx: NpcWorldContext): void {
     stepFrogNpc(this.state, ctx);
-    this.syncSprite();
+    this.syncSprite(ctx.nowMs);
   }
 
-  private syncSprite(): void {
+  private syncSprite(nowMs: number): void {
     const s = this.state;
     if (s.pose !== this.lastPose) {
       this.lastPose = s.pose;
       this.sprite.texture = getFrogTexture(s.pose);
     }
+    const inWater = s.state === 'swimming' && s.canSwim(s.x, s.y);
+    const bob = inWater ? Math.floor((nowMs + s.seed * 413) / 900) % 2 : 0;
+    const x = Math.round(s.x);
+    const y = Math.round(s.y);
     this.sprite.scale.x = s.facing === 'left' ? -1 : 1;
-    this.sprite.position.set(Math.round(s.x), Math.round(s.y - s.altitude));
-    const footY = Math.round(s.y);
-    (this.sprite as Sprite & { footY?: number }).footY = footY;
-    this.sprite.zIndex = footY;
+    this.sprite.position.set(x, Math.round(s.y - s.altitude) + bob);
+
+    this.fx.clear();
+    if (inWater) {
+      // Crisp 1px waterline shimmer right at the submerged chin
+      this.fx.rect(x - 5, y + bob, 10, 1).fill({ color: PAL.water.shimmer, alpha: 0.45 });
+    } else if (s.canStand(s.x, s.y)) {
+      // Ground contact shadow only while over dry standable ground (never dragged onto water mid-leap)
+      const shrink = s.altitude > 3 ? 1 : 0;
+      this.fx
+        .rect(x - (4 - shrink), y - 1, (4 - shrink) * 2, 2)
+        .fill({ color: PAL.outline.character, alpha: s.altitude > 0 ? 0.16 : 0.25 });
+    }
+
+    const age = nowMs - s.ringBornAtMs;
+    if (age >= 0 && age < RING_LIFE_MS) {
+      const t = age / RING_LIFE_MS;
+      drawSurfaceRing(this.fx, s.ringX, s.ringY, 5 + t * 7, 2 + t * 4, (1 - t) * 0.48);
+    }
+
+    (this.container as Container & { footY?: number }).footY = y;
+    this.container.zIndex = y;
   }
 
   public destroy(): void {
-    if (this.sprite.parent) this.sprite.parent.removeChild(this.sprite);
-    this.sprite.destroy();
+    this.container.removeFromParent();
+    this.container.destroy({ children: true });
   }
 }
