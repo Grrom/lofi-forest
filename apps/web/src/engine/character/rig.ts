@@ -496,7 +496,7 @@ function drawMoreHats(head: Frame3, hat: HatShape) {
 /** Hats that sit over the crown, so hair that stands up from it is tucked away. */
 const COVERS_CROWN: ReadonlySet<HatShape> = new Set<HatShape>(['beanie', 'cap', 'bucket', 'straw', 'beret', 'frog', 'mushroom', 'witch']);
 
-function drawHair(head: Frame3, style: HairId, hat: HatShape) {
+function drawHair(head: Frame3, style: HairId, hat: HatShape, gender: GenderId = 'neutral') {
   const hh = (x: number, y: number, z: number) => add(head.t, mv(head.R, [x, y, z]));
   const lock = (c: V3, r: V3, part: number = PART.hair) => ellipsoid(c, head.R, r, part, MAT.hair);
   if (style === 'buzz') {
@@ -506,7 +506,9 @@ function drawHair(head: Frame3, style: HairId, hat: HatShape) {
   // the base of every other style: short hair with a fringe across the brow
   lock(add(head.t, mv(head.R, [-1.4, 1.9, 0])), [7.5, 6.6, 7.2]);
   lock(hh(-1.8, 0.2, 0), [4.2, 4.9, 5.9]);
-  lock(hh(3.2, 4.4, 0), [4.0, 2.3, 5.6]);
+  // a lower, fuller fringe on the female build, which shortens the forehead without touching the head itself
+  if (gender === 'female') lock(hh(3.5, 3.5, 0), [4.1, 2.9, 5.8]);
+  else lock(hh(3.2, 4.4, 0), [4.0, 2.3, 5.6]);
   const covered = COVERS_CROWN.has(hat);
   if (style === 'bob' || style === 'long') {
     lock(hh(-2.6, -1.6, 0), [6.3, 6.4, 7.9]);
@@ -590,7 +592,7 @@ function drawBody(S: Solved, look: CharacterLook) {
   sweep(B.neck.t, add(B.neck.t, mv(B.head.R, [0, 1.2, 0])), 1.4, 1.3, PART.neck, MAT.skin);
   // a big head reads better at small sizes: the face in front, hair over the top and back
   ellipsoid(B.head.t, B.head.R, [7.4, 7.0, 6.9], PART.face, MAT.skin);
-  drawHair(B.head, look.hairStyle ?? 'short', look.hat);
+  drawHair(B.head, look.hairStyle ?? 'short', look.hat, look.gender);
   drawHat(B.head, look.hat);
   const slender = build.limbs;
   const arm = (A: Ik, sh: V3, up: number, el: number, fo: number, ha: number) => {

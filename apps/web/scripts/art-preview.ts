@@ -3,7 +3,7 @@
 //   pnpm --filter web art:preview <sheet> <out.png> [zoom]
 //
 // sheets: tiles | icons | trees | character | hats | grass | critters
-//         wardrobe-gender | wardrobe-tops | wardrobe-bottoms | wardrobe-shoes | wardrobe-hair | wardrobe-glasses | wardrobe-hats | wardrobe-actions
+//         wardrobe-gender | wardrobe-tops | wardrobe-bottoms | wardrobe-shoes | wardrobe-hair | wardrobe-glasses | wardrobe-hats | wardrobe-female-hats | wardrobe-actions
 // Open the PNG (or read it with an image-capable tool) after every change to the art code.
 
 import { writeFileSync } from 'node:fs';
@@ -249,6 +249,7 @@ const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, til
   'wardrobe-hair': () => wardrobeSheet(HAIR_IDS.map((hair) => ({ wear: { hair, hairColor: 'oak' } }))),
   'wardrobe-glasses': () => wardrobeSheet(GLASSES_IDS.map((glasses) => ({ wear: { glasses, hair: 'buzz' } }))),
   'wardrobe-hats': () => wardrobeSheet(HAT_IDS.slice(4).map((hat) => ({ hat, wear: {} }))),
+  'wardrobe-female-hats': () => wardrobeSheet(HAT_IDS.slice(1).map((hat) => ({ hat, wear: { gender: 'female', glasses: 'none' } }))),
   'wardrobe-actions': wardrobeActions,
 };
 const [name, out, zoom = '6'] = process.argv.slice(2);
