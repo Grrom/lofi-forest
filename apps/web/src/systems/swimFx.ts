@@ -9,6 +9,8 @@ export const WATERLINE_Y = -2;
 export const SINK_PX = 15;
 
 export type SplashSize = 'small' | 'big';
+/** How much water something throws up. `tiny` is a frog. */
+export type SplashScale = SplashSize | 'tiny';
 
 const ENTRY = {
   small: { plungeMs: 260, dunkPx: 0 },
@@ -61,11 +63,12 @@ export interface SplashRing {
 }
 
 const SPLASH = {
-  small: { drops: 9, rise: 16, spread: 17, columns: 5, columnH: 8, rings: 2 },
-  big: { drops: 26, rise: 36, spread: 34, columns: 9, columnH: 22, rings: 3 },
+  tiny: { drops: 7, rise: 10, spread: 10, columns: 5, columnH: 6, rings: 2, crownMs: 230, crownHalfW: 6 },
+  small: { drops: 9, rise: 16, spread: 17, columns: 5, columnH: 8, rings: 2, crownMs: 280, crownHalfW: 10 },
+  big: { drops: 26, rise: 36, spread: 34, columns: 9, columnH: 22, rings: 3, crownMs: 430, crownHalfW: 15 },
 } as const;
 
-export const SPLASH_LIFE_MS: Record<SplashSize, number> = { small: 1300, big: 1700 };
+export const SPLASH_LIFE_MS: Record<SplashScale, number> = { tiny: 1250, small: 1300, big: 1700 };
 
 function hash(a: number, b: number): number {
   let n = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263);
@@ -80,7 +83,7 @@ function hash(a: number, b: number): number {
  */
 export function sampleSplash(
   ageMs: number,
-  size: SplashSize,
+  size: SplashScale,
   still = false
 ): { pixels: SplashPixel[]; rings: SplashRing[] } {
   const pixels: SplashPixel[] = [];
@@ -97,7 +100,7 @@ export function sampleSplash(
   }
   if (still) return { pixels, rings };
 
-  const crownMs = size === 'big' ? 430 : 280;
+  const { crownMs } = s;
   if (ageMs < crownMs) {
     const up = Math.sin((ageMs / crownMs) * Math.PI);
     const half = (s.columns - 1) / 2;
@@ -107,7 +110,7 @@ export function sampleSplash(
       const shape = 0.55 + 0.45 * Math.abs(off);
       const h = Math.round(up * s.columnH * shape * (0.75 + 0.25 * hash(c, 11)));
       if (h < 1) continue;
-      const x = Math.round(off * (size === 'big' ? 15 : 10) * (0.8 + 0.4 * (ageMs / crownMs)));
+      const x = Math.round(off * s.crownHalfW * (0.8 + 0.4 * (ageMs / crownMs)));
       // each jet fans outward as it rises, so the crown opens like a bowl
       for (let k = 0; k < h; k += 2) {
         pixels.push({

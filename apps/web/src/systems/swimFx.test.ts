@@ -25,6 +25,13 @@ describe('sampleSplash', () => {
     expect(Math.min(...big.map((p) => p.y))).toBeLessThan(Math.min(...small.map((p) => p.y)));
   });
 
+  it('has a frog-sized version that stays smaller than wading in', () => {
+    const tiny = sampleSplash(130, 'tiny').pixels, small = sampleSplash(130, 'small').pixels;
+    expect(tiny.length).toBeGreaterThan(0);
+    expect(Math.min(...tiny.map((p) => p.y))).toBeGreaterThan(Math.min(...small.map((p) => p.y)));
+    expect(sampleSplash(SPLASH_LIFE_MS.tiny, 'tiny')).toEqual({ pixels: [], rings: [] });
+  });
+
   it('spreads rings and is over after its lifetime', () => {
     expect(sampleSplash(500, 'big').rings.length).toBeGreaterThan(1);
     expect(sampleSplash(SPLASH_LIFE_MS.big, 'big')).toEqual({ pixels: [], rings: [] });

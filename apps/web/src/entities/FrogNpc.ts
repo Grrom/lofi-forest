@@ -6,6 +6,9 @@ import { selOut } from '../engine/art/selout';
 import { stepFrogNpc, type FrogNpcState, type FrogPose } from '../systems/npc/frogNpc';
 import type { NpcWorldContext } from '../systems/npc/types';
 import { drawSurfaceRing } from './FishNpc';
+import { sampleSplash } from '../systems/swimFx';
+import { isSurfaceWater } from '../systems/waterSurface';
+import { prefersReducedMotion } from '../systems/motion';
 
 const { foliage: FO, swatch: SW, outline: OL } = PAL;
 
@@ -110,6 +113,9 @@ export class FrogNpcEntity {
   public readonly container = new Container();
   public readonly sprite: Sprite;
   private readonly fx = new Graphics();
+  /** Spray from landing in the water, drawn over the frog. */
+  private readonly spray = new Graphics();
+  private readonly still = prefersReducedMotion();
   private lastPose: FrogPose | null = null;
 
   constructor(state: FrogNpcState, entityLayer: Container) {
@@ -117,7 +123,8 @@ export class FrogNpcEntity {
     this.container.label = `npc_${state.id}`;
     this.sprite = new Sprite(getFrogTexture(state.pose));
     this.sprite.anchor.set(0.5, 1);
-    this.container.addChild(this.fx, this.sprite);
+    this.spray.label = 'splash';
+    this.container.addChild(this.fx, this.sprite, this.spray);
     this.syncSprite(Date.now());
     entityLayer.addChild(this.container);
   }
@@ -156,6 +163,15 @@ export class FrogNpcEntity {
     if (age >= 0 && age < RING_LIFE_MS) {
       const t = age / RING_LIFE_MS;
       drawSurfaceRing(this.fx, s.ringX, s.ringY, 5 + t * 7, 2 + t * 4, (1 - t) * 0.48);
+    }
+
+    this.spray.clear();
+    const splash = sampleSplash(nowMs - s.splashBornAtMs, 'tiny', this.still);
+    const sx = Math.round(s.splashX), sy = Math.round(s.splashY);
+    for (const r of splash.rings) drawSurfaceRing(this.fx, sx + r.x, sy + r.y, r.rx, r.ry, r.alpha);
+    for (const p of splash.pixels) {
+      if (p.onWater && !isSurfaceWater(sx + p.x + 0.5, sy + p.y + 0.5)) continue;
+      this.spray.rect(sx + p.x, sy + p.y, p.w, p.h).fill({ color: p.color, alpha: p.alpha });
     }
 
     (this.container as Container & { footY?: number }).footY = y;

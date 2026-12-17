@@ -55,6 +55,10 @@ export interface FrogNpcState {
   ringBornAtMs: number;
   ringX: number;
   ringY: number;
+  /** When and where the frog last landed in the water from a leap (-Infinity when never). */
+  splashBornAtMs: number;
+  splashX: number;
+  splashY: number;
   /** 1 while the ground is wet and the frog is lively, 0 while it is dry and the frog is dozing. */
   activity: number;
   pose: FrogPose;
@@ -226,6 +230,9 @@ export function spawnFrogsForMap(map: ParsedTiledMap, options: SpawnFrogsOptions
       swimStep: 0,
       swimFleeUntilMs: -Infinity,
       ringBornAtMs: -Infinity,
+      splashBornAtMs: -Infinity,
+      splashX: c.x,
+      splashY: c.y,
       ringX: c.x,
       ringY: c.y,
       activity: 0,
@@ -586,6 +593,9 @@ export function stepFrogNpc(npc: FrogNpcState, ctx: NpcWorldContext): void {
         npc.goalX = npc.x;
         npc.goalY = npc.y;
         emitRipple(npc, ctx.nowMs);
+        npc.splashBornAtMs = ctx.nowMs;
+        npc.splashX = npc.x;
+        npc.splashY = npc.y;
         npc.stateEndsAtMs = ctx.nowMs + 2400 + Math.round(hash(npc.seed, Math.floor(ctx.nowMs / 1000), 6125) * 4000);
         return;
       }

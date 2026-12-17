@@ -147,6 +147,22 @@ describe('frog NPCs', () => {
     expect(returnedToLand).toBe(true);
   });
 
+  it('splashes at the moment a leap lands in the water, and not before', () => {
+    const f = spawnFrogsForMap(forestCottageMap, { nowMs: 0 }).find((fr) => findNearbyWaterPoint(fr) !== null)!;
+    expect(f.splashBornAtMs).toBe(-Infinity);
+    expect(sendFrogToWater(f, 0)).toBe(true);
+    const water = { x: f.x, y: f.y };
+    Object.assign(f, {
+      state: 'hopping', hopsLeft: 1, hopFromX: f.homeX, hopFromY: f.homeY,
+      hopToX: water.x, hopToY: water.y, hopStartMs: 1000, hopDurationMs: 400,
+    });
+    stepFrogNpc(f, ctxAt(1200, 0.8));
+    expect(f.splashBornAtMs).toBe(-Infinity);
+    stepFrogNpc(f, ctxAt(1450, 0.8));
+    expect(f.state).toBe('swimming');
+    expect([f.splashBornAtMs, f.splashX, f.splashY]).toEqual([1450, water.x, water.y]);
+  });
+
   it('glides through the water while swimming instead of hopping', () => {
     const frogs = spawnFrogsForMap(forestCottageMap, { nowMs: 0 });
     const f = frogs.find((fr) => findNearbyWaterPoint(fr) !== null);
