@@ -94,6 +94,9 @@ export interface CharacterLook {
   hatTrim: Ramp;
   ink: RGB;
   eye: RGB;
+  /** Cheek and lip colours, for faces that have them. */
+  blush?: RGB;
+  lips?: RGB;
   /** The glint in each eye. */
   eyeLight?: RGB;
   /** The shoe soles and the glasses' frames (both optional). */
@@ -198,10 +201,10 @@ interface Solved {
 }
 
 /** How each build differs from the neutral one, in rig units: shoulder joints out, chest and hips wider. */
-const BUILDS: Record<GenderId, { shoulders: number; chest: number; waist: number; hips: number }> = {
-  neutral: { shoulders: 0, chest: 0, waist: 0, hips: 0 },
-  male: { shoulders: 0.8, chest: 0.75, waist: 0.35, hips: -0.3 },
-  female: { shoulders: -0.6, chest: -0.55, waist: -0.55, hips: 0.55 },
+const BUILDS: Record<GenderId, { shoulders: number; chest: number; waist: number; hips: number; limbs: number; bust: number }> = {
+  neutral: { shoulders: 0, chest: 0, waist: 0, hips: 0, limbs: 0, bust: 0 },
+  male: { shoulders: 0.8, chest: 0.75, waist: 0.35, hips: -0.3, limbs: 0, bust: 0 },
+  female: { shoulders: -0.9, chest: -0.8, waist: -1.0, hips: 0.9, limbs: -0.3, bust: 1.75 },
 };
 
 function solve(pose: Pose, shoulderOut: number = M.shoulderOut): Solved {
@@ -573,6 +576,9 @@ function drawBody(S: Solved, look: CharacterLook) {
   // the shirt hangs over the top of the hips, so leaning never shows the trousers through it
   ellipsoid(add(B.pelvis.t, mv(B.pelvis.R, [0, 1.0, 0])), B.pelvis.R, [3.4 + bulk, 1.6, 4.6 + bulk + build.hips], PART.waist, MAT.shirt, hem);
   ellipsoid(add(B.chest.t, mv(B.chest.R, [0.2, 0.9, 0])), B.chest.R, [3.2 + bulk, 3.9, 4.6 + bulk + build.chest], PART.chest, MAT.shirt, torso);
+  if (build.bust) {
+    for (const s of [1, -1]) ellipsoid(add(B.chest.t, mv(B.chest.R, [2.5 + bulk, 0.1, s * 1.75])), B.chest.R, [build.bust, build.bust, build.bust], PART.chest, MAT.shirt, torso);
+  }
   if (top === 'hoodie') ellipsoid(add(B.chest.t, mv(B.chest.R, [-3.6, 3.5, 0])), B.chest.R, [2.9, 2.9, 4.9], PART.hood, MAT.shirt);
   if (bottom === 'skirt') {
     const waist = add(B.pelvis.t, mv(B.pelvis.R, [0, 0.4, 0]));
@@ -587,21 +593,22 @@ function drawBody(S: Solved, look: CharacterLook) {
   ellipsoid(B.head.t, B.head.R, [7.4, 7.0, 6.9], PART.face, MAT.skin);
   drawHair(B.head, look.hairStyle ?? 'short', look.hat);
   drawHat(B.head, look.hat);
+  const slender = build.limbs;
   const arm = (A: Ik, sh: V3, up: number, el: number, fo: number, ha: number) => {
     if (top === 'tank') {
-      sphere(sh, 2.0, up, MAT.skin);
-      sweep(sh, A.joint, 1.55, 1.35, up, MAT.skin);
-      sphere(A.joint, 1.4, el, MAT.skin);
+      sphere(sh, 2.0 + slender, up, MAT.skin);
+      sweep(sh, A.joint, 1.55 + slender, 1.35 + slender, up, MAT.skin);
+      sphere(A.joint, 1.4 + slender, el, MAT.skin);
     } else {
-      sphere(sh, 2.3 + bulk, up, MAT.shirt, cloth);
-      sweep(sh, A.joint, 1.8 + bulk, 1.5 + bulk, up, MAT.shirt, 0, cloth);
-      sphere(A.joint, 1.5 + bulk, el, MAT.shirt, cloth);
+      sphere(sh, 2.3 + bulk + slender, up, MAT.shirt, cloth);
+      sweep(sh, A.joint, 1.8 + bulk + slender, 1.5 + bulk + slender, up, MAT.shirt, 0, cloth);
+      sphere(A.joint, 1.5 + bulk + slender, el, MAT.shirt, cloth);
     }
     if (LONG_SLEEVED.has(top)) {
       const cuff = lerp(A.joint, A.end, 0.8);
-      sweep(cuff, A.end, 1.3, 1.2, fo, MAT.skin);
-      sweep(A.joint, cuff, 1.55 + bulk, 1.5 + bulk, fo, MAT.shirt, 0, top === 'sweater' ? (p) => (len(sub(p, A.joint)) > 3.7 ? MAT.topAccent : MAT.shirt) : cloth);
-    } else sweep(A.joint, A.end, 1.4, 1.2, fo, MAT.skin, 0.15);
+      sweep(cuff, A.end, 1.3 + slender, 1.2 + slender, fo, MAT.skin);
+      sweep(A.joint, cuff, 1.55 + bulk + slender, 1.5 + bulk + slender, fo, MAT.shirt, 0, top === 'sweater' ? (p) => (len(sub(p, A.joint)) > 3.7 ? MAT.topAccent : MAT.shirt) : cloth);
+    } else sweep(A.joint, A.end, 1.4 + slender, 1.2 + slender, fo, MAT.skin, 0.15);
     sphere(A.end, 1.7, ha, MAT.skin);
   };
   arm(armN, sN, PART.upperN, PART.elbowN, PART.foreN, PART.handN);
@@ -609,16 +616,16 @@ function drawBody(S: Solved, look: CharacterLook) {
   const leg = (L: Ik, hip: V3, th: number, kn: number, sh: number, fo: number, foot: Frame3, side: number) => {
     if (bottom === 'skirt' || bottom === 'shorts') {
       const hemAt = lerp(hip, L.joint, bottom === 'shorts' ? 0.68 : 0.42);
-      sweep(hip, hemAt, 3.0, 2.9, th, MAT.pants);
-      sweep(hemAt, L.joint, 2.1, 1.8, th, MAT.skin);
-      sphere(L.joint, 1.75, kn, MAT.skin);
-      sweep(L.joint, L.end, 1.75, 1.45, sh, MAT.skin, 0.3);
+      sweep(hip, hemAt, 3.0, 2.9 + slender, th, MAT.pants);
+      sweep(hemAt, L.joint, 2.1 + slender, 1.8 + slender, th, MAT.skin);
+      sphere(L.joint, 1.75 + slender, kn, MAT.skin);
+      sweep(L.joint, L.end, 1.75 + slender, 1.45 + slender, sh, MAT.skin, 0.3);
     } else {
       const slim = bottom === 'jeans' ? 0.2 : 0;
       const cuffed: Paint | undefined = bottom === 'jeans' ? (p) => (len(sub(p, L.end)) < 2.5 ? MAT.pantsTrim : MAT.pants) : undefined;
-      sweep(hip, L.joint, 3.0 - slim, 2.5 - slim, th, MAT.pants);
-      sphere(L.joint, 2.1 - slim, kn, MAT.pants);
-      sweep(L.joint, L.end, 2.3 - slim, 2.0 - slim, sh, MAT.pants, 0.3 - slim, cuffed);
+      sweep(hip, L.joint, 3.0 - slim, 2.5 - slim + slender, th, MAT.pants);
+      sphere(L.joint, 2.1 - slim + slender, kn, MAT.pants);
+      sweep(L.joint, L.end, 2.3 - slim + slender, 2.0 - slim + slender, sh, MAT.pants, 0.3 - slim, cuffed);
       if (bottom === 'cargos') {
         ellipsoid(add(lerp(hip, L.joint, 0.66), mv(B.pelvis.R, [0, 0, side * 2.2])), B.pelvis.R, [1.9, 2.1, 1.5], side > 0 ? PART.pocketN : PART.pocketF, MAT.pantsTrim);
       }
@@ -724,12 +731,25 @@ function finish(S: Solved, look: CharacterLook): RenderedPose {
       const marks: [number, number, number][] =
         look.gender === 'male'
           ? [[0, -2, look.hair[3]], [-outer, -2, look.hair[3]], [outer, -2, look.hair[3]]]
-          : q.eyesClosed ? [[outer, 1, look.ink]] : [[outer, 0, look.ink], [outer, -1, look.ink]];
+          : q.eyesClosed
+            ? [[outer, 1, look.ink], [2 * outer, 0, look.ink]]
+            : [[outer, 0, look.ink], [2 * outer, -1, look.ink]];
       for (const [dx, dy, c] of marks) {
         const i = (OY - (py - dy)) * BW + (OX + px + dx);
         if (Part[i] === PART.face) Col[i] = c;
       }
     }
+  }
+
+  if (look.gender === 'female') {
+    const dab = (local: V3, dx: number, c: number | undefined) => {
+      if (c === undefined || unit(mv(head.R, unit(local)))[2] < 0.12) return;
+      const p = mul(add(head.t, mv(head.R, local)), K);
+      const i = (OY - Math.round(p[1])) * BW + (OX + Math.round(p[0]) + dx);
+      if (Part[i] === PART.face) Col[i] = c;
+    };
+    for (const side of [1, -1]) for (const dx of [0, side > 0 ? 1 : -1]) dab([5.7, -4.0, side * 4.5], dx, look.blush);
+    for (const dx of [-1, 0, 1]) dab([6.9, -3.9, 0], dx, look.lips);
   }
 
   // round glasses: a frame round each eye and a bridge between them, wherever the eyes show

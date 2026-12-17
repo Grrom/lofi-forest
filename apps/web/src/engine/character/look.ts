@@ -102,6 +102,14 @@ export const SKIN_RAMPS: Record<SkinId, Ramp> = {
   deep: [WD.highlight, WD.mid, WD.shadow, WD.deep],
 };
 
+const FACE_TINTS: Record<SkinId, { blush: RGB; lips: RGB }> = {
+  peach: { blush: BR.highlight, lips: LT.ember },
+  porcelain: { blush: SK.base, lips: LT.ember },
+  tan: { blush: BR.highlight, lips: BR.mid },
+  brown: { blush: BR.mid, lips: BR.shadow },
+  deep: { blush: BR.shadow, lips: BR.highlight },
+};
+
 interface HatColors {
   main: Ramp;
   accent: Ramp;
@@ -146,6 +154,7 @@ export function lookFor(colorHex?: string, hatId?: string, wearCode?: string): C
     hatAccent: dyed(w.hatAccent, HATS[hat].accent),
     hatTrim: HATS[hat].trim,
     skin: SKIN_RAMPS[w.skin],
+    ...FACE_TINTS[w.skin],
     hair: dyed(w.hairColor, HAIR),
     hairStyle: w.hair,
     gender: w.gender,

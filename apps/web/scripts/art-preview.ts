@@ -238,7 +238,11 @@ function ducks(): Sheet {
 }
 
 const sheets: Record<string, () => Sheet> = { cottage: cottageSheet, fences, tiles, icons, trees, character, hats, grass, critters, ducks,
-  'wardrobe-gender': () => wardrobeSheet(GENDER_IDS.map((gender) => ({ wear: { gender, glasses: 'none' } }))),
+  'wardrobe-gender': () => wardrobeSheet([
+    ...GENDER_IDS.map((gender) => ({ wear: { gender, glasses: 'none' as const } })),
+    { wear: { gender: 'female', glasses: 'none', hair: 'bob' } },
+    { wear: { gender: 'female', glasses: 'none', hair: 'long', skin: 'deep', top: 'tank', bottom: 'shorts' } },
+  ]),
   'wardrobe-tops': () => wardrobeSheet(TOP_IDS.map((top) => ({ wear: { top } }))),
   'wardrobe-bottoms': () => wardrobeSheet(BOTTOM_IDS.map((bottom) => ({ wear: { bottom } }))),
   'wardrobe-shoes': () => wardrobeSheet(SHOE_IDS.map((shoes) => ({ wear: { shoes, bottom: 'shorts' } }))),

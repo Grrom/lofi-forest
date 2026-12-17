@@ -1,7 +1,7 @@
 // Editing an outfit: what each picker shows as selected, and what choosing something does. Pure: no Pixi, no React.
 import {
   COLOR_IDS, DEFAULT_WEAR, HAT_IDS, WEAR_OPTIONS, decodeWear, encodeWear,
-  type ColorChoice, type ColorId, type HatId, type Outfit, type Wear,
+  type ColorChoice, type ColorId, type GenderId, type HatId, type Outfit, type Wear,
 } from '@lofi/shared';
 import { SHIRT_COLORS, resolveShirt, type ShirtId } from './look';
 
@@ -47,6 +47,12 @@ export function withTopColor(outfit: Outfit, color: ColorId): Outfit {
   return shirt
     ? { ...withWear(outfit, { topColor: 'auto' }), colorHex: SHIRT_COLORS[shirt] }
     : withWear(outfit, { topColor: color });
+}
+
+export function withGender(outfit: Outfit, gender: GenderId): Outfit {
+  // hair says more than anything at this size, so she starts with a bob; a style already chosen is left alone
+  const startWithBob = gender === 'female' && decodeWear(outfit.wear).hair === 'short';
+  return withWear(outfit, startWithBob ? { gender, hair: 'bob' } : { gender });
 }
 
 export function withHat(outfit: Outfit, hatId: HatId): Outfit {

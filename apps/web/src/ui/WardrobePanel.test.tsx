@@ -136,12 +136,25 @@ describe('WardrobePanel', () => {
   it('picks a gender, and Neutral stores nothing', () => {
     render(<WardrobePanel />);
     openTab('Body');
-    click('Gender: Female');
-    expect(outfit().wear).toBe('x=female');
     click('Gender: Male');
     expect(outfit().wear).toBe('x=male');
     click('Gender: Neutral');
     expect(outfit().wear).toBeUndefined();
+  });
+
+  it('picking Female with the default short hair starts with a bob', () => {
+    render(<WardrobePanel />);
+    openTab('Body');
+    click('Gender: Female');
+    expect(outfit().wear).toBe('x=female,h=bob');
+  });
+
+  it('picking Female keeps a hair style that was already chosen', () => {
+    render(<WardrobePanel />);
+    openTab('Body');
+    click('Hair: Curly');
+    click('Gender: Female');
+    expect(outfit().wear).toBe('x=female,h=curly');
   });
 
   it('Reset returns to the original character', () => {

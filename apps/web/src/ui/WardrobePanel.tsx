@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { StorageManager, usePrefs } from '../systems/StorageManager';
 import { COLOR_RAMPS, SKIN_RAMPS, swatchHex } from '../engine/character/look';
 import {
-  COLOR_LABELS, ITEM_LABELS, randomOutfit, resetOutfit, topColorOf, withHat, withTopColor, withWear,
+  COLOR_LABELS, ITEM_LABELS, randomOutfit, resetOutfit, topColorOf, withGender, withHat, withTopColor, withWear,
 } from '../engine/character/outfitChoices';
 import { CLIPS } from '../engine/character/poses';
 import {
@@ -267,8 +267,8 @@ export function WardrobePanel({
             {tab === 'body' && (
               <>
                 <Items label="Gender" ids={GENDER_IDS} selected={wear.gender} crop={CROPS.body}
-                  preview={(gender) => withWear(bare, { gender, glasses: 'none' })}
-                  onPick={(gender) => setOutfit((o) => withWear(o, { gender }))} />
+                  preview={(gender) => withWear(withGender(bare, gender), { glasses: 'none' })}
+                  onPick={(gender) => setOutfit((o) => withGender(o, gender))} />
                 <fieldset className="wardrobe-group">
                   <legend>Skin</legend>
                   <div className="hud-wrap">
